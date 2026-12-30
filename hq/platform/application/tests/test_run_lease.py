@@ -9,7 +9,6 @@ from datetime import timedelta
 from itertools import count
 from unittest.mock import patch
 
-from django.db import transaction
 from django.db.models import F
 from django.test import TestCase
 from django.utils import timezone
@@ -21,7 +20,7 @@ from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND
 from hq.domains.control_plane.tests import bridge_client
 from hq.domains.jobs.models import Job, JobState
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import AGENT, declare, managing_everything, run_ended
+from hq.platform.core.testing import AGENT, declare, managing_everything, run_ended, thrown_away
 
 from ..automation_logins import TRY, ask_logins, next_try
 from ..capabilities import execute_capability, run_capability
@@ -130,6 +129,16 @@ class RenewTests(LeasedRunTestCase):
         renew(self.operation_id)
         self.assertEqual(self.operation().lease.events, [event()])
 
+    def test_a_run_read_again_keeps_its_lease_though_it_ends_before_that_is_asked(self):
+        self.claim(lease_seconds=60)
+        run = self.operation()
+        run.refresh_from_db()
+
+        self.report()
+
+        self.assertIsNotNone(run.lease.expires_at)
+        self.assertIsNone(self.operation().lease)
+
     def test_a_renewal_derives_no_answer_and_each_one_stored_says_the_task_under_way(self):
         def said(task: str) -> tuple[str, set[str]]:
             renew(self.operation_id, events=[event("started", message=task)])
@@ -212,7 +221,7 @@ class EndedRunTests(LeasedRunTestCase):
 
         note = run_of(claimed["operation"]["id"])[0].note
         self.assertIn("example-read", note)
-        self.assertIn("2 of 3 let in", note)
+        self.assertIn("2 of 3 logged in", note)
 
     def test_the_logins_are_tried_daily_once_let_in_hourly_until_then_and_at_once_when_a_connection_moves(self):
         def found(edge: str) -> None:
@@ -265,7 +274,7 @@ class EndedRunTests(LeasedRunTestCase):
 
     def test_a_run_whose_lease_lapsed_is_run_again_only_where_repeating_it_is_safe(self):
         for retry, repeated in (("never", False), ("observe_first", False), ("safe", True)):
-            with self.subTest(retry), transaction.atomic():
+            with self.subTest(retry), thrown_away():
                 self.supply(manifest(retry=retry))
                 OperationRequest.objects.all().delete()
                 self.operation_id = self.asked()
@@ -291,7 +300,6 @@ class EndedRunTests(LeasedRunTestCase):
                     self.assertEqual((lapsed, self.word()), ("Stopped early", "Stopped early"))
                     ended = AuditLog.objects.filter(object_id=self.operation_id).latest("pk")
                     self.assertEqual(ended.message, "Stopped reporting")
-                transaction.set_rollback(True)
 
     def test_a_workflow_worked_as_long_as_its_run_never_as_long_as_it_waited_for_a_person(self):
         self.claim()
@@ -315,11 +323,10 @@ class EndedRunTests(LeasedRunTestCase):
 
     def test_a_worker_s_unknown_end_reads_as_a_lapse_and_a_run_called_off_as_cancelled(self):
         for ending, word in (("unknown", "Stopped early"), ("cancelled", "Cancelled")):
-            with self.subTest(ending), transaction.atomic():
+            with self.subTest(ending), thrown_away():
                 self.claim()
                 self.report(ending=ending)
                 self.assertEqual((self.operation().state, self.word()), (OperationRequest.State.CANCELLED, word))
-                transaction.set_rollback(True)
 
     def test_a_run_whose_report_hq_refuses_reads_as_a_lapse_that_says_why_and_awaits_no_other(self):
         self.claim()

@@ -72,11 +72,11 @@ func (s Source) RunnerImage(image string) (string, error) { return s.pinnedTo(im
 
 func (s Source) pinnedTo(image string, names ...string) (string, error) {
 	if !sourceNamed.MatchString(string(s)) {
-		return "", errors.New("this build names no source repository, so it deploys nothing")
+		return "", errors.New("this hq-host was built without a source repository, so it can't deploy")
 	}
 	name, digest, _ := strings.Cut(image, "@")
 	if !slices.Contains(names, name) || !digestNamed.MatchString(digest) {
-		return "", fmt.Errorf("refusing %q: not a digest-pinned reference to %s", image, strings.Join(names, " or "))
+		return "", fmt.Errorf("refusing %q: the image must be NAME@sha256:DIGEST, where NAME is %s", image, strings.Join(names, " or "))
 	}
 	return image, nil
 }
@@ -220,7 +220,7 @@ func (d *Deployer) Deploy(ctx context.Context, image, asker string, piped io.Rea
 	release := d.Command(ctx, next, append(handover, "--stage", stage, image)...)
 	release.Env = env
 	if err := release.Exec(); err != nil {
-		return fmt.Errorf("could not hand over to the release's hq-host: %w", err)
+		return fmt.Errorf("couldn't start the new release's hq-host: %w", err)
 	}
 	return nil
 }
@@ -243,11 +243,11 @@ func (d *Deployer) goesForward(ctx context.Context, image string) error {
 			built[i], err = time.Parse(time.RFC3339Nano, strings.TrimSpace(said))
 		}
 		if err != nil {
-			return fmt.Errorf("refusing to deploy %s: when %s was built was not read: %w", image, each, err)
+			return fmt.Errorf("refusing to deploy %s: couldn't read when %s was built: %w", image, each, err)
 		}
 	}
 	if built[0].Before(built[1]) {
-		return fmt.Errorf("refusing to deploy %s: it was built %s, before the release this host runs (%s); to go back, name it at a terminal: sudo hq-host deploy %[1]s",
+		return fmt.Errorf("refusing to deploy %s: it was built %s, before the release running here (%s); to go back to it, run this in a terminal: sudo hq-host deploy %[1]s",
 			image, built[0].Format(time.RFC3339), built[1].Format(time.RFC3339))
 	}
 	return nil
@@ -286,7 +286,7 @@ func (d *Deployer) admit(ctx context.Context, image string, credentials given) (
 // pull pulls an admitted image, where the host has the room.
 func (d *Deployer) pull(ctx context.Context, image string) error {
 	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes {
-		return fmt.Errorf("a release needs %d MiB free; %d MiB are, and HQ removes no image but its own: 'docker image ls --all' there lists the others", d.FreeBytes>>20, free>>20)
+		return fmt.Errorf("a release needs %d MiB free, but only %d MiB are; HQ only removes its own images, and 'docker image ls --all' lists the others", d.FreeBytes>>20, free>>20)
 	}
 	return d.private(ctx, "Image pull", "pull", "docker", "pull", image)
 }
@@ -354,7 +354,7 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 func (m *Machine) recorded() (string, error) {
 	image, err := os.ReadFile(m.ReleasePath())
 	if err != nil {
-		return "", fmt.Errorf("no release is recorded here: %w", err)
+		return "", fmt.Errorf("HQ isn't installed here: %w", err)
 	}
 	return strings.TrimSpace(string(image)), nil
 }
@@ -403,14 +403,14 @@ func (d *Deployer) replace(ctx context.Context, image, runner string) (err error
 		}
 		// A rollback that fails leaves neither release known to be running.
 		if failed := d.rollBack(kept, held); failed != nil {
-			err = outcomeError{fmt.Errorf("%w; and the rollback failed, so production's state is unknown: %w", err, failed), DeployRollbackFailed}
+			err = outcomeError{fmt.Errorf("%w; the rollback failed too, so HQ may be down: %w", err, failed), DeployRollbackFailed}
 		}
 	}()
 
 	if err := d.Sync(ctx, image); err != nil {
 		return err
 	}
-	fmt.Fprintln(d.Out, "Tree synced from the image.")
+	fmt.Fprintln(d.Out, "Installed the release's files.")
 	// The web unit and every drop-in, so HQ comes up as this release defines it.
 	if err := d.Setup(ctx, runner, d.Lib, SetupLog, "web"); err != nil {
 		return err
@@ -427,13 +427,13 @@ func (d *Deployer) replace(ctx context.Context, image, runner string) (err error
 	// request that comes waits. This returns once HQ answers its health check on
 	// the new image, or fails, a migration that failed or ran out of time among
 	// the ways.
-	fmt.Fprintln(d.Out, "HQ restarts on the new image.")
+	fmt.Fprintln(d.Out, "Restarting HQ on the new release.")
 	if err := d.restartWeb(ctx, kept.units); err != nil {
 		_ = d.private(context.WithoutCancel(ctx), "Application failure diagnostics", "application-failure",
 			"journalctl", "--unit", hostcore.WebUnit, "--lines", "80", "--no-pager")
-		return fmt.Errorf("the new image did not become healthy: %w", err)
+		return fmt.Errorf("the new release did not become healthy: %w", err)
 	}
-	fmt.Fprintln(d.Out, "HQ is healthy on the new image.")
+	fmt.Fprintln(d.Out, "HQ is healthy on the new release.")
 	kept.served = true
 	// The whole setup starts every unit the release ships, what was held
 	// among them, and what starts a controller pass last.
@@ -442,7 +442,7 @@ func (d *Deployer) replace(ctx context.Context, image, runner string) (err error
 	}
 	// The release stands, so the copy is not needed; the backups hold that state.
 	if err := removeIn(kept.data, SchemaSnapshot); err != nil {
-		fmt.Fprintf(d.Out, "The database kept before migrating is still in %s: %v\n", kept.data, err)
+		fmt.Fprintf(d.Out, "Couldn't remove the old copy of the database in %s: %v\n", kept.data, err)
 	}
 	fmt.Fprintf(d.Out, "Deployed %s.\n", image)
 	return nil
@@ -573,7 +573,7 @@ func (d *Deployer) setAside(snapshot string) error {
 		return err
 	}
 	if held, _ := filepath.Glob(snapshot + ".*Z"); len(held) > 0 {
-		fmt.Fprintf(d.Out, "Deploys that did not finish left a copy of the database: %s\n", strings.Join(held, " "))
+		fmt.Fprintf(d.Out, "Unfinished deploys left copies of the database: %s\n", strings.Join(held, " "))
 	}
 	return nil
 }
@@ -584,7 +584,7 @@ func (d *Deployer) setAside(snapshot string) error {
 // each unit PartOf it, which nothing else starts again.
 func (d *Deployer) rollBack(kept *undo, held []string) error {
 	ctx := context.Background()
-	fmt.Fprintf(d.Out, "Restoring %s.\n", kept.image)
+	fmt.Fprintf(d.Out, "Going back to %s.\n", kept.image)
 	// The failed release's setup may have started its units, some of which the
 	// kept one has not; a tree that cannot be read has the rest put back.
 	_, _ = d.still(ctx)
@@ -610,7 +610,7 @@ func (d *Deployer) rollBack(kept *undo, held []string) error {
 	}
 	if err != nil {
 		d.restart(held)
-		return fmt.Errorf("HQ runs the previous release, and its setup failed: %w", err)
+		return fmt.Errorf("HQ is back on the previous release, but its setup failed: %w", err)
 	}
 	return nil
 }
@@ -657,7 +657,7 @@ func (d *Deployer) restoreSchema(ctx context.Context, kept *undo) error {
 		if err := tradeDatabase(snapshot, filepath.Join(kept.data, Database)); err != nil {
 			return err
 		}
-		fmt.Fprintln(d.Out, "Restored the database as it was before the release migrated it.")
+		fmt.Fprintln(d.Out, "Put the database back as it was before the deploy.")
 		if kept.served {
 			return d.setAside(snapshot)
 		}
@@ -727,7 +727,7 @@ func (d *Deployer) hold(ctx context.Context) ([]string, func(), error) {
 			return held, nil, err
 		}
 	}
-	fmt.Fprintln(d.Out, "A run started before the deploy is still going; it fails against the new image and the next one retries.")
+	fmt.Fprintln(d.Out, "A job from before the deploy is still running. It will fail, and the next one will retry.")
 	return held, release, nil
 }
 
@@ -752,7 +752,7 @@ func (d *Deployer) restoreTree(backup string) error {
 func (d *Deployer) copyOut(ctx context.Context, image, from, to string) error {
 	return d.open(ctx, image, func(container string) error {
 		if err := d.run(ctx, "docker", "cp", container+":"+from, to); err != nil {
-			return fmt.Errorf("the image ships no %s: %w", from, err)
+			return fmt.Errorf("the image has no %s: %w", from, err)
 		}
 		return os.Chmod(to, 0o700)
 	})

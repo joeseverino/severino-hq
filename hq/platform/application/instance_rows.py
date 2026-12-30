@@ -5,7 +5,7 @@ run ends, a request is decided or a report is stored. An open instance's
 steps are read live (``SequenceSpec.live``); an ended one's are the row's, and
 what a reader may see of either is decided as they read (``way``)."""
 
-from collections.abc import Callable, Iterable, Mapping, Set
+from collections.abc import Callable, Collection, Iterable, Mapping, Set
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
@@ -50,9 +50,10 @@ lazy from .finding_flow import said_of
 lazy from .held_answer import held_in, reads_every_hold, unread_since
 lazy from .host_recap import InSync
 lazy from .moments import as_yesterday_began
+lazy from .resource_operations import REPLACES
 lazy from .run_evidence import CHECK
 lazy from .tables import Cell
-lazy from .work_runs import seen_state
+lazy from .work_runs import ACTION_NEEDED, seen_state
 
 if TYPE_CHECKING:
     from .security import Principal
@@ -263,6 +264,8 @@ LEFT = "left"
 LOADS = "loads"
 # Set beside a refusal where its asker called off what was to follow.
 CALLED_OFF = "called_off"
+# Beside that, that what it waited for failed, which nobody and no rule refused.
+FELL = "fell"
 
 
 def go_on(work: OperationRequest, said: Mapping[str, Any]) -> None:
@@ -300,7 +303,8 @@ def refusal(work: OperationRequest | None) -> Standing | None:
     in the refusal's words, or called off; None where it did not."""
 
     said = str(_then(work, REFUSED) or "")
-    return Standing(FAILED, said, word=JobState.CANCELLED if _then(work, CALLED_OFF) else "Refused") if said else None
+    word = JobState.CANCELLED if _then(work, CALLED_OFF) else JobState.FAILED if _then(work, FELL) else "Refused"
+    return Standing(FAILED, said, word=word) if said else None
 
 
 def filed_after(work: OperationRequest) -> QuerySet[OperationRequest]:
@@ -514,7 +518,24 @@ def way(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal | None
         sequence = spec.live(row, reader)
     else:
         sequence = Sequence(row.name, row.title, tuple(each.step() for each in steps_said(row)), ended=True)
-    return named_to(sequence, reader, row)
+    return named_to(replace(sequence, steps=tuple(map(_settled, sequence.steps))), reader, row)
+
+
+def _settled(step: Step) -> Step:
+    """``step``, done but for work of its parts that failed, as done once later runs did all of that."""
+
+    if step.standing.mark is not ACTION_NEEDED:
+        return step
+    failed = {part.standing.run for part in step.parts if part.standing.state == FAILED} - {""}
+    if not failed or len(past(OperationRequest.objects.filter(pk__in=failed))) < len(failed):
+        return step
+    parts = (
+        replace(part, standing=replace(part.standing, word=ApprovalState.STALE, note=""))
+        if part.standing.run in failed
+        else part
+        for part in step.parts
+    )
+    return replace(step, standing=replace(step.standing, word=""), parts=tuple(parts))
 
 
 def named_to(sequence: Sequence, reader: Principal | None, row: WorkflowInstance | None = None) -> Sequence:
@@ -564,23 +585,63 @@ def does(run: OperationRequest) -> tuple[Any, ...]:
 
 
 def did_again(failed: WorkflowInstance, later: WorkflowInstance) -> bool:
-    """Whether work of ``later`` did what failed in ``failed``: the same act
-    on the same record, asked the same but for the commit it runs at, on every
-    machine that was to have it. Where that acts, a preview did it only if it found nothing to change."""
+    """Whether work of ``later`` did what failed in ``failed`` (``_did``)."""
 
-    if (was := _failed(failed)) is None or was.resource_id is None:
+    return (was := failed_in(failed)) is not None and any(_did(was, run) for run in later.runs)
+
+
+def past(failed: Iterable[OperationRequest], listed: Collection[str] = ()) -> set[UUID]:
+    """Which of ``failed``, by id, ask nothing any more: a later run did what each was to, whichever
+    workflow it is filed in, or took that up in one of ``listed`` (``ref``), which tells it."""
+
+    found = set[UUID]()
+    for some in batched(failed, ROWS, strict=False):
+        # From when each was asked, so what its record did before is never read.
+        since = (Q(action=was.action, resource=was.resource_id, created_at__gte=was.created_at) for was in some)
+        later = OperationRequest.objects.filter(Q(*since, _connector=Q.OR)).select_related("instance")
+        for run in later.iterator(chunk_size=ROWS):
+            told = run.instance is not None and bool(listed) and ref(run.instance) in listed
+            found |= {was.pk for was in some if was.pk not in found and _tells(was, run, listed=told)}
+    return found
+
+
+def _tells(was: OperationRequest, run: OperationRequest, *, listed: bool) -> bool:
+    """Whether ``run`` ended after ``was`` and did what that was to, or, ``listed``, was asked for it since."""
+
+    # Work nobody heard from again has no end of its own until HQ gives it one.
+    ended = was.completed_at or was.updated_at
+    if run.pk == was.pk:
         return False
-    asked, hosts = _asked(was)
-    return any(
-        run.state == run.State.SUCCEEDED
-        and (run.action, run.resource_id, _asked(run)[0]) == (was.action, was.resource_id, asked)
-        and hosts <= _asked(run)[1]
-        and (CHECK in (was.input or {}) or CHECK not in run.input or isinstance(would_change(run), InSync))
-        for run in later.runs
-    )
+    if run.completed_at is not None and run.completed_at > ended and _did(was, run):
+        return True
+    return listed and run.created_at >= ended and _same_work(was, run)
 
 
-def _failed(row: WorkflowInstance) -> OperationRequest | None:
+def _did(was: OperationRequest, run: OperationRequest) -> bool:
+    """Whether ``run`` did what ``was`` was to (``_same_work``), which one that waits did not
+    yet. Where that acts, a preview did it only if it found nothing to change."""
+
+    if run.state != run.State.SUCCEEDED or _then(run, WAITS):
+        return False
+    return _same_work(was, run, or_previewed=CHECK in (run.input or {}) and isinstance(would_change(run), InSync))
+
+
+def _same_work(was: OperationRequest, run: OperationRequest, *, or_previewed: bool = False) -> bool:
+    """Whether ``run`` is to do what ``was`` was to: the same act on the same
+    record, asked the same but for the commit it runs at, on every machine that was to have it.
+    A preview is not what acts, unless ``or_previewed``."""
+
+    if (run.action, run.resource_id) != (was.action, was.resource_id):
+        return False
+    (asked, hosts), (given, on) = _asked(was), _asked(run)
+    # The record of a publish goes as it ends, so what it was asked is all that names its work.
+    if was.resource_id is None and not asked:
+        return False
+    same = asked == given if was.action == was.Action.RUN else asked.items() <= given.items()
+    return same and hosts <= on and (or_previewed or CHECK in (was.input or {}) or CHECK not in (run.input or {}))
+
+
+def failed_in(row: WorkflowInstance) -> OperationRequest | None:
     """The newest work of ``row`` where it ended badly, None where it did not."""
 
     run = next(iter(row.runs), None)
@@ -588,9 +649,13 @@ def _failed(row: WorkflowInstance) -> OperationRequest | None:
 
 
 def _asked(run: OperationRequest) -> tuple[dict[str, Any], set[str]]:
-    """What ``run`` was asked with, but for the commit it runs at, and the machines it was for."""
+    """What ``run`` was asked with, but for the commit it runs at, and the machines it was for: of
+    any act but a playbook's run, what it was to do, whoever approved it."""
 
     given = run.input or {}
+    if run.action != run.Action.RUN:
+        how = ("generation", "approved", "compares", REPLACES)
+        return {key: value for key, value in given.items() if value is not None and key not in how}, set()
     parameters = given.get("parameters") or {}
     return {key: value for key, value in parameters.items() if key != REVISION_INPUT}, set(given.get("hosts") or ())
 
@@ -700,9 +765,9 @@ def _close(closing: list[tuple[WorkflowInstance, Sequence]]) -> None:
 
 def _passed(failed: list[tuple[WorkflowInstance, SequenceSpec[Any], Sequence]]) -> dict[UUID, Sequence]:
     """The way each of ``failed`` ends with, by its row, where its failure is
-    behind it: a later instance went through its work and ended done
-    (``SequenceSpec.again``), which it names, else the record it is a change
-    or a time through of is gone (``_gone``)."""
+    behind it: failed as its run did where a later instance went through its
+    work and ended done (``SequenceSpec.again``), superseded where the record
+    it is a change or a time through of is gone (``_gone``)."""
 
     if not failed:
         return {}
@@ -713,8 +778,8 @@ def _passed(failed: list[tuple[WorkflowInstance, SequenceSpec[Any], Sequence]]) 
     for row, spec, way in failed:
         later = (each for each in done if each.workflow == spec.name and each.opened_at > row.opened_at)
         by = next((each for each in later if spec.again is not None and spec.again(row, each)), None)
-        if by is not None and by.ended_at is not None:
-            found[row.pk] = _superseded(way, by.ended_at, spec.url(by))
+        if by is not None:
+            found[row.pk] = way
         elif (spec.record or spec.asks) and row.runs and _gone(row.runs[-1].resource):
             found[row.pk] = _superseded(way, work_ended(row, way.steps) or row.opened_at)
     return found

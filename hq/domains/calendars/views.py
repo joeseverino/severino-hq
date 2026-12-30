@@ -327,7 +327,6 @@ class EntryFormPage(EntryWrite, CommandFormPage, EntryPage, CapabilityFormMixin)
     creates = CREATE
     updates = UPDATE
     listed_route = "calendar:month"
-    form_fields = "calendars/_entry_fields.html"
     field_order = (
         "title",
         "starts_on",
@@ -352,6 +351,9 @@ class EntryFormPage(EntryWrite, CommandFormPage, EntryPage, CapabilityFormMixin)
             mark(form.fields[name], wide=True)
         for name in ("starts_on", "starts_at"):
             mark(form.fields[name], starts_pair=True)
+        # How it repeats is asked once it repeats.
+        for name, given in (("interval", "repeat"), ("weekdays", "repeat=weekly"), ("repeat_until", "repeat")):
+            mark(form.fields[name], when=given)
         form.fields["title"].widget.attrs.update(autofocus=True, placeholder="What is it?")
         return form
 

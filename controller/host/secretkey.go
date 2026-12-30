@@ -32,9 +32,9 @@ func (m *Machine) prepareSecretKey() error {
 	}
 	if _, err := os.Lstat(m.SecretKey); errors.Is(err, fs.ErrNotExist) {
 		if err := atomicfile.WriteNew(m.SecretKey, []byte(rand.Text()+rand.Text()), 0o400); err != nil {
-			return fmt.Errorf("HQ's signing key could not be written: %w", err)
+			return fmt.Errorf("couldn't save HQ's signing key: %w", err)
 		}
-		fmt.Fprintln(m.Out, "HQ's signing key was made.")
+		fmt.Fprintln(m.Out, "Made HQ's signing key.")
 	} else if err != nil {
 		return err
 	}

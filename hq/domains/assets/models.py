@@ -65,7 +65,7 @@ class Asset(TimestampedModel):
     related_projects = models.ManyToManyField("projects.Project", blank=True, related_name="assets")
     # The machine, domain or certificate this asset is.
     infrastructure = ReferenceField(
-        "this is",
+        "tracked in HQ as",
         kinds=("machine", "zone", CERTIFICATE),
         heading="Assets",
         shows=("slug", "item_name", "purchase_date"),

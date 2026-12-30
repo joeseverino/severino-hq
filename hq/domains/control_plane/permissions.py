@@ -170,6 +170,7 @@ class GitHub(Permission):
         return api.endswith(": read")
 
     ACTIONS_READ = "Actions", "read"
+    ACTIONS_WRITE = "Actions", "write"
     ADMINISTRATION_READ = "Administration", "read"
     CHECKS_READ = "Checks", "read"
     CHECKS_WRITE = "Checks", "write"
@@ -239,7 +240,8 @@ class Tailscale(Permission):
 
 class Portainer(Permission):
     """What a Portainer API key's user is granted. The key acts as its user,
-    who is given each environment under Environments, Manage access.
+    who has to be an administrator: Portainer hides from anyone else each
+    container it did not start itself.
 
     https://docs.portainer.io/admin/environments/environments#manage-access
     """
@@ -264,5 +266,28 @@ class PocketID(Permission):
     APIS_WRITE = "apis:write"
     CLAIM_MAPPING_POLICIES_READ = "claim-mapping-policies:read"
     CLIENTS_READ = "clients:read"
+    CLIENTS_WRITE = "clients:write"
     CONFIG_READ = "config:read"
     GROUPS_READ = "groups:read"
+
+
+class Forgejo(Permission):
+    """Forgejo access token scopes, each at its read or its write level.
+
+    https://forgejo.org/docs/latest/user/token-scope/
+    """
+
+    def __new__(cls, scope: str) -> Self:
+        return cls._member(scope, scope)
+
+    @staticmethod
+    def reads(api: str) -> bool:
+        return api.startswith("read:")
+
+    def held(self, granted: Collection[str]) -> bool:
+        """Whether a token granted ``granted`` holds it: its own scope, or for a read its write, which includes it."""
+
+        return self.api in granted or self.api.replace("read:", "write:") in granted
+
+    REPOSITORY_READ = "read:repository"
+    REPOSITORY_WRITE = "write:repository"

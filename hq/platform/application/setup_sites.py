@@ -6,17 +6,20 @@ loads its own once the setup is done and the release of the apps after it."""
 
 from collections.abc import Iterable
 from contextlib import suppress
+from dataclasses import replace
 
 from django.db import transaction
 
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
 
+from .asks import Standing
 from .automation_heads import setup_of
+from .labels import capfirst, dotted
 from .record_errors import HostRefusal
 from .sequences import WithSetup
-from .site_publish import APPROVE, files_moved, load_approved, waiting, waits_of
-from .site_servers import site_servers
+from .site_loads import APPROVE, files_moved, load_approved, waiting, waits_of
+from .site_servers import NEEDS_COMMIT, pull_url, rejected, site_servers, status_of
 lazy from .approval_review import compare
 
 
@@ -59,4 +62,13 @@ def _shows(named: str) -> list[tuple[str, str]]:
     return [(file, "\n".join(lines)) for file, lines in moved if lines]
 
 
-SITES = WithSetup(waits=_waits, starts=_starts, shows=_shows, approved_by=APPROVE, reads=(SERVER_KIND,))
+def _stands(load: OperationRequest, standing: Standing) -> Standing:
+    """``standing``, saying what settles a load whose server refused the files themselves."""
+
+    if not rejected(load) or (refused := status_of(load).refused) is None:
+        return standing
+    url = pull_url(load.input["repository"], load.input["server"], refused)
+    return replace(standing, note=str(dotted(NEEDS_COMMIT, capfirst(refused["said"]))), url=url or standing.url)
+
+
+SITES = WithSetup(waits=_waits, starts=_starts, shows=_shows, stands=_stands, approved_by=APPROVE, reads=(SERVER_KIND,))

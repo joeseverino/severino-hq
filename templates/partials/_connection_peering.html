@@ -3,10 +3,6 @@ How this request reaches HQ: You, the link and HQ, with the verdict on the
 link. Given ``connection`` (request.connection.Connection) and HQ's
 ``security_checks``, if any. Its box is the container its narrow layout asks of, so
 it stacks wherever it is drawn.
-
-``#carriage``, given ``peering`` (request.connection.Peering), is a fact's
-value: which network the link rides over, and for a link that crosses the
-internet, a lookup of the address it crosses from.
 {% endcomment %}
 <div class="conn-peering-frame">
   <div class="conn-peering {{ connection.tone|tone_class }}">
@@ -43,19 +39,3 @@ internet, a lookup of the address it crosses from.
     </div>
   </div>
 </div>
-
-{% partialdef carriage %}<div class="conn-carriage conn-carriage-{{ peering.id }}{% if peering.tone %} {{ peering.tone|tone_class }}{% endif %}">
-  <strong>{{ peering.label }}</strong>
-  {% if peering.public %}
-    <details data-peering-detail>
-      <summary>
-        About {{ peering.address|readout }}
-      </summary>{% url 'tool_public_address' as lookup_url %}
-      <div data-fragment="{% with_query lookup_url address=peering.address %}"
-           data-fragment-load
-           data-fragment-failure="Couldn't load details.">
-        {% muted element="p" %}Loading…{% endmuted %}
-      </div>
-    </details>
-  {% endif %}
-</div>{% endpartialdef %}

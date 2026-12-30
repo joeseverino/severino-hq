@@ -40,7 +40,7 @@ class Migration(migrations.Migration):
                         max_length=32,
                     ),
                 ),
-                ("system_service", models.CharField(blank=True, max_length=120)),
+                ("system_service", models.CharField(blank=True, max_length=120, verbose_name="system")),
                 (
                     "environment",
                     models.CharField(

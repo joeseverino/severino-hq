@@ -19,7 +19,7 @@ class CaddyFolder(TypedDict):
 
     server: str
     files: CaddyFiles
-    """The git blob of each of its two files."""
+    """The git blob of each of its files."""
     snippets: list[str]
     """Each snippet of its Caddyfile a site's line can import."""
     certificates: NotRequired[dict[str, str]]

@@ -332,7 +332,7 @@ installed files were last confirmed, and whether Connect is syncing.
 A unit that fails does not wait for the next sweep: `severino-hq-events.service`
 tells HQ its job ended failed ([Deployment](Deployment.md#units)), which makes
 `host.unit` due at once and rings the doorbell, so the next pass reads that
-one kind. A unit a pass read running is told as it ends too, and makes the
+one kind. A unit of HQ's that a pass read running is told as it ends too, and makes the
 reading due where HQ still holds it so.
 
 `host.filesystem` is the space on each real filesystem of the machine, one record per filesystem: where it is mounted,
@@ -473,8 +473,18 @@ read a delivered certificate is checked by (`peersAt`). One that has expired, or
 whose authority the controller does not trust, still states its name, issuer and
 expiry, though it never proves a delivery. A route with none says why
 (`ServedCertificate.unread`): a wildcard, a site without TLS, a server that does
-not answer, or a certificate that does not cover the name. A
-proxy host whose upstream is a placeholder (`{http.request.host}:443`)
+not answer, or a certificate that does not cover the name.
+
+The same connection carries one request to the site, and the route says whether
+it answered (`CaddyRouteRecord.answers`), by the rule a publish checks its sites
+by (`edge.Ask`): a sign-in page, a redirect or a 404 is an answer, and Caddy's
+own error for an app it cannot reach is not. It is unset where the site was not
+asked, as when its certificate has expired or is not trusted, or where what came
+back does not tell, as when Caddy refuses HQ's own address. A service with no
+health check of its own stands as that (`service_health`), as old as the reading
+of its route.
+
+A proxy host whose upstream is a placeholder (`{http.request.host}:443`)
 forwards to whichever host the request names: its record keeps the placeholder
 and has no origin, so its path ends at the proxy. A route is a line of its server's own files, so it is observed, never adopted
 ([Sites from git](Deployment.md#sites-from-git)). An
@@ -500,9 +510,7 @@ it for a machine's ports, where nobody holds the port and one running container
 exposes it. The proxy's hop is named for the container that is its machine's
 reverse proxy.
 
-A path that ends at a sign-in goes on to the app behind it: the one address in
-its Compose file's `OAUTH2_PROXY_UPSTREAMS`, the only environment value HQ
-reads from a Compose file. What a service, a machine and a finding say of a
+What a service, a machine and a finding say of a
 name (`Service.origin`, `machines.served_by`) is read off its path.
 
 A service's page draws each route as its stops (`service_context.walked`):
@@ -860,6 +868,13 @@ a person arriving writes nothing.
 | somebody asks | now, a kind with its own `every` only when the ask names it |
 | an event says it changed | now, or, where its last read failed, once it has waited; a reading only some of its events change (`InboundSpec.where`) by those alone |
 
+What a pass reads by (the accounts, repositories and calendars HQ names to it,
+`sweep_verdict.SweepPlan`) is handed to it as it begins, in the transaction that
+takes what is due. So it holds everything written before the pass began, the
+pass's own work included, and an ask the pass answers is never read by an older
+plan. The bridge's `registry`, which the controller asks for as it starts,
+holds declarations alone.
+
 A pass reads and reports what was asked for first, by itself
 (`SweepRead.asked`), and then what the clock made due. It takes both in one
 statement and dates both by that moment, so nothing is asked of a provider
@@ -1148,8 +1163,9 @@ the App's bot opened, the login its update run opens pull requests as, held
 as `updater`), and for each update every
 service whose image differs between the pull request's base and head, read
 by compose-go, the loader Docker Compose uses, from those files alone, with
-the address its health is asked at and, for a sign-in, the one it forwards to
-(scheme, host and port, never a path). An
+the address its health is asked at (scheme, host and port, never a path) and,
+for a sign-in proxy, its `OAUTH2_PROXY_CLIENT_ID`, the only environment value
+HQ reads from a Compose file. An
 image that needs a variable only the host sets leaves its app unread, never
 blank. With them it holds each server's Caddy folder (`reverse-proxy/<server>/`)
 and its [firewall](#a-machines-ports). It also holds branch rules,
@@ -1226,7 +1242,7 @@ Dependabot, secret scanning; `ALERT_PAGES`), the worst first.
 `hq.platform.application.repo_rules` holds every repository to a standard
 derived from the same record. Every repository is held to this: only you have
 access, deploy keys read-only and in use, a read-only workflow token that
-approves nothing, actions pinned to a commit, vulnerability alerts on, and no
+approves nothing, actions pinned to a commit, Dependabot alerts on, and no
 secret kept in an Actions variable (a name that says it holds a credential and
 not that it is public). A public one is also held to what GitHub gives it besides:
 pull requests required, the default branch protected from force pushes and

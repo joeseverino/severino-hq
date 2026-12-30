@@ -1,12 +1,13 @@
 from collections.abc import Callable
 
+from hq.domains.control_plane.observations.caddy import ANOTHERS_NAME
 from hq.platform.core.testing import declare
 
 from ....findings.steps import Do
 from ....tone import Tone
 from ...service_world import declare_world, healthy
 from ...test_app_updates import UPDATER
-from ...test_paths import CLOUDFLARE, PUBLIC_RANGE, declare_certificate, estate, record, store
+from ...test_paths import CLOUDFLARE, PUBLIC_RANGE, SHOP_ROUTE, declare_certificate, estate, record, store
 from .. import Example, Examples, Raised, Says, managed, on, otherwise
 
 APP, SHOP = (
@@ -24,6 +25,7 @@ WATCHED = {"connection_ref": "example-portainer"}
 # Said with its name away from the name's own page.
 UNPUBLISHED_HERE = "Forwards to an unpublished port on lab-1"
 UNPUBLISHED = (f"app.example.com: {UNPUBLISHED_HERE}", UNPUBLISHED_HERE)
+ANOTHERS = {**SHOP_ROUTE, "certificate_unread": ANOTHERS_NAME}
 UNPUBLISHED_ROUTE = {"connection_ref": "lab-1", "domain": "app.example.com", "upstream": "100.64.0.10:8099"}
 STOPPED_HERE = "Points to shop on edge-1, which is stopped"
 STOPPED = (f"shop.example.com: {STOPPED_HERE}", STOPPED_HERE)
@@ -291,8 +293,8 @@ EXAMPLES = (
                         presses=("container.hardening.apply",),
                         steps=(
                             Do(
-                                "If it is meant to be public, put a proxy route in front of it.",
-                                label="Add proxy route",
+                                "If it is meant to be public, put a proxy host in front of it.",
+                                label="Add proxy host",
                             ),
                         ),
                     ),
@@ -320,9 +322,14 @@ EXAMPLES = (
                 public("dns-b", "A", "10.0.0.11"),
                 raises=(on("app.example.com", "Two public DNS records are set up for this name"),),
             ),
+            on_estate(
+                {"caddy.route": ({**ANOTHERS, "unread_again": True},)},
+                raises=(on("shop.example.com", "Shows another name's certificate"),),
+            ),
         ),
-        # A record per address family does not compete.
+        # A record per address family does not compete, and one read of another's certificate may be a restart.
         quiet=(
+            on_estate({"caddy.route": (ANOTHERS,)}),
             declared(
                 lambda: declare_world(containers=True),
                 public("dns-a", "A", "10.0.0.10"),

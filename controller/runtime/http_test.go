@@ -1,11 +1,16 @@
 package runtime
 
 import (
+	"context"
+	"crypto/x509"
 	"errors"
 	"io"
+	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -84,6 +89,39 @@ func TestAnAnswerIsItsBodyOrARefusal(t *testing.T) {
 				t.Errorf("the refusal lost its headers: %v", answer.Header)
 			}
 		})
+	}
+}
+
+// A request this server cannot make says which of its own faults it is, by the
+// host alone.
+func TestARequestThisServerCannotMakeSaysWhatIsWrong(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.NotFoundHandler())
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	server.StartTLS()
+	defer server.Close()
+	trusted := x509.NewCertPool()
+	trusted.AddCert(server.Certificate())
+	for says, c := range map[string]struct {
+		host  string
+		roots *x509.CertPool
+		dials error
+	}{
+		"does not trust the certificate of git.example.com: put its CA certificate": {"git.example.com", x509.NewCertPool(), nil},
+		"the certificate of git.example.org is not valid":                           {"git.example.org", trusted, nil},
+		"can't find git.example.com: check its DNS there":                           {"git.example.com", trusted, &net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", Name: "git.example.com", IsNotFound: true}}},
+		"the service is unreachable":                                                {"git.example.com", trusted, &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}},
+	} {
+		transport := trusting(c.roots)
+		transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			if c.dials != nil {
+				return nil, c.dials
+			}
+			return new(net.Dialer).DialContext(ctx, network, server.Listener.Addr().String())
+		}
+		_, err := (&HTTPClient{Transport: transport}).Exchange(t.Context(), "https://"+c.host+"/api?token=sentinel", "GET", nil, nil)
+		if err == nil || !strings.Contains(err.Error(), says) || strings.Contains(err.Error(), "sentinel") {
+			t.Errorf("wanted %q, got %v", says, err)
+		}
 	}
 }
 

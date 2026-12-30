@@ -14,6 +14,8 @@ from itertools import compress
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import capfirst, dotted, lower_first
 lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
@@ -24,7 +26,7 @@ lazy from hq.platform.core.network import split_host_port
 from .absence import Unreadable
 from .entity_links import entity_link, kind_label
 from .freshness import NOT_READ
-from .labels import Listed, say
+from .labels import Commit, Listed, say
 from .linked import Linked
 from .moments import Span, when
 from .page_body import History, Section, listed
@@ -42,7 +44,7 @@ lazy from .github_estate import last_push, repository_for
 lazy from .held_answer import reads_every_hold
 lazy from .infrastructure import ResourceState
 lazy from .pages import PageBadge, page_reader, reads_page
-lazy from .path_model import ANSWERS, Hop, Route
+lazy from .path_model import ANSWERS, CONTAINERS, Hop, Route
 lazy from .reach import network_of
 lazy from .records.timeline import record_timeline, row_timeline
 lazy from .request.path import request_path
@@ -83,12 +85,13 @@ def _activity(service, _project) -> Section | None:
     """What has recently happened to the things behind this name.
 
     Audit entries name the object they changed, and the objects behind a service
-    are its resources, so the tie is the key each already carries. Kept to the
-    resources rather than the whole log: this answers "what changed here", not
-    "what changed".
+    are its resources and the workflows of its name, so the tie is the key each
+    already carries. Kept to those rather than the whole log: this answers
+    "what changed here", not "what changed".
     """
 
-    return recent_changes(record_timeline(*(claim.resource_key for claim in service.claims)), limit=6, hide_who=True)
+    keys = (claim.resource_key for claim in service.claims)
+    return recent_changes(record_timeline(service.hostname, *keys), limit=6, hide_who=True)
 
 
 def recent_changes(
@@ -132,7 +135,7 @@ def recent_work(
         return None
     # The page or the Machines column names each run's machines.
     said = [replace(run, evidence=replace(run.evidence, machines_said=True)) for run in runs]
-    leads = ("Playbook",) if by_machine else ("Requested", "Machines")
+    leads = ("Action",) if by_machine else ("Requested", "Machines")
     return Section(
         "Recent runs",
         _work_table(leads, _run_lead if by_machine else _playbook_lead, said, principal=principal),
@@ -172,11 +175,14 @@ _WORK_COLUMNS = (
 )
 
 
-def work_cells(state: Cell, note: str, asked: datetime, duration: str = "", by: str = "") -> _Cells:
+def work_cells(
+    state: Cell, note: str, asked: datetime, duration: str = "", by: str = "", commit: Commit | None = None
+) -> _Cells:
     """What a piece of work says under ``_WORK_COLUMNS``: how it stands, how
-    it ended, how long it took, who asked, and when it was asked."""
+    it ended and the ``commit`` it made live, how long it took, who asked, and when it was asked."""
 
-    return (state, Cell(note), Cell(duration), Cell(by), Cell(when(asked), muted=True))
+    live = (Cell("Live at", parts=Listed(Cell.saying(commit), join="spaced")),) if commit else ()
+    return (state, Cell(note, lines=live), Cell(duration), Cell(by), Cell(when(asked), muted=True))
 
 
 def _work_table(
@@ -207,7 +213,9 @@ def _work_table(
         return (*led, *compress((state, note, *rest), said))
 
     def row(run: WorkRun) -> Row:
-        says = work_cells(Cell.state(run.word), run.note, run.created_at, worked_for(run.duration), run.by.words)
+        says = work_cells(
+            Cell.state(run.word), run.note, run.created_at, worked_for(run.duration), run.by.words, run.commit
+        )
         return Row(
             cells(lead(run), says),
             actions=tuple(filter(None, (cancel_action(work_item(run), principal),))),
@@ -246,11 +254,14 @@ def _playbook_lead(run: WorkRun) -> tuple[Cell, ...]:
 def _change_lead(run: WorkRun) -> tuple[Cell, ...]:
     """The record it was of and the change. A record a change ended (a pull
     request its merge closed) is gone, the change kept. A playbook's record
-    has its run's title, so the change is that it ran."""
+    has its run's title and a publish keeps none, so the change is that it ran."""
 
+    ran = OperationRequest.Action.RUN.label
+    if run.kind == OperationRequest.Action.PUBLISH:
+        return (*_run_lead(run), Cell(ran))
     if not run.record:
-        return (Cell("Record ended", muted=True), *_run_lead(run))
-    change = OperationRequest.Action.RUN.label if run.procedure and not run.preview else run.title
+        return (Cell("Record deleted", muted=True), *_run_lead(run))
+    change = ran if run.procedure and not run.preview else run.title
     return (Cell.of(run.record), Cell(change, run.url))
 
 
@@ -326,7 +337,7 @@ def _health_detail(service) -> tuple[str | Listed[str], ...]:
     # Not twice: a health check the verdict or its sentence already says.
     said = f"{service.health.label} {service.health.detail}".lower()
     found = running.check if running else None
-    check = found.said if found is not None and found.said not in said else ""
+    check = capfirst(found.said) if found is not None and found.said not in said else ""
     return lines(check, service.health.detail)
 
 
@@ -344,7 +355,8 @@ def _where(path) -> Fact:
         said = Quoted(f"{end.label} {end.name}".strip())
         return Fact("Runs on", replace(end.link, label=said) if end.link else said, lines(end.detail))
     if path.machine:
-        detail = _container_detail(path.machine, path.answers.container)
+        apps = lines(f"Containers {get_text_list(list(path.shared), 'and')}") if path.shared else ()
+        detail = apps or _container_detail(path.machine, path.answers.container)
         return Fact("Runs on", entity_link("machine", path.machine), detail)
     return Fact("Runs on", Unreadable("not found"), lines(path.gaps[0] if path.gaps else ""))
 
@@ -356,7 +368,7 @@ def _container_detail(machine: str, container: str) -> tuple[str | Listed[str], 
         return ()
 
     standing = standings_on(machine).get(container)
-    return lines(f"Container {container}", standing.summary if standing else "")
+    return lines(f"Container {container}", standing.known if standing else "")
 
 
 def _certificate(path) -> Fact | None:
@@ -365,7 +377,7 @@ def _certificate(path) -> Fact | None:
     certificate = next(
         (
             hop.certificate
-            for route in path.routes[:1]
+            for route in (*path.routes, *path.unled)[:1]
             for hop in route.hops
             if hop.certificate is not None and not hop.certificate.unread and hop.certificate.name
         ),
@@ -426,7 +438,7 @@ def _stop(hops: tuple[Hop, ...], index: int, claims: Mapping[str, Claim], here: 
     declared = _claim_state(claim) if claim else None
     observed = _observed_health(hops, index)
     # Docker says whether a container runs; its declaration, only that HQ watches it.
-    found = observed or declared if hop.step == "container" else declared or observed
+    found = observed or declared if hop.step in CONTAINERS else declared or observed
     if found is not None and str(found) != NOT_READ and source is not None and source.stale:
         found = Phrase(f"{found} when last read", Tone.NEUTRAL)
     certificate = claims.get(hop.certificate.link.url) if hop.certificate and hop.certificate.link else None
@@ -541,6 +553,7 @@ _HEALTH_READERS: dict[str, Callable[[Any, int], Phrase | None]] = {
     "machine": _machine_health,
     "network": _link_health,
     "ingress": _container_health,
+    "sign_in": _container_health,
     "container": _container_health,
 }
 

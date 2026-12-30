@@ -25,7 +25,7 @@ lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import Page
 lazy from hq.platform.application.status_pill import tone_class
 lazy from hq.platform.application.tone import Phrase, Severity
-lazy from hq.platform.application.ui import counted as ui_counted, counted_forms
+lazy from hq.platform.application.ui import counted as ui_counted, counted_forms, cut_after
 
 register = template.Library()
 
@@ -283,8 +283,7 @@ def listed(
         return ""
     code = code or kind == "codes"
     if kind == "words":
-        rest = links[LINE_LEAD:] if counted and len(links) > LINE_LEAD else []
-        shown = links[: len(links) - len(rest)]
+        shown, rest = cut_after(links, LINE_LEAD) if counted else (links, [])
         more = _rest(context, rest, counted, code=code) if rest else ""
         return _sentence(context, shown, code=code, last=last, mark=mark, more=more)
     run = "".join(format_html("<li>{}</li>", _item(context, link, code=code)) for link in links)

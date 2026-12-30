@@ -16,12 +16,13 @@ from hq.domains.control_plane.models import Applied, ManagedResource
 from hq.domains.control_plane.observations.cloudflare import CONTACT_SUBMISSION_KIND, ContactSubmissionRecord
 from hq.domains.control_plane.provider_adapters.cloudflare import CONTACT_INBOX_KIND
 from hq.platform.application.conditions import DEGRADED, holding
-from hq.platform.application.moments import moment
+from hq.platform.application.moments import moment, when
 from hq.platform.application.private_fields import stand_ins
 from hq.platform.application.projection import projected
 from hq.platform.application.tables import Cell, Said
 from hq.platform.application.tone import Tally
 from hq.platform.core.demo_mode import stored_values
+lazy from hq.platform.application.command_center import DiscoveryItem
 lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.facts import loaded, stored_snapshot
 lazy from hq.platform.application.pages import reads_page
@@ -232,6 +233,16 @@ def line(row: dict[str, Any]) -> tuple[Said, ...]:
 
     sender = entity_link(Kind.MESSAGE, str(row["id"]), label=row.get("name", ""))
     return Cell.of(sender).beside(row.get("status", "")), moment(row.get("created_at"))
+
+
+def option(row: dict[str, Any]) -> DiscoveryItem:
+    """A message as the search box offers it, by who sent it."""
+
+    sender = entity_link(Kind.MESSAGE, str(row["id"]), label=row.get("name", ""))
+    at = moment(row.get("created_at"))
+    return DiscoveryItem(
+        "message", sender.label, sender.label, "", sender.url, when(at) if at else "", (row.get("status", ""),)
+    )
 
 
 def recent(reader: Principal) -> list[dict[str, Any]]:

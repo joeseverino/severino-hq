@@ -25,6 +25,9 @@ func jobRemovedSignal(id uint32, unit, result string) *dbus.Signal {
 	}
 }
 
+// shippedMount is a unit HQ ships that works only while active.
+const shippedMount = "run-example.mount"
+
 type closed struct{}
 
 func (closed) Close() error { return nil }
@@ -37,14 +40,14 @@ func bus(t *testing.T) (source Source, opened chan chan *dbus.Signal) {
 	return func(context.Context) (Stream, error) {
 		signals := make(chan *dbus.Signal, 8)
 		opened <- signals
-		return listening(signals, closed{}, nil), nil
+		return listening(signals, closed{}, []string{shippedMount}, nil), nil
 	}, opened
 }
 
-// Each job's end that is news, a mount's always, is told at once, by its unit's name and
+// Each job's end that is news, that of a mount HQ ships always, is told at once, by its unit's name and
 // the job's result, the dependency run's, HQ's own passes' and runs' and each
 // key's probe's as their own events; a job that ended any other way, a
-// unit's or one of HQ's own passes' or runs' that ended done, or a unit no reading of the
+// unit's or one of HQ's own passes' or runs' that ended done, another's that was canceled, or a unit no reading of the
 // machine's units holds (a scope systemd makes and forgets, a socket's
 // instance for one connection), is not.
 func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
@@ -60,7 +63,8 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	for id, ended := range []job{
 		{"", "done", host.ControllerUnit}, {"", "done", host.GlanceUnit}, {"", "done", host.AutomationUnit},
 		{"", "done", "example-pull@0123abc.service"},
-		{runtime.HostEventUnitJob, "done", "run-example.mount"}, {"", "done", "user-1000.slice"},
+		{runtime.HostEventUnitJob, "done", shippedMount}, {"", "done", "srv-example.mount"},
+		{"", "done", "user-1000.slice"}, {"", "canceled", "user@1000.service"}, {runtime.HostEventUnitJob, "failed", "user@1000.service"},
 		{runtime.HostEventUnitJob, "failed", "example-pull@4567def.service"},
 		{"", "skipped", "example-check.service"},
 		{runtime.HostEventDependencyRun, "done", host.RenovateUnit},
@@ -104,13 +108,15 @@ func stateSignal(unit, state string) *dbus.Signal {
 }
 
 // A unit HQ may hold running, since a pass read it up, is told once it ends:
-// whichever unit it is, one of HQ's own runs too, with a job of its own or
-// none, and between passes, since one under way would answer the ask with what
-// it read before. The pass's own run asks nothing, nor does a unit no pass saw.
+// one of HQ's own runs too, with a job of its own or none, and between
+// passes, since one under way would answer the ask with what it read before.
+// The pass's own run asks nothing, nor does a unit no pass saw, nor one HQ
+// does not ship (a login session's, another's oneshot) unless it failed.
 func TestAUnitAPassReadRunningIsToldOnceItEnds(t *testing.T) {
 	const running, resident, before = "example-check.service", "example-served.service", "example-up-before.service"
 	signals := make(chan *dbus.Signal)
-	stream := listening(signals, closed{}, map[string]string{before: "active", "example-idle.service": "inactive"})
+	reported := []string{running, resident, before, host.ControllerUnit, host.AutomationUnit}
+	stream := listening(signals, closed{}, reported, map[string]string{before: "active", "example-idle.service": "inactive"})
 	heard := make(chan runtime.InboundArrival, 64)
 	go func() { _ = stream.Read(t.Context(), heard) }()
 
@@ -158,6 +164,21 @@ func TestAUnitAPassReadRunningIsToldOnceItEnds(t *testing.T) {
 	stands("activating", running)
 	stands("inactive", running)
 	hears("the next run, which no pass read")
+
+	others := []string{"user-1000.slice", "user@1000.service", "example-beat.service"}
+	stands("active", others...)
+	stands("activating", host.ControllerUnit)
+	stands("inactive", host.ControllerUnit)
+	stands("inactive", others...)
+	for _, unit := range others {
+		signals <- jobRemovedSignal(5, unit, "done")
+	}
+	hears("units HQ does not ship, up through a pass")
+	stands("active", others...)
+	stands("activating", host.ControllerUnit)
+	stands("inactive", host.ControllerUnit)
+	stands("failed", others[2])
+	hears("one of them that failed with no job", "unit.job.failed "+others[2])
 }
 
 // A unit's job is told where the unit went wrong, once however often it does,
@@ -168,7 +189,7 @@ func TestAUnitAPassReadRunningIsToldOnceItEnds(t *testing.T) {
 func TestAUnitsJobIsToldOnlyWhereItSaysSomethingNew(t *testing.T) {
 	const unit, before = "example-pull.service", "example-failed-before.service"
 	signals := make(chan *dbus.Signal)
-	stream := listening(signals, closed{}, map[string]string{before: "failed"})
+	stream := listening(signals, closed{}, nil, map[string]string{before: "failed"})
 	heard, ended := make(chan runtime.InboundArrival, 64), make(chan error)
 	go func() { ended <- stream.Read(t.Context(), heard) }()
 

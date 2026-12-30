@@ -23,7 +23,7 @@ from .default_hold import held_by_default, may_be_held_by_default, needs_approva
 from .doors import interface_label
 from .labels import Listed, dotted, field_label, lower_first
 from .pieces import Partial
-from .projection import read_once
+from .projection import projected
 from .security import (
     AGENT_SURFACES,
     NEEDS_A_PERSON,
@@ -38,8 +38,7 @@ from .security import (
 )
 from .tone import Tone
 lazy from . import capabilities, tables
-lazy from .agent_access import agent_label, client_names
-lazy from .agent_registry import identities, identity_of
+lazy from .agent_access import agent_label, callers, client_names
 lazy from .entity_links import kind_label
 lazy from .integrations import held_graph
 lazy from .ui import counted
@@ -95,12 +94,7 @@ def decide(spec, principal: Principal, command, target) -> Decision:
     # The agent's own rule beats the default outright: it is how one agent is
     # allowed what the rest still wait for, and how one is kept off what its
     # grant carries. Only a call wider than any standing consent waits past it.
-    # A press is asked of every row a page draws, so the rules are read once for them all.
-    rule = (
-        read_once("policy.rules", rules).get((agent_subject(principal), spec.name))
-        if command is None
-        else _own_rule(spec, principal)
-    )
+    rule = rules().get((agent_subject(principal), spec.name)) if command is None else _own_rule(spec, principal)
     if rule == Rule.ALLOW and wider is not None and (command is None or wider(command)):
         return Decision(Rule.APPROVE, "default", default)
     if rule is None:
@@ -116,6 +110,7 @@ def standing(spec, principal: Principal, target: str | None) -> str | None:
     return None if rule == Rule.DENY else rule
 
 
+@projected
 def rules() -> dict[tuple[str, str], str]:
     return {(row.subject, row.capability): row.rule for row in CapabilityRule.objects.all()}
 
@@ -162,9 +157,9 @@ def set_rule(*, subject: str, spec, rule: str | None) -> bool:
     if rule == Rule.ALLOW and no_rule_allows(spec):
         raise ValueError(f"{spec.title} always waits for approval when an agent asks, so no agent can be allowed it.")
     if rule is not None:
-        identity = identity_of(subject).first()
+        identity = callers().get(subject)
         if identity is None:
-            raise ValueError(f"No agent named {subject} has connected yet.")
+            raise ValueError(f"No agent named {subject} may call HQ.")
         if not _held_by_grant(spec, identity.granted):
             raise ValueError(f"The sign-in service does not allow {subject} to use {spec.title}.")
         if not _usable_by(spec, identity):
@@ -367,7 +362,7 @@ def columns() -> tuple[Column, ...]:
             str(dotted(*(interface_label(interface) for interface in identity.interfaces))),
             identity,
         )
-        for identity in identities().values()
+        for identity in sorted(callers().values(), key=lambda each: agent_label(each, names).casefold())
     )
 
 
@@ -475,7 +470,10 @@ class RuleCell:
 class PolicyCommand:
     """The cells a person submitted; those already as they hold change nothing."""
 
-    rules: Annotated[tuple[RuleCell, ...], Describe(api="The policy cells to set, each one rule.")]
+    rules: Annotated[
+        tuple[RuleCell, ...],
+        Describe(api="The policy cells to set, each one rule."),
+    ]
 
 
 class PolicyApplied(TypedDict):

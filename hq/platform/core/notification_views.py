@@ -12,7 +12,6 @@ from hq.platform.application import fragments, notifications
 from hq.platform.application.dashboard import readable_notifications, rows_by_key, waiting
 from hq.platform.application.findings.told import Told
 from hq.platform.application.page_body import Empty, Filters, Section, Select
-from hq.platform.application.page_reads import Remedy
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.routes import reverse
@@ -114,7 +113,6 @@ class NotificationsView(PageMixin, TemplateView):
             or Empty(
                 # Rows that ask nothing or stand dismissed are listed below it.
                 "Nothing to do." if items else "Nothing matches." if filtered else "No notifications.",
-                remedy=Remedy("Clear filters", clear) if filtered else None,
             ),
             self._told(),
             Section(
@@ -140,6 +138,9 @@ class NotificationsView(PageMixin, TemplateView):
             counted=tuple(notifications.asking(self.waiting[0])),
             # Counted down as its rows are dismissed.
             hook="notifications",
+            # A row whose work ends moves to another group, so the list is drawn again whole, one region whatever its heading.
+            id="to-do",
+            follows="notifications" if any(item.get("under_way") for item in self.waiting[0]) else "",
             presses=(
                 notification_table.refresh(
                     self.waiting[0], web_principal(self.request.user), self.request.get_full_path()
@@ -163,7 +164,7 @@ class NotificationsView(PageMixin, TemplateView):
         return {
             **super().get_context_data(**kwargs),
             "notification_count": notifications.count_waiting(every),
-            "notifications_moving": any(item.get("under_way") for item in every),
+            "notifications_moving": notifications.moves(every),
             "show_notification_count": True,
         }
 

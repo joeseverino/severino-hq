@@ -46,6 +46,8 @@ swap:
   Open the deploy: Open deploy
   Sync the vault: Update docs
   Sync documentation: Update docs
+  'proxy route\b': proxy host
+  'Proxy route\b': Proxy host
   Not configured: Not set up
   Unchecked: Not checked
   Not managed by HQ: Not managed
@@ -62,7 +64,7 @@ swap:
   Save note: Save changes
   Set aside notifications: Dismiss notifications
   Bring back notifications: Restore notifications
-  Delete left-over: Remove left-over
+  Delete leftover: Remove leftover
   Delete challenge records: Remove challenge records
   Change record: Edit record
   Change target: Edit target

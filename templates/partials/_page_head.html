@@ -9,7 +9,8 @@ subject at a glance (how it is doing, where it runs). `page_status` is how the p
 (`PageMixin.status`). `page_facts`, the same way, is markup:
 a line of short facts under the lede (where a thing lives and runs, when it
 last changed), drawn the head's width where the lede keeps the measure. The
-trail's line ends with the note of a page about one thing (`page_visit`,
+trail's line, or the title's on a page with neither a trail nor a day, ends
+with the note of a page about one thing (`page_visit`,
 partials/_visit_refresh.html). `page_dateline`, the same way, is the day a
 page no trail leads to opens on (the dashboard's), drawn in the trail's place
 as a kicker. A head with both an aside and a line of facts is a column of
@@ -19,8 +20,8 @@ and the notifications' count.
 {% endcomment %}
 <header class="page-head">
   <div class="page-head-copy{% if page_aside and page_facts %} is-column{% endif %}">
-    {% if page.trail or page_dateline or page_visit %}<div class="page-trail-row">{% if page.trail %}<div class="page-trail">{% for label, url in page.trail %}<span><a{{ url|href }}>{{ label }}</a></span>{% endfor %}</div>{% elif page_dateline %}<p class="eyebrow">{{ page_dateline|when:"dateline" }}</p>{% endif %}{% if page_visit %}{% include "partials/_visit_refresh.html#note" %}{% endif %}</div>{% endif %}
-    <div class="page-name"><h1>{{ page.title }}</h1>{% for badge in page_badges %}{% status badge.state tone=badge.tone title=badge.title %}{% endfor %}</div>
+    {% if page.trail or page_dateline %}<div class="page-trail-row">{% if page.trail %}<div class="page-trail">{% for label, url in page.trail %}<span><a{{ url|href }}>{{ label }}</a></span>{% endfor %}</div>{% elif page_dateline %}<p class="eyebrow">{{ page_dateline|when:"dateline" }}</p>{% endif %}{% if page_visit %}{% include "partials/_visit_refresh.html#note" with panel=view.panel %}{% endif %}</div>{% endif %}
+    <div class="page-name"><h1>{{ page.title }}</h1>{% for badge in page_badges %}{% status badge.state tone=badge.tone tip=badge.tip %}{% endfor %}{% if page_visit and not page.trail and not page_dateline %}{% include "partials/_visit_refresh.html#note" with panel=view.panel %}{% endif %}</div>
     {% if page_aside and not page_facts %}{% include page_aside %}{% endif %}{% if page_status %}{% status_line page_status %}{% endif %}
     {% if page.lede %}<p class="page-lede">{{ page.lede }}</p>{% endif %}
     {% if page_facts %}<p class="page-facts">{{ page_facts }}</p>{% endif %}

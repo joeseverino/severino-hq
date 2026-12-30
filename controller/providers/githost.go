@@ -50,7 +50,7 @@ func (n notPlanned) Error() string { return "HQ's update plan does not name " + 
 // gitHostOf is the repository on its host, to be read and written: the one way
 // there, and only to one that a Forgejo connection or HQ's update plan names.
 func (r *Registry) gitHostOf(ctx context.Context, repository string) (gitHost, error) {
-	planned := (&githubRepository{r: r, name: repository}).optedIn()
+	planned := optedIn(ctx, repository)
 	var kept *forgejoRepository
 	var unusable error
 	for _, ref := range r.Supplied.Refs(runtime.ConnectionProviderForgejo) {

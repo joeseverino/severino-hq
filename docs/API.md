@@ -80,8 +80,8 @@ that only the controller holds. Once, in Pocket ID:
 1. Register HQ's manager client, which proves itself with a key the
    controller holds and no secret, with the values and steps the Connections
    page shows.
-2. In **Administration → Configuration → Features**, enable **Claim
-   mappings**. Then in **Administration → Claim mappings**, duplicate the
+2. With the [features for agents](Single-Sign-On.md#features) enabled, in
+   **Administration → Claim mappings**, duplicate the
    built-in policy and, in the copy, mark **Access token** on the `groups`
    mapping, leaving it released with its own scope (`groups`). Make the copy
    the **Default policy**: a client registered by its metadata document, as an
@@ -139,6 +139,50 @@ On a person's own device's client, add the groups that may sign in
 under **Allowed groups** on the **Access** tab. Pocket ID refuses anyone else
 before HQ ever sees a token, and a client made in the admin UI admits nobody
 until a group is chosen.
+
+### An agent of your own
+
+A program you wrote is an MCP client over HTTP, at HQ's address with `/api/mcp/`
+after it. Who it acts for decides how it signs in:
+
+| It runs | It signs in | It may do |
+|---|---|---|
+| with someone at it | as that person: authorization code with PKCE | what its grant holds, within that person's role |
+| with nobody at it | as itself: client credentials, proved with a key | the permissions you choose |
+
+**As the person using it.** In Pocket ID, add a client of type **Public**. Give it an
+ID you choose, its callback address and the groups that may sign in. In HQ, under
+**Connections**, press **Apply HQ's config** on Pocket ID's **Manager client** card, so HQ
+knows it. Then open **Agents** and press **Grant** on its row, under **Other clients in
+Pocket ID**. It is listed there as an agent from then on.
+
+**As itself.** Press **Add an agent** and open **Service agent**. Its row in
+Agents then lists each value to copy. Its assertion is a JWT signed with its
+key: `iss` is the row's **Assertion issuer**, `sub` its client ID, `aud` the
+issuer Pocket ID's metadata names, with a new `jti` each time and an `exp` a minute ahead.
+HQ's metadata offers every permission, and Pocket ID refuses a request for one
+the client does not hold, so ask for the row's **Scope** and no more.
+
+With the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), from 2.4 on:
+
+- the first is `BrowserAuth`, set up as [a pre-registered client](https://py.sdk.modelcontextprotocol.io/client/oauth/#a-pre-registered-client).
+  Its `ServerSettings` takes `http://127.0.0.1:8765/{issuer_hash}/callback` as `redirect_uri`
+  and HQ's address with `/api` after it as `resource`. The callback address to give Pocket ID has,
+  in place of `{issuer_hash}`, what `issuer_hash("https://id.example.com")` from `mcp.client.oauth` returns;
+- the second is `ClientCredentialsAuth`, with Pocket ID's address as `issuer`, the row's
+  **Scope** as `scopes`, the same `resource`, and an [`assertion_provider`](https://py.sdk.modelcontextprotocol.io/client/oauth-migration/#with-a-private-key)
+  made by `SignedJWTParameters`: the row's **Assertion issuer** as `issuer`, its client ID as `subject`, the
+  text of `agent-private.pem` as `signing_key` and `ES256` as `signing_algorithm`.
+
+Where your own authority signed HQ's certificate, a program trusts it only once told. For Python set
+`SSL_CERT_FILE`, and for Node `NODE_EXTRA_CA_CERTS`, to the authority's certificate,
+the [`hq-root.crt`](Install-Without-Tailscale.md#4-trust-it) your devices trust.
+
+**For a model with a small context,** give it each tool's name, description and
+input schema, about 3,000 tokens in all. The output schemas are six times that, and HQ's
+answers read without them. The input schemas use `$ref`, `anyOf` with `null`
+and `pattern`: where a model's function calling refuses one, resolve the
+references, drop the rest, and HQ still checks each call and says what is wrong with it.
 
 ## What policy can do to a call
 
@@ -207,7 +251,7 @@ for a minute and for one use. With the key the Agents page has it make, and
 [step](https://smallstep.com/docs/step-cli/):
 
 ```bash
-ASSERTION="$(step crypto jwt sign --key agent-private.jwk \
+ASSERTION="$(step crypto jwt sign --key agent-private.pem \
   --iss https://hq.example.com --sub example-agent --aud https://sso.example.com \
   --jti "$(uuidgen)" --exp "$(($(date +%s) + 60))")"
 ```

@@ -15,22 +15,23 @@ lazy from hq.platform.application.notifications import set_dismissed
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import example_estate
-lazy from hq.platform.core.example_estate import firewall_steps, fix_steps, site_steps, update_steps
+lazy from hq.platform.core.example_estate import firewall_steps, fix_steps, form_steps, site_steps, update_steps
+
+
+def opened(owner: AbstractBaseUser) -> None:
+    """The example estate with its app update open and the playbook that applies app updates adopted."""
+
+    update_steps.opened()
+    example_estate.automation.applies_updates(web_principal(owner), (example_estate.names.MACHINE,))
 
 
 def approved(ended: str, *, paired: bool = False, built: bool = False) -> Callable[[Any], None]:
-    """The example estate with the playbook that applies app updates
-    adopted, and its app update approved and ended as ``ended`` says, so its
+    """The app update (``opened``) approved and ended as ``ended`` says, so its
     container's Upgrade card draws that standing; given ``paired``, its pull
     request moves a second app too; given ``built``, it is the update of the
-    app whose image its host builds."""
+    app whose image its host builds (``updates``)."""
 
     def seed(owner: AbstractBaseUser) -> None:
-        if built:
-            updates(owner)
-        else:
-            update_steps.opened()
-            example_estate.automation.applies_updates(web_principal(owner), (example_estate.names.MACHINE,))
         if ended == update_steps.APPLY_QUEUED:
             example_estate.automation.flushing_cache(web_principal(owner))
         update_steps.approval(owner, ended, paired=paired, built=built)
@@ -107,7 +108,6 @@ def released_elsewhere(owner: AbstractBaseUser) -> None:
     """The updates (``updates``), the merged app's released on its machine
     by another playbook, as the applier's last pull there says."""
 
-    updates(owner)
     example_estate.automation.released_elsewhere(web_principal(owner), example_estate.work.MERGED_APP)
 
 
@@ -122,7 +122,6 @@ def opening(at: str) -> Callable[[Any], None]:
     open and left as ``at`` says (``update_steps.opening``)."""
 
     def seed(owner: AbstractBaseUser) -> None:
-        updates(owner)
         update_steps.opening(owner, at)
 
     return seed
@@ -132,17 +131,14 @@ def login_refused(owner: AbstractBaseUser) -> None:
     """The update of each app (``updates``), on a machine that refused the
     login its apply plays as when the worker last tried it."""
 
-    updates(owner)
     example_estate.automation.logins(refused=example_estate.names.MACHINE)
 
 
-def checks_running(owner: AbstractBaseUser) -> None:
-    updates(owner)
+def checks_running(_owner: AbstractBaseUser) -> None:
     update_steps.checks_running()
 
 
-def source_update(owner: AbstractBaseUser) -> None:
-    updates(owner)
+def source_update(_owner: AbstractBaseUser) -> None:
     example_estate.work.source_update()
 
 
@@ -151,7 +147,6 @@ def fixing(at: str) -> Callable[[Any], None]:
     pressed and left as ``at`` says (``fix_steps.fixing``)."""
 
     def seed(owner: AbstractBaseUser) -> None:
-        updates(owner)
         example_estate.docker.privileged()
         fix_steps.fixing(owner, at)
 
@@ -172,47 +167,44 @@ def site_left(at: str) -> Callable[[Any], None]:
     return seed
 
 
+def form_sent(at: str) -> Callable[[Any], None]:
+    """An app's form sent minutes ago (``form_steps.sent``), left as ``at`` says."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        with frozen(timezone.now() - timedelta(minutes=4)) as clock:
+            form_steps.sent(owner, at, passes=clock.shift)
+
+    return seed
+
+
 def path_changed(at: str) -> Callable[[Any], None]:
     """A path of the machine's firewall changed (``firewall_steps.changed``), left as ``at`` says."""
 
     return lambda owner: firewall_steps.changed(owner, at)
 
 
-def conflicted(owner: AbstractBaseUser) -> None:
+def conflicted(_owner: AbstractBaseUser) -> None:
     """The updates (``updates``), the open one in conflict with its base."""
 
-    updates(owner)
     update_steps.conflicted()
 
 
-# How ``ahead_of_setup`` leaves the setup: waiting for a person, its apply failed, or turned down.
-SETUPS = ("ahead-of-setup", "setup-failed", "setup-rejected")
-
-
-def ahead_of_setup(at: str) -> Callable[[Any], None]:
+def ahead_of_setup(owner: AbstractBaseUser) -> None:
     """The updated app's update open in the playbooks' repository, which holds
-    a setup of two machines left as ``at`` says and changes to an app of each
+    a setup of two machines that waits for a person and changes to an app of each
     and to a third since (``app_ahead_of_setup``)."""
 
-    def seed(owner: AbstractBaseUser) -> None:
-        automation, person = example_estate.automation, web_principal(owner)
-        automation.app_ahead_of_setup(person)
-        example_estate.docker.update_out()
-        example_estate.work.update_opened(automation.SOURCE_REPOSITORY.partition("/")[2])
-        if at == "setup-failed":
-            automation.apply_failed(person)
-        elif at == "setup-rejected":
-            automation.reject_preview(person, "The journal keeps its size for now.")
-
-    return seed
+    automation = example_estate.automation
+    automation.app_ahead_of_setup(web_principal(owner))
+    example_estate.docker.update_out()
+    example_estate.work.update_opened(automation.SOURCE_REPOSITORY.partition("/")[2])
 
 
-def setup_changing(owner: AbstractBaseUser) -> None:
+def setup_changing(_owner: AbstractBaseUser) -> None:
     """An update that changes a file its machine's setup reads, that setup in
-    sync, and the agent's approval of it waiting for a person."""
+    sync (``settings_changed``), and the agent's approval of it waiting for a person."""
 
     automation = example_estate.automation
-    automation.setting_changed(web_principal(owner))
     example_estate.docker.update_out()
     update = example_estate.work.update_opened(automation.SOURCE_REPOSITORY.partition("/")[2], "settings.yaml.j2")
     automation.asks_to_approve(update, automation.SOURCE_REPOSITORY)
@@ -225,8 +217,7 @@ def settings_changed(owner: AbstractBaseUser) -> None:
 
 
 def checks_failed(*, refused: bool = False) -> Callable[[Any], None]:
-    def seed(owner: AbstractBaseUser) -> None:
-        updates(owner)
+    def seed(_owner: AbstractBaseUser) -> None:
         update_steps.checks_failed(refused=refused)
 
     return seed

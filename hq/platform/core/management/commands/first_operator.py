@@ -59,7 +59,7 @@ class Command(BaseCommand):
                 try:
                     account = Account.model_validate_json(sent)
                 except InvalidAccount:
-                    raise CommandError("The account is not a name and a password.") from None
+                    raise CommandError("The account needs a name and a password.") from None
                 refused = make(account)
             needed = not roles.has_operator()
         self.stdout.write(json.dumps({"needed": needed, "refused": refused}))

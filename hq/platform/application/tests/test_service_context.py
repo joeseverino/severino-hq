@@ -34,7 +34,11 @@ from ..topology import derive_topology
 
 def a_service(hostname="probe.example.com"):
     declare(
-        "probe-dns", "adguard.rewrite", {"domain": hostname, "answer": "10.0.0.1"}, generation=1, observed_generation=1
+        "probe-dns",
+        "adguard.rewrite",
+        {"domain": hostname, "answer": "203.0.113.1"},
+        generation=1,
+        observed_generation=1,
     )
     return prospects((hostname,))[0]
 
@@ -103,7 +107,7 @@ class HealthDetailTests(SimpleTestCase):
     def test_each_part_is_a_line_of_its_own_and_said_once(self):
         passing = "Health check passing when last read."
         for check, detail, said in (
-            (HealthCheck.UNHEALTHY, "Nothing answers.", ("health check failing", "Nothing answers.")),
+            (HealthCheck.UNHEALTHY, "Nothing answers.", ("Health check failing", "Nothing answers.")),
             (None, "Nothing answers.", ("Nothing answers.",)),
             (HealthCheck.HEALTHY, passing, (passing,)),
         ):
@@ -141,7 +145,7 @@ class TopologyWindowTests(TestCase):
         (node,) = [node for node in derive_topology(principal=web_principal(user)).nodes if node.pageviews]
 
         with mock.patch("hq.domains.control_plane.topology_views.HOST_TRAFFIC_DAYS", 30):
-            body = self.client.get(reverse("control_plane:topology_node", args=[node.id]))
+            body = self.client.get(reverse("control_plane:topology"), {"focus": node.id})
 
         self.assertIn("in the last 30 days", text(body))
 

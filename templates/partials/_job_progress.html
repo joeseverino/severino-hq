@@ -14,7 +14,9 @@ table's word and tone (`job_run`, `standing_of`), as Jobs says it. A job
 waiting its turn says its state's word alone, which the head already holds.
 {% endcomment %}
 {% with run=job|job_run %}{% with standing=run|standing_of %}
-{% partialdef progress %}
+{% comment %}A region of the page only while the work is live; a job whose process stopped is not.{% endcomment %}
+{% with pk=job.pk|stringformat:"s" %}{% with anchor="job-"|add:pk %}
+{% card element="div" css="job-progress" id=anchor busy=standing.live data_fragment_live=standing.live|yesno:"run," data_ask=True data_ask_outcome=True data_ask_state=standing.state data_state=run.state %}
   <div class="job-progress-head">
     <strong>{{ job.label }}</strong>
     {% status run.word data_ask_label=True %}
@@ -26,13 +28,6 @@ waiting its turn says its state's word alone, which the head already holds.
   {% endcomment %}
   <progress class="job-bar" aria-label="{{ job.label }}" max="100"{% if run.percent is not None %} value="{{ run.percent }}"{% endif %} data-ask-bar></progress>
   <output class="job-note{% if standing.tone %} {{ standing.tone|tone_class }}{% endif %}" data-ask-note>{{ standing.note }}</output>
-{% endpartialdef %}
-{% comment %}A region of the page only while the work is live; a job whose process stopped is not.{% endcomment %}
-{% with pk=job.pk|stringformat:"s" %}{% with anchor="job-"|add:pk %}
-{% if standing.live %}
-{% card element="div" css="job-progress" id=anchor busy=True data_fragment_live="run" data_ask=True data_ask_outcome=True data_ask_state=standing.state data_state=run.state %}{% partial progress %}{% endcard %}
-{% else %}
-{% card element="div" css="job-progress" id=anchor data_ask=True data_ask_outcome=True data_ask_state=standing.state data_state=run.state %}{% partial progress %}{% endcard %}
-{% endif %}
+{% endcard %}
 {% endwith %}{% endwith %}
 {% endwith %}{% endwith %}

@@ -99,7 +99,9 @@ class Migration(migrations.Migration):
                 ("notes", models.TextField(blank=True)),
                 (
                     "infrastructure",
-                    models.CharField(blank=True, db_index=True, default="", max_length=300, verbose_name="this is"),
+                    models.CharField(
+                        blank=True, db_index=True, default="", max_length=300, verbose_name="tracked in HQ as"
+                    ),
                 ),
                 ("infrastructure_name", models.CharField(blank=True, default="", editable=False, max_length=200)),
                 (

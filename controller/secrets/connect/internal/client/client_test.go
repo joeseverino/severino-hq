@@ -168,7 +168,7 @@ func TestAnAnswerThatIsNotWhatWasAskedIsRefused(t *testing.T) {
 		says   string
 	}{
 		"oversized":                {answers(200, json, `["`+strings.Repeat("a", MaxResponseBytes)+`"]`), items, ErrResponse, "larger than the response bound"},
-		"more items than a vault":  {answers(200, json, `[`+strings.Join(many, ",")+`]`), items, ErrResponse, "more items"},
+		"more items than a vault":  {answers(200, json, `[`+strings.Join(many, ",")+`]`), items, ErrResponse, "too many items"},
 		"malformed":                {answers(200, json, `[{"id":`), items, ErrResponse, ""},
 		"wrong content type":       {answers(200, "text/html", `[]`), items, ErrResponse, "not JSON"},
 		"no content type":          {answers(200, "", `[]`), items, ErrResponse, "not JSON"},

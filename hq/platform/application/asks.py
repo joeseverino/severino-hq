@@ -81,6 +81,8 @@ SHOW_NEWER = "Show latest"
 UNSTATED = Quoted("")
 # What a saved change says of when it reaches the live system.
 APPLIES_SHORTLY = "Applying shortly."
+# What a form whose save changes the live system says beside its button.
+APPLIES_ONCE_SAVED = "Goes live soon after you save."
 # Where a read nobody took is looked into: the controller's own page.
 CONTROLLER_PAGE = "control_plane:controller"
 

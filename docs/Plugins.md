@@ -649,6 +649,8 @@ Fields that shape the command's form in Search:
 - `target_initial_fields` names command fields HQ fills from the selected
   record's detail, with one authorized local read that also carries
   `updated_at` into the concurrency check; it never contacts the provider.
+  Where that detail lacks them, the target's `holds` says them of its record.
+  A command that could clear a field without showing it is refused as it registers.
 - `execution_notes` describe the registered read, queue and provider boundary
   in the zero-network preview.
 - `reached_from` is the route of the page a person starts the command from,
@@ -1477,7 +1479,7 @@ source.
 | The subscription: a name, its address sealed | a `calendar.subscription` record (`provider_adapters/calendar.py`), its one `SealedSecret` slot `calendar:address` |
 | Its commands | `calendar.subscription.create`, `.update` (the name), `.refresh`, `.delete` (`hq/domains/calendars/feeds.py`) |
 | The read | the `calendar.feed` reading (`observations/calendar.py`), taken by the controller (`controller/providers/calendar_feeds.go`) on its clock (`every`, an hour) or on Refresh |
-| What the controller is told | `calendar_feeds` in the registry's answer: each subscription's key and its address still sealed, and whether a read is due (`feeds.plan`) |
+| What the controller is told | `calendar_feeds` in the plan its pass begins with: each subscription's key and its address still sealed (`feeds.plan`) |
 | The events | `FeedEvent` rows, written from each stored reading (`feeds.swept`, the calendar section's `swept`) |
 | On the calendar | one source per subscription, `calendar.<key>`, on My Calendar and the agenda (the `calendar` resource's list, which takes `source` to read one, and names each event's `id`) |
 | Its page | `calendar:feed`: when the feed was last read, why the last read failed, the events ahead, and Refresh, Rename and Remove |

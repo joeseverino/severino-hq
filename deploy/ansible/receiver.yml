@@ -1,0 +1,104 @@
+# HQ's receiver on its own server, whose Caddy it manages (controller/host/
+# receiver.go, which states its security properties and gives `receiver` and
+# `receiver_keys`). `hq-host connect` runs the whole with the receiver tag;
+# an install keeps the program alone current, and only where HQ set it up,
+# which how the key's file begins says. A server set up by anything
+# else, and one with no receiver, is left as it is.
+- name: Read who set the receiver up
+  ansible.builtin.command:
+    argv: [head, --lines=1, "{{ receiver.keys_file }}"]
+  register: receiver_owner
+  changed_when: false
+  failed_when: false
+  tags: [receiver]
+
+- name: Keep the receiver current
+  when: receiver_keys is defined or receiver_owner.stdout.startswith(receiver.mark)
+  tags: [receiver]
+  vars:
+    shipped_receiver: "{{ tree }}/deploy/bin/hq-edge"
+  block:
+    # One that is missing or does not run is version 0.
+    - name: Read the version of the receiver here and of the release's
+      ansible.builtin.command:
+        argv: ["{{ item }}", version]
+      loop: ["{{ receiver.program }}", "{{ shipped_receiver }}"]
+      register: receiver_versions
+      changed_when: false
+      failed_when: item == shipped_receiver and receiver_versions.rc != 0
+
+    # A newer one was put there by hand or by a later release, and answers
+    # everything this one does.
+    - name: Install the release's receiver over one no newer
+      ansible.builtin.copy:
+        src: "{{ shipped_receiver }}"
+        dest: "{{ receiver.program }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      when: receiver_versions.results[0].stdout | default('') | int <= receiver_versions.results[1].stdout | int
+
+- name: Let HQ sign in to the receiver
+  when: receiver_keys is defined
+  tags: [never, receiver]
+  block:
+    - name: Make the directory of the keys root alone writes
+      ansible.builtin.file:
+        path: "{{ receiver.keys_file | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # ansible.posix.authorized_key gives the file to the account, which could
+    # then loosen its own key.
+    - name: Write the key, held to the receiver
+      ansible.builtin.copy:
+        content: "{{ receiver_keys }}"
+        dest: "{{ receiver.keys_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Let the account run the receiver as root, and nothing else
+      ansible.builtin.copy:
+        content: |
+          {{ receiver.account }} ALL=(root) NOPASSWD: {{ receiver.program }}
+        dest: "{{ sudoers_dir }}/severino-hq-edge-controller"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: visudo -c -q -f %s
+
+    # TrustedUserCAKeys none keeps a certificate made for a person from
+    # opening the account.
+    - name: Make that key the account's only way in
+      ansible.builtin.copy:
+        content: |
+          Match User {{ receiver.account }}
+            AuthorizedKeysFile {{ receiver.keys_file }}
+            TrustedUserCAKeys none
+        dest: /etc/ssh/sshd_config.d/severino-hq-edge.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+
+    - name: Check the whole of sshd's configuration
+      ansible.builtin.command:
+        argv: [/usr/sbin/sshd, -t]
+      changed_when: false
+
+    - name: Have sshd read it
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
+
+    - name: Make the account
+      ansible.builtin.user:
+        name: "{{ receiver.account }}"
+        system: true
+        create_home: false
+        home: /
+        shell: /bin/sh

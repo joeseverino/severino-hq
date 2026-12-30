@@ -12,13 +12,13 @@ from django.urls import reverse
 from hq.domains.control_plane.models import CapabilityRule
 from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
 from hq.platform.application import agent_access, denials, roles
+from hq.platform.application.agent_registry import as_its_caller
 from hq.platform.application.capability_policy import Rule, field_name
 from hq.platform.application.markup_testing import all_elements, press, select, within
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Principal, agent_grant, agent_grantable
-from hq.platform.core.bindings import operation_context
 from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount
 from hq.platform.core.testing import operator, person
 from hq.platform.mcp.listing import Endpoint, Offer, Offered
@@ -209,7 +209,7 @@ class AgentDeviceTests(TestCase):
         self.assertEqual(self.asked(), [f"device-{device.pk}"])
 
     def test_an_address_no_device_sent_is_on_the_page_as_refused_with_nothing_to_press(self):
-        with operation_context(interface="mcp", actor=AGENT, operation="example"):
+        with as_its_caller(Principal(AGENT, "mcp", frozenset(), person_key="example-key")):
             # HQ's own loopback: nowhere the tailnet places a call.
             denials.record_denial(interface="mcp", reason=Code.DEVICE_UNKNOWN, actor=AGENT, source="127.0.0.1")
             # tailscaled not answering is HQ's failure, never a device's.

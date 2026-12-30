@@ -544,7 +544,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Ask only for what is due, read on a schedule, and read without logging in to a machine.",
                 "Ask nothing while no controller will come to read it.",
             ),
-            label="Read a page again",
+            label="Refresh a page",
             reached_from="control_plane:connections",
         ),
         CONTROLLER_REFRESH,

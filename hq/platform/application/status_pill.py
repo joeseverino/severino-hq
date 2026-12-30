@@ -79,7 +79,6 @@ def status_pill(
     *parts: object,
     css: str = "",
     href: str = "",
-    title: str = "",
     tip: str = "",
     pill: bool = True,
     chip: bool = False,
@@ -110,7 +109,7 @@ def status_pill(
     words = [part.label if isinstance(part, Toned) else part for part in parts if part not in (None, "")]
     if words and not chip:
         words[0] = capfirst(words[0])
-    if isinstance(lead, Phrase) and not tone and not (href or dot or icon or tip or title or css or data):
+    if isinstance(lead, Phrase) and not tone and not (href or dot or icon or tip or css or data):
         # Words that carry no tone are words.
         return printed(" ".join(map(str, words)))
     refuse_mixed(tone=tone, chip=chip, dot=dot, ink=ink, icon=icon, shown=shown)
@@ -134,8 +133,6 @@ def status_pill(
     attributes = [("class", classes)]
     if href:
         attributes.append(("href", href))
-    if title:
-        attributes.append(("title", title))
     attributes += tipped(tip, css).items()
     attributes += [(f"data-{name.removeprefix('data_').replace('_', '-')}", str(value)) for name, value in data.items()]
     element = "a" if href else "span"

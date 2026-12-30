@@ -5,7 +5,7 @@ drawn by the panel beside the figure it fills (core/connection.html):
 a pulse, the best sample and a bar for each of the samples the figure is
 taken over, which the script reads as its window.
 {% endcomment %}
-<div class="conn-pending" data-fragment="{% url 'connection' %}" data-fragment-name="connection" data-fragment-load data-fragment-failure="Couldn't load your connection." data-fragment-fallback="{% url 'connection' %}" aria-busy="true">
+<div class="conn-pending" data-fragment="{% url 'connection' %}" data-fragment-name="connection" data-fragment-load data-fragment-failure="Couldn't load your connection." data-fragment-fallback="{% url 'connection' %}">
   {% muted element="p" %}Checking your connection…{% endmuted %}
 </div>
 {% partialdef round-trip %}<span data-rtt>{% empty_value %}</span><span hidden data-rtt-measure="{% url 'health_live' %}">{% partial frame %}</span>{% endpartialdef %}

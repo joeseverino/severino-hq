@@ -1360,7 +1360,7 @@ A domain page states a zone's settings descriptively, not as drift. HQ's DNS
 credential reads and writes records and nothing else, so it cannot change a
 zone's TLS settings and holds no opinion on it. "DMARC: p=none" is true and
 useful; calling it drift would invent a policy nobody declared. The exception
-is a record wrong by its own definition: a left-over ACME challenge outlived
+is a record wrong by its own definition: a leftover ACME challenge outlived
 its issuance and is garbage whoever asks.
 
 Certificates arrive two ways. HQ issues one from Let's Encrypt over DNS-01 and
@@ -1478,7 +1478,10 @@ time to stop and report) or the operation was cancelled. A run whose lease
 lapses, its worker unheard, may have changed machines. So the next claim, or the next ask for a
 run (`claims.release_lapsed`, the one rule for a lapsed lease), ends it
 `cancelled` with `reason: OutcomeUnknown` instead of queuing it again, unless
-its playbook's `retry` is `safe`. Work claimed `claims.TRIES` times without an end
+its playbook's `retry` is `safe`. A stop and a restart never repeat either, on
+any container: a second would undo what a person did since the first. HQ says it
+can't tell how one ended, except its own container's, which succeeded where HQ
+started after the claim. Work claimed `claims.TRIES` times without an end
 ends when its lease lapses again: a run the same way, anything else `failed`. A playbook worker does one thing at a
 time and names its claims, so its claim under a new name also lets go of what it
 claimed before, however long that lease had to run. A report HQ refuses, for its
@@ -2141,7 +2144,7 @@ of them. What waits then decides, never the commit's list of files. The names
 of those servers are said beside the press, and the files are in the preview's
 **Diff**. Each server loads its folder after the release, and the way's last
 step, Caddy files, holds it open until every load ended. While a setup waits,
-the files have no press of their own (`site_publish.BY_ITSELF`), and a load HQ
+the files have no press of their own (`site_loads.BY_ITSELF`), and a load HQ
 asks for by itself only compares them (`PublishAsked.compares`), so a site
 that is only added is loaded after the setup as well. Where the setup goes
 unapplied, HQ asks for the load again. An approver needs the capability of
@@ -2814,9 +2817,9 @@ asked for. Each scan reports every machine and profile the worker has a login
 for, never an address, user or key, and a run is held to the newest scan's
 (`playbook_reach.reached`). Every page and read that offers a run or names
 where one runs asks the same answer (`playbook_reach.reachable`), so nothing
-is offered that the run would refuse. The refusal lists each missing pair in
-`details.missing`, and says that a login added since the last scan is seen
-after the next one. That list is the worker's word, so a worker that lies can
+is offered that the run would refuse. The refusal names the machines, with each missing pair in
+`details.missing`. A login added since the last scan is seen after the next
+one. That list is the worker's word, so a worker that lies can
 only make the early refusal wrong. The worker's own check at the claim still
 holds.
 

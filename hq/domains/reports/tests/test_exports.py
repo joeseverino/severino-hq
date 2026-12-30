@@ -118,6 +118,8 @@ class YearSummaryTests(TestCase):
         expense = {"vendor": "Example Host", "item": "Hosting", "business_use_percentage": 50}
         Expense.objects.create(date="2030-01-02", category="hosting", total_cost=Decimal("12.00"), **expense)
         Expense.objects.create(date="2030-03-02", category="domains", total_cost=Decimal("30.00"), **expense)
+        # A refund lowers the total and is never one of the largest.
+        Expense.objects.create(date="2030-04-02", category="hosting", total_cost=Decimal("-2.00"), **expense)
         Expense.objects.create(date="2031-01-02", category="hosting", total_cost=Decimal("99.00"), **expense)
         Asset.objects.create(item_name="Example switch", purchase_date="2030-05-01", total_cost=Decimal("80.00"))
         Asset.objects.create(item_name="Example router", purchase_date="2031-05-01", total_cost=Decimal("70.00"))
@@ -125,8 +127,8 @@ class YearSummaryTests(TestCase):
         summary = exports.year_summary(2030)
 
         totals = summary["totals"]
-        self.assertEqual((totals["expenses_count"], totals["expenses_total"]), (2, "42.00"))
-        self.assertEqual(totals["expenses_deductible_total"], "21.00")
+        self.assertEqual((totals["expenses_count"], totals["expenses_total"]), (3, "40.00"))
+        self.assertEqual(totals["expenses_deductible_total"], "20.00")
         self.assertEqual((totals["assets_count"], totals["assets_total"]), (1, "80.00"))
         self.assertEqual([row["category"] for row in summary["expenses_by_category"]], ["domains", "hosting"])
         self.assertEqual([row["total_cost"] for row in summary["largest_expenses"]], ["30.00", "12.00"])

@@ -74,7 +74,7 @@ func checkAutomation(automation *AutomationConfig, grants []Grant) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("automation.grant %s is none of the host's grants", automation.Grant)
+	return fmt.Errorf("automation.grant %s isn't one of the grants in this file", automation.Grant)
 }
 
 // Automation runs the automation worker: hq_runner, in a container of its own
@@ -113,7 +113,7 @@ type Automation struct {
 // Run launches the worker once, if this host runs one.
 func (a *Automation) Run(ctx context.Context) error {
 	if a.Project == nil {
-		fmt.Fprintln(a.Stdout, "This host runs no automation worker: its configuration has no automation entry.")
+		fmt.Fprintln(a.Stdout, "This server runs no automation worker: host.json has no automation entry.")
 		return nil
 	}
 	pin, err := os.ReadFile(filepath.Join(a.Lib, AutomationImage))

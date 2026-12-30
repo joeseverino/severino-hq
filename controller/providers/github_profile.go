@@ -15,13 +15,12 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/joeseverino/severino-hq/controller/api"
-	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // A person's public GitHub profile and the repositories they star. Whose
-// profile is HQ's to say: the accounts in the registry's plan are the ones a
+// profile is HQ's to say: the accounts in the sweep's plan are the ones a
 // sign-in names.
 //
 // Everything read is public, so the read needs no authority. Where a GitHub
@@ -66,9 +65,7 @@ var errCarried = errors.New("nothing newer; the last reading is kept")
 func githubProfileCost() int { return 3 + 2*githubWatchedLimit }
 
 func (r *Registry) admitGitHubProfile() {
-	read(r, runtime.ResourceKindGitHubProfile, r.githubProfiles)
-	// Read with or without a connection: the accounts HQ names are the source.
-	r.readsOnlyHeld(runtime.ResourceKindGitHubProfile, func() bool { return len(r.Profiles.Accounts) > 0 })
+	readNamed(r, runtime.ResourceKindGitHubProfile, r.githubProfiles, func(plan runtime.SweepPlan) []string { return plan.GithubProfiles.Accounts })
 }
 
 // githubPublicBearer is the token public reads are made under, or "" where no
@@ -105,7 +102,7 @@ func githubPublic[T any](found T, err error) (T, bool, error) {
 // githubProfiles reads every account the plan names, when the hour's
 // allowance covers all of it.
 func (r *Registry) githubProfiles(ctx context.Context) ([]runtime.GitHubProfileRecord, error) {
-	plan := r.Profiles
+	plan := planOf(ctx).GithubProfiles
 	if len(plan.Accounts) == 0 {
 		return nil, errCarried
 	}
@@ -226,7 +223,9 @@ func (r *Registry) githubWatched(ctx context.Context, client *githubapi.ClientWi
 }
 
 // githubAvatar is the account's picture as a data: URI, "" for an account
-// that names none. Only GitHub's picture host is asked.
+// that names none. Only GitHub's picture host is asked, no redirect is
+// followed, and what the picture is comes from its own bytes, never from the
+// response's word for it.
 func (r *Registry) githubAvatar(ctx context.Context, address string) (string, error) {
 	if address == "" {
 		return "", nil
@@ -238,47 +237,18 @@ func (r *Registry) githubAvatar(ctx context.Context, address string) (string, er
 	query := parsed.Query()
 	query.Set("s", strconv.Itoa(githubAvatarSize))
 	parsed.RawQuery = query.Encode()
-	picture := r.Picture
-	if picture == nil {
-		picture = fetchPicture
-	}
-	// What base64 makes of the bytes must fit beside the prefix.
-	kind, data, err := picture(ctx, parsed.String(), githubAvatarLimit/4*3-64)
+	data, err := r.HTTP.Fetch(ctx, runtime.Document{
+		Name: "the picture", Over: "the picture is larger than HQ keeps", Address: parsed.String(),
+		Headers: map[string]string{"User-Agent": githubUserAgent},
+		// What base64 makes of the bytes must fit beside the prefix.
+		Limit: githubAvatarLimit/4*3 - 64,
+	})
 	if err != nil {
 		return "", err
 	}
-	return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(data), nil
-}
-
-// fetchPicture GETs an image of at most limit bytes. What it is comes from its
-// own bytes, never from the response's word for it, and no redirect is followed.
-func fetchPicture(ctx context.Context, address string, limit int) (string, []byte, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
-	if err != nil {
-		return "", nil, &ProviderError{Message: "the picture's address is not valid", Failure: runtime.FailureClassAddress}
-	}
-	request.Header.Set("User-Agent", githubUserAgent)
-	client := &http.Client{Timeout: runtime.DefaultRequestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	response, err := client.Do(request)
-	if err != nil {
-		return "", nil, &ProviderError{Message: "the picture could not be fetched", Failure: runtime.FailureClassNetwork, Err: err}
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return "", nil, runtime.HTTPRefusal(response.StatusCode)
-	}
-	data, err := bounded.Read(response.Body, limit, &ProviderError{Message: "the picture is larger than HQ keeps"})
-	if larger, ok := errors.AsType[*ProviderError](err); ok {
-		return "", nil, larger
-	}
-	if err != nil {
-		return "", nil, &ProviderError{Message: "the picture could not be read", Failure: runtime.FailureClassNetwork, Err: err}
-	}
 	kind := http.DetectContentType(data)
 	if !strings.HasPrefix(kind, "image/") {
-		return "", nil, &ProviderError{Message: "the picture is not an image"}
+		return "", &ProviderError{Message: "the picture is not an image"}
 	}
-	return kind, data, nil
+	return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(data), nil
 }

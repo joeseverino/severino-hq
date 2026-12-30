@@ -105,7 +105,7 @@ class ReleaseReprojectionTests(TransactionTestCase):
         from hq.platform.application import outbound_work
         from hq.platform.search_index.models import SearchDocument
 
-        node = declare("lighthouse", "example.device", {"hostname": "alpha"})
+        node = declare("lighthouse", "machine", {"name": "lighthouse", "addresses": ["192.0.2.10"]})
         row = SearchDocument.objects.filter(scope="records", object_id=node.key)
         row.update(body="harbor")
 

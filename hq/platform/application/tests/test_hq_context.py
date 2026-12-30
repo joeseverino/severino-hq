@@ -10,9 +10,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.domains.control_plane.observations.host import REHEARSAL_KIND, REHEARSAL_PASSED, RENDER_STATUS_KIND, UNIT_KIND
-from hq.platform.application.security import WEB_INTERFACE, Capability, Principal, cli_principal, web_principal
-from hq.platform.core import example_estate, seeds
-from hq.platform.core.example_estate.testing import as_production
+from hq.platform.application.security import cli_principal
 from hq.platform.core.testing import declare, operator
 
 from ..app_updates import update_said
@@ -22,7 +20,7 @@ from ..github_estate_testing import check_runs
 from ..hq_context import hq_context
 from ..inventory_testing import store
 from ..projection import projection_scope
-from ..service_list import listed_service
+from ..tone import Tone
 
 DIGEST = "sha256:" + "a" * 64
 PREVIOUS = "sha256:" + "b" * 64
@@ -287,25 +285,6 @@ class ProblemTests(TestCase):
         self.assertEqual(set(found.parts), {"sight"})
         self.assertIn("serious", {tile.value.tone for tile in found.tiles})
 
-    def test_hqs_row_on_services_counts_a_problem_only_a_wider_read_is_told(self):
-        with as_production(), seeds.built("deploy-unsigned") as owner, projection_scope():
-            narrow = Principal("example", WEB_INTERFACE, frozenset({Capability.READ}))
-            told, untold = (hq_context(principal=reader).status for reader in (web_principal(owner), narrow))
-            health = listed_service(example_estate.names.HQ).health
-
-        self.assertEqual((told[0], untold[0]), ("serious", "good"))
-        self.assertEqual((health.tone, health.label), told)
-
-    def test_hqs_page_and_its_row_on_services_count_what_a_cause_elsewhere_did_to_hq(self):
-        cause = {"deploy-failed": "deploy-running", "worker-image-missing": "unit-not-installed"}
-        with as_production():
-            for seed, owner in seeds.each_built(cause):
-                with self.subTest(seed=seed), projection_scope():
-                    page = hq_context(principal=web_principal(owner))
-                    health = listed_service(example_estate.names.HQ).health
-                    self.assertEqual([item["rule"] for item in page.problems], [cause[seed]])
-                    self.assertEqual((health.tone, health.label), page.status)
-
 
 @SITE
 class PageTests(TestCase):
@@ -377,9 +356,24 @@ class PageTests(TestCase):
             UNIT_KIND,
             {**unit, "unit": "example-a.service", "read_at": stamp()},
             {**unit, "unit": "example-b.service", "condition_at": stamp(), "read_at": stamp()},
+            # Nothing has asked for its work yet, which is what a path unit waits for.
+            {**unit, "unit": "example-c.service", "read_at": stamp()},
+            {
+                **unit,
+                "unit": "example-c.path",
+                "activates": "example-c.service",
+                "read_at": stamp(),
+                "active": "active",
+                "sub": "waiting",
+                "file_state": "enabled",
+                "condition": "yes",
+            },
         )
 
-        self.assertEqual([each.result for each in work().jobs], ["Not run since restart", "Skipped"])
+        self.assertEqual(
+            [(each.result, each.tone) for each in work().jobs],
+            [("Not run since restart", Tone.NEUTRAL), ("Skipped", Tone.NEUTRAL), ("Waiting", Tone.GOOD)],
+        )
 
     def test_the_machine_page_says_hq_is_up_to_date(self):
         estate()
@@ -436,7 +430,6 @@ class ResourceTests(TestCase):
         from ..derivation_testing import uncached
         from ..findings.derived import estate_findings
         from ..github_estate import repositories
-        from ..projection import projection_scope
         from ..resources import get_resource, list_resource
 
         principal = cli_principal()

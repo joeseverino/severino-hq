@@ -11,7 +11,7 @@ from hq.platform.application.page_body import Band, Empty, Section
 from hq.platform.application.pages import PageMixin
 from hq.platform.application.tables import Cell, Said
 from hq.platform.application.ui import counted
-from hq.platform.core.writes import Answer, CommandPress
+from hq.platform.core.writes import Answer
 lazy from hq.platform.application.app_updates import UpdateKind, has_update, managed_by, update_said, update_state
 lazy from hq.platform.application.containers.facts import (
     container_band,
@@ -26,13 +26,14 @@ lazy from hq.platform.application.containers.standard import HARDENING
 lazy from hq.platform.application.containers.tally import tally
 lazy from hq.platform.application.entity_links import declared_link
 lazy from hq.platform.application.findings.model import CONTAINERS_CARD
-lazy from hq.platform.application.instances import acting_on, started
+lazy from hq.platform.application.instances import acting_on
 lazy from hq.platform.application.machines import container_context
 lazy from hq.platform.application.problems import About, beside, grouped, problems_by_part
 lazy from hq.platform.application.resource_capabilities import offered_changes
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.sequence_steps import OPEN
 
+from .change_views import QueuedPress
 from .container_tables import every_container, last_reads, need_table
 from .port_tables import container_ports
 
@@ -217,10 +218,10 @@ class WatchedContainer:
 
 
 class ContainerListView(PageMixin, TemplateView):
-    """Led by what to act on: a version with an update (``has_update``, as
-    its row, its finding and every count judge it), or a vulnerable one the
-    internet may reach (``asks_you``), each once however many containers run
-    it. Then every container, one row each."""
+    """Led by what to act on, as its finding judges it: a version with an
+    update a repository holds, or a vulnerable one the internet may reach
+    (``asks_you``), each once however many containers run it. Then every
+    container, one row each."""
 
     page_title = "Containers"
     page_reads = ("portainer.container",)
@@ -258,16 +259,18 @@ class ContainerListView(PageMixin, TemplateView):
         needs: dict[str, list[dict[str, Any]]] = {"Update now": [], "No update yet": []}
         for running in by_image.values():
             lead, standing = running[0], running[0].standing
-            if standing.state != VULNERABLE and not has_update(lead):
+            state, moves = update_state(lead), has_update(lead)
+            asks = standing.state == VULNERABLE and asks_you(running)
+            # A newer release no repository holds is its row's to say, below.
+            if not asks and (state is None or not moves or state.kind == UpdateKind.BY_HAND):
                 continue
-            state = update_state(lead)
             group = {
                 "standing": standing,
                 "containers": running,
                 "state": state,
                 "plan": state.plan if state is not None else None,
             }
-            if state is not None and has_update(lead):
+            if state is not None and moves:
                 act, working = state.control(back), state.working
                 # With no step to offer and no work under way, why it offers none.
                 unoffered = "" if act or working else state.unoffered
@@ -275,7 +278,7 @@ class ContainerListView(PageMixin, TemplateView):
                 needs["Update now"].append(
                     {**group, "said": said, "act": act, "working": working, "unoffered": unoffered}
                 )
-            elif standing.state == VULNERABLE and asks_you(running):
+            else:
                 needs["No update yet"].append(group)
         return needs
 
@@ -296,15 +299,10 @@ def _running(groups: list[dict[str, Any]]) -> str:
     return counted(running, "container") if running != len(groups) else ""
 
 
-class AppUpdatePressView(CommandPress):
+class AppUpdatePressView(QueuedPress):
     """The one press an app update's state offers (``update_state``), asked
-    through the command its route ``submits``; its card says how it went."""
+    through the command its route ``submits``; its card says how it went, or
+    the page of the workflow it moves, where every step is watched."""
 
     answers = Answer.QUIET
     success_url_name = "control_plane:containers"
-
-    @override
-    def went_to(self, answer):
-        """The page of the workflow it moves, where every step is watched, else where it was pressed."""
-
-        return started(answer) or super().went_to(answer)

@@ -12,14 +12,13 @@ lazy from hq.domains.control_plane.cells import change
 from ..card_items import Answer
 from ..display_words import Code
 from ..entity_links import EntityLink, entity_link
-from ..figured import Figure
 from ..labels import Commit, Listed, capfirst, dotted, human_bytes
 from ..linked import Linked
 from ..moments import moment, when, when_day
 from ..quoted import Quoted
 from ..tables import Cell, Fact, Field, Said, codes
 from ..tone import Phrase, Tone
-from ..ui import counted, ended, measured
+from ..ui import counted, ended, first_few, measured
 from ..web_addresses import commit_page, web_url
 from .running import Container, ImageStanding
 from .tally import Tally
@@ -129,7 +128,10 @@ def _update(container: WatchedContainer, standing: ImageStanding) -> Fact:
     else:
         noted = not update.tone and standing.update_state != UP_TO_DATE
         lines = (standing.update_note if noted else None,)
-    return Fact("Update", said, (*lines, container.workflow, Cell.reading(reading=standing.reading)), icon="deploy")
+    # The registry's age is no age of an answer another reading gave.
+    read = None if update.tone is Tone.GOOD and standing.update_state != UP_TO_DATE else standing.reading
+    reading = Cell.reading(reading=read) if read else None
+    return Fact("Update", said, (*lines, container.workflow, reading), icon="deploy")
 
 
 def containers_band(tally: Tally, machines: int, reading: Any) -> tuple[Fact, ...]:
@@ -216,10 +218,6 @@ def _known_said(standing: ImageStanding) -> Answer:
     return replace(said, each=tuple(map(_known, standing.findings)))
 
 
-def _more(count: int) -> Phrase | Figure | None:
-    return measured(count, "more") if count > 0 else None
-
-
 def _known(finding: VulnerabilityFinding) -> Listed[Said]:
     """One advisory against a package it holds, and the release that fixes it."""
 
@@ -252,7 +250,7 @@ def runtime_facts(item: Container) -> tuple[Fact, ...]:
 def _mount(mount: RuntimeMount, others: tuple[EntityLink, ...]) -> Listed[Said]:
     at = mount.destination
     named = isinstance(called := mount.called, Code)
-    also = Listed("also", *others[:3], _more(len(others) - 3), join="spaced") if others else None
+    also = Listed("also", *first_few(others, 3), join="spaced") if others else None
     return Listed(
         change(called, at, code=True, word="mounted at") if named else Listed(called, "at", Code(at), join="spaced"),
         Cell("read-only", muted=True) if mount.read_only else None,

@@ -63,7 +63,7 @@ def standing_facts(repo: Repository) -> tuple[Fact, ...]:
         Fact(
             "Production",
             repo.production_said if production else "None",
-            (runs, repo.verification_said) if production else "No deployments on GitHub.",
+            (runs, repo.verification_said) if production else None,
             url=production.url if production else "",
             icon="deploy",
         ),
@@ -122,9 +122,12 @@ def _released(repo: Repository) -> Fact | None:
 
 
 def _changes(repo: Repository) -> Fact | None:
-    """What the default branch asks of a change to it."""
+    """What the default branch asks of a change to it: nothing said of a
+    private one with no ruleset, which ``repo_rules`` holds to none."""
 
     label, rules = f"Changes to {repo.default_branch}", repo.rules
+    if repo.private and rules and not repo.ruled:
+        return None
     if not rules:
         return Fact(label, "Not on this plan") if "branch_rules" in repo.unoffered else None
     checks, left_out = rules.get("required_checks", ()), repo.unrequired_checks

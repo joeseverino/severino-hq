@@ -60,11 +60,11 @@ RELATIONS: dict[str, RelationKind] = {
     # its gate: the inverse is the fact a folded target leaves on that node.
     "stands_for": RelationKind("Stands for", "Reached as", 71, ""),
     # A connection to the container its endpoint is.
-    "answered_by": RelationKind("Answered by", "Answers connection", 40, "source"),
+    "answered_by": RelationKind("Answered by", "HQ connection", 40, "source"),
     # A name to the container a request for it passes through (``machines.PASSES_THROUGH``).
     "routes": RelationKind("Routed by", "Routes", 41, "source", {"runs_in": "Routed by"}),
     "resolves": RelationKind("Resolved by", "Resolves", 42, "source", {"runs_in": "Resolved by"}),
-    # HQ's own service to the one at its issuer's name.
+    # HQ's own service to the one at its issuer's name, and a site to the container its proxy asks who is signed in.
     "signs_in": RelationKind(
         "Signs people in through", "Signs people in to", 43, "source", {"runs_in": "Signs people in through"}
     ),
@@ -152,7 +152,14 @@ class TopologyRecord:
         ),
     ] = ""
     status: Annotated[str, Describe(ended(f"How it stands: {listed(Tone)}"))] = Tone.NEUTRAL
-    status_label: Annotated[str, Describe("How it stands, in the words a page shows beside it.")] = ""
+    status_label: Annotated[
+        str,
+        Describe("How it stands, in the words a page shows beside it: the open problem about it, or how many, if any."),
+    ] = ""
+    status_url: Annotated[
+        str,
+        Describe("Where the open problems `status_label` says are shown. Empty when it says none."),
+    ] = ""
     detail: Annotated[str, Describe("Why it has its status, in a line. Empty when there is nothing to add.")] = ""
     url: Annotated[
         str,

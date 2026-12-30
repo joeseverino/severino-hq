@@ -31,7 +31,7 @@ func (d *Deployer) keepsExtensions(ctx context.Context, image string, running []
 	}
 	next, err := d.extensionsOf(ctx, image, ExtensionLock, lockedIDs)
 	if err != nil {
-		return fmt.Errorf("refusing to deploy %s: could not read the extensions it carries: %w", image, err)
+		return fmt.Errorf("refusing to deploy %s: couldn't read its extensions: %w", image, err)
 	}
 	dropped := missing(running, next)
 	if len(dropped) == 0 {
@@ -43,12 +43,12 @@ func (d *Deployer) keepsExtensions(ctx context.Context, image string, running []
 	retired, _ := d.extensionsOf(ctx, image, RetiredExtension, retiredIDs)
 	undeclared := missing(dropped, retired)
 	if len(undeclared) == 0 {
-		fmt.Fprintf(d.Out, "Extensions retired by the composition: %d.\n", len(dropped))
+		fmt.Fprintf(d.Out, "Extensions retired: %d.\n", len(dropped))
 		return nil
 	}
-	d.keepPrivate("extensions", "Dropped without being declared retired:\n"+strings.Join(undeclared, "\n")+"\n")
-	return fmt.Errorf("refusing to deploy %s: it drops %d extension(s) the running release carries "+
-		"that its composition does not declare retired", image, len(undeclared))
+	d.keepPrivate("extensions", "Would be removed without being listed as retired:\n"+strings.Join(undeclared, "\n")+"\n")
+	return fmt.Errorf("refusing to deploy %s: it would remove %d installed extension(s) "+
+		"that it does not list as retired", image, len(undeclared))
 }
 
 // runningExtensions is the set the recorded release carries, nil when no
@@ -72,11 +72,11 @@ func (d *Deployer) runningExtensions(ctx context.Context) ([]string, error) {
 		return ids, nil
 	}
 	if err := d.private(ctx, "Running release pull", "pull-running", "docker", "pull", current); err != nil {
-		return nil, fmt.Errorf("could not read the extensions the running release carries: %w", err)
+		return nil, fmt.Errorf("couldn't read the running release's extensions: %w", err)
 	}
 	ids, err = d.extensionsOf(ctx, current, ExtensionLock, lockedIDs)
 	if err != nil {
-		return nil, fmt.Errorf("could not read the extensions the running release carries: %w", err)
+		return nil, fmt.Errorf("couldn't read the running release's extensions: %w", err)
 	}
 	return ids, nil
 }
@@ -100,7 +100,7 @@ func lockedIDs(data []byte) ([]string, error) {
 		} `json:"extensions"`
 	}
 	if err := jsonv2.Unmarshal(data, &lock); err != nil || lock.Extensions == nil {
-		return nil, errors.New("the extension lock is not a lock")
+		return nil, errors.New("the extension lock file is unreadable")
 	}
 	ids := []string{}
 	for _, entry := range *lock.Extensions {
@@ -149,8 +149,8 @@ func (d *Deployer) keepPrivate(name, text string) {
 		err = file.Replace()
 	}
 	if err != nil {
-		fmt.Fprintf(d.Out, "Could not keep the %s log: %v\n", name, err)
+		fmt.Fprintf(d.Out, "Couldn't save the %s log: %v\n", name, err)
 		return
 	}
-	fmt.Fprintf(d.Out, "The private host log %s.log names them.\n", name)
+	fmt.Fprintf(d.Out, "The private log %s.log lists them.\n", name)
 }

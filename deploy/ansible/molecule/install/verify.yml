@@ -39,6 +39,20 @@
     - name: Sign in again
       ansible.builtin.include_tasks: tasks/sign-in.yml
 
+    - name: Let HQ manage this server's Caddy
+      ansible.builtin.command:
+        argv: [sudo, hq-host, connect, ssh, role=caddy, manages=yes]
+      register: connected
+      changed_when: true
+      failed_when: "'SSH is connected as box.' not in connected.stdout"
+
+    - name: Put an older receiver there, for the next install to update
+      ansible.builtin.copy:
+        content: "#!/bin/sh\necho 1\n"
+        dest: /usr/local/sbin/severino-hq-edge-controller
+        mode: "0755"
+      become: true
+
     - name: Note what is there
       ansible.builtin.shell:
         cmd: "{{ standing }}"
@@ -67,6 +81,12 @@
       ansible.builtin.assert:
         that: before.stdout_lines == after.stdout_lines
         fail_msg: "{{ before.stdout_lines | symmetric_difference(after.stdout_lines) }}"
+
+    - name: The receiver is the release's again
+      ansible.builtin.command:
+        argv: [cmp, /usr/local/lib/severino-hq/deploy/bin/hq-edge, /usr/local/sbin/severino-hq-edge-controller]
+      become: true
+      changed_when: false
 
     - name: Sign in to what is there now
       ansible.builtin.include_tasks: tasks/sign-in.yml

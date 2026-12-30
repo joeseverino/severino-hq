@@ -23,6 +23,7 @@ lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence
 lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.linked import Linked
+lazy from hq.platform.application.moments import when
 lazy from hq.platform.application.page_body import (
     Asked,
     Band,
@@ -106,7 +107,7 @@ def _palette() -> dict[str, Any]:
 
     return {
         "q": "example",
-        "palette_estate": [
+        "palette_groups": [
             {
                 "key": "estate",
                 "label": "Machines, services and domains",
@@ -114,29 +115,25 @@ def _palette() -> dict[str, Any]:
                     found("machine", "example-host-01", "An example machine", "Machine", "Online"),
                     found("service", "example.example.com", "An example service", "Service", "Public", "Proxied"),
                 ),
-            }
-        ],
-        "palette_search_groups": [
+            },
             {
-                "scope": "projects",
+                "key": "search-projects",
                 "label": "Projects",
                 "items": (
-                    {
-                        "title": "Example project with a long descriptive name",
-                        "badge": "example-01",
-                        "url": "/example/",
-                        "timestamp": datetime(2026, 3, 2, 9, 30, tzinfo=UTC),
-                        "snippet": (("An ", False), ("example", True), (" line the search found.", False)),
-                    },
+                    found(
+                        "record",
+                        "Example project with a long descriptive name",
+                        "An example line the search found.",
+                        when(datetime(2026, 3, 2, 9, 30, tzinfo=UTC)),
+                        "Active",
+                    ),
                 ),
-            }
-        ],
-        "palette_groups": [
+            },
             {
                 "key": "commands",
                 "label": "Commands",
                 "items": (found("command", "Example removal", "Remove an example and its history", "Command"),),
-            }
+            },
         ],
         "palette_count": 4,
         "match_total": 9,
@@ -654,7 +651,7 @@ READING_AGE_STATES = {
 
 VISIT_REFRESH_STATES = {
     # A page that asks for its readings when opened: the note that ends its
-    # head's first line, and a region that fills itself holding its own.
+    # head's first line.
     "states": Example(
         '{% include "partials/_page_head.html" %}{% include "partials/_visit_refresh.html" with visit=page_visit %}'
         '{% section "Example host 2" %}<p>An example line.</p>{% endsection %}',
@@ -675,9 +672,18 @@ VISIT_REFRESH_STATES = {
         },
         heads_the_page=True,
     ),
+    # A region that fills itself, its readings refused: said on the title's line of the page around it.
     "region": Example(
-        '{% card element="div" data_example_region=True %}{% include "partials/_visit_refresh.html" with '
-        'subject="page" name="example" refresh="[data-example-region]" %}<p>An example line.</p>{% endcard %}'
+        '{% include "partials/_page_head.html" %}{% card element="div" data_example_region=True %}'
+        '{% include "partials/_visit_refresh.html" with visit=page_visit refresh="[data-example-region]" %}'
+        "<p>An example line.</p>{% endcard %}",
+        lambda: {
+            "page": Page(title="Example host 4"),
+            "view": {"panel": "example"},
+            "page_visit": PageVisit("page", "example"),
+            "visit_standing": Standing(FAILED, note="The example host can't be read again: this is as it was saved."),
+        },
+        heads_the_page=True,
     ),
 }
 

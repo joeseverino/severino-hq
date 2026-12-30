@@ -170,7 +170,7 @@ def _setup(provider: str, sight) -> ProviderSetup:
         create_url=kind.create_url,
         permissions=tuple(name for name in asked if name not in included and name not in changes),
         changes=changes,
-        reaches=_reaches(kind) if kind.credential == "coarse" else "",
+        reaches=_reaches(kind) if kind.credential == "coarse" else kind.shape.reaches,
         guide=kind.shape.guide,
         mint=shlex.join((*minter.invocation, *without(provider, manages=True))) if minter else "",
         item_type=_item_type(kind.shape),
@@ -234,16 +234,16 @@ def _settings(provider: str, kind: ConnectionKind) -> tuple[ItemField, ...]:
             continue
         if setting.secret:
             how = (
-                "Optional. Asked for when the command is run again without < KEY_FILE."
+                "Optional. To add it, run the command again without < KEY_FILE."
                 if setting.optional
-                else "Asked for, and not shown."
+                else "Typed when asked. Not shown."
             )
             found.append(ItemField(name, "", prose(said, how), True))
             continue
         if setting.optional:
             said = prose(said, "Optional.")
         found.append(ItemField(name, "" if setting.optional else setting.name, said))
-    named = f"Optional. Its name in HQ, {provider} when not given. A second connection needs a name of its own."
+    named = f"Optional. Its name in HQ, {provider} by default. Give a second one its own name."
     return (*found, ItemField(CONNECTION_REF, "", named), ItemField(f"{MANAGES_FIELD}=yes", "", _changes(kind)))
 
 
@@ -258,7 +258,7 @@ def _field(setting: Setting, kind: ConnectionKind) -> ItemField:
 
 # What each half of a credential's permissions is for, as the page and the reference head it.
 READS = "Only to read:"
-CHANGES = f"To make changes, with {MANAGES_FIELD} on (without it, the read level of each that has one):"
+CHANGES = f"To let HQ make changes ({MANAGES_FIELD}=yes). Without that, read access is enough:"
 
 
 REFERENCE_HEADER = """# Connections

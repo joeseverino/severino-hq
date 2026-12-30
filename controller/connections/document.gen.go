@@ -72,7 +72,7 @@ type GitHubApp struct {
 	// ClientSecret A client secret from its settings page, which lets each person connect their GitHub account.
 	ClientSecret secret.Value `json:"client_secret,omitempty" setting:"CLIENT_SECRET"`
 
-	// FailureLogIdentity The age identity that opens a failed run's sealed failure logs, and nothing else.
+	// FailureLogIdentity An age key that opens the logs of failed runs.
 	FailureLogIdentity secret.Value `json:"failure_log_identity,omitempty" setting:"FAILURE_LOG_IDENTITY"`
 
 	// SigningKey The ID or title of the SSH key item holding the app's private key, never the key itself.
@@ -81,14 +81,14 @@ type GitHubApp struct {
 
 // GitRepository The settings a connection of the git_repository shape arrives with.
 type GitRepository struct {
-	// ReadToken HQ's token that only reads, which a server is handed to fetch its files with.
+	// ReadToken The read-only token, which servers use to fetch their files.
 	ReadToken secret.Value `json:"read_token" setting:"READ_TOKEN"`
 
 	// Repository The one repository, as OWNER/NAME.
 	Repository string `json:"repository" setting:"REPOSITORY"`
 	URL        string `json:"url" setting:"URL"`
 
-	// WriteToken HQ's token that also writes, which no server is given.
+	// WriteToken The token that can also write. No server gets it.
 	WriteToken secret.Value `json:"write_token" setting:"WRITE_TOKEN"`
 }
 
@@ -96,17 +96,21 @@ type GitRepository struct {
 type Login struct {
 	Password secret.Value `json:"password" setting:"PASSWORD"`
 	URL      string       `json:"url" setting:"URL"`
-	Username string       `json:"username" setting:"USERNAME"`
+
+	// Username The user to sign in as.
+	Username string `json:"username" setting:"USERNAME"`
 }
 
 // OAuthClient The settings a connection of the oauth_client shape arrives with.
 type OAuthClient struct {
+	// ClientID The OAuth client's ID.
 	ClientID     string       `json:"client_id" setting:"CLIENT_ID"`
 	ClientSecret secret.Value `json:"client_secret" setting:"CLIENT_SECRET"`
 }
 
 // S3Bucket The settings a connection of the s3_bucket shape arrives with.
 type S3Bucket struct {
+	// AccessKeyID The access key's ID.
 	AccessKeyID string `json:"access_key_id" setting:"ACCESS_KEY_ID"`
 
 	// Bucket The bucket's name.
@@ -120,25 +124,25 @@ type SSHTransport struct {
 	// Host The machine's address, or a name the controller's machine resolves.
 	Host string `json:"host" setting:"HOST"`
 
-	// HostKey The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says.
+	// HostKey The machine's host key, from its /etc/ssh/ssh_host_ed25519_key.pub.
 	HostKey string `json:"host_key" setting:"HOST_KEY"`
 
 	// Identity The ID or title of the SSH key item to sign in with, never the key itself.
 	Identity string `json:"identity" setting:"IDENTITY"`
 
-	// Machine The machine a runner transport reaches, by its name in HQ.
+	// Machine For a playbook login: the machine it signs in to, by its name in HQ.
 	Machine string `json:"machine,omitempty" setting:"MACHINE"`
 
 	// Port The port its SSH answers on, such as 22.
 	Port string `json:"port" setting:"PORT"`
 
-	// Profile The privilege profile a runner transport's login is: read, or a procedure's privilege.
+	// Profile For a playbook login: read, or the privilege its playbooks name.
 	Profile string `json:"profile,omitempty" setting:"PROFILE"`
 
-	// Role What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through.
+	// Role caddy where HQ manages Caddy, or runner for playbooks.
 	Role string `json:"role,omitempty" setting:"ROLE"`
 
-	// User The account to sign in as: hq-controller on a server HQ gives certificates and sites.
+	// User The account to sign in as: hq-controller where HQ manages Caddy.
 	User string `json:"user" setting:"USER"`
 }
 

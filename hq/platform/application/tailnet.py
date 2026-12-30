@@ -367,7 +367,11 @@ class Policy:
         rows.append(
             (
                 NEW_DEVICES,
-                "Need approval" if self.settings.devicesApprovalOn else "Join without approval",
+                "Need a signature"
+                if self.lock and self.lock.enabled
+                else "Need approval"
+                if self.settings.devicesApprovalOn
+                else "Join without approval",
             )
         )
         rows.append(
@@ -384,7 +388,7 @@ class Policy:
         )
         # Where HQ declares the policy, its own Edit is where it is edited.
         if self.settings.aclsExternallyManagedOn and not declaration():
-            rows.append(("Policy edited in", "Outside Tailscale"))
+            rows.append(("Policy", "Edited outside Tailscale's console"))
         if self.funnel is not None:
             rows.append(
                 (

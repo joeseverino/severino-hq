@@ -53,7 +53,7 @@ type Listener int
 // every program it runs.
 func HeldListener(getenv func(string) string) (Listener, error) {
 	if getenv("LISTEN_PID") != strconv.Itoa(os.Getpid()) || getenv("LISTEN_FDS") != "1" {
-		return 0, errors.New("systemd handed this process no listener: " + WebSocketUnit + " holds HQ's port, and starts with the unit that runs this")
+		return 0, errors.New("systemd didn't pass on HQ's port: " + WebSocketUnit + " has it, and starts with HQ's own service")
 	}
 	syscall.CloseOnExec(systemdListener)
 	return systemdListener, nil
@@ -67,7 +67,7 @@ func (l Listener) Hand(ctx context.Context, dir string, uid int) error {
 	defer cancel()
 	dialed, err := new(net.Dialer).DialContext(ctx, "unix", filepath.Join(dir, handoffSocket))
 	if err != nil {
-		return fmt.Errorf("the web waits for no listener: %w", err)
+		return fmt.Errorf("HQ isn't waiting for its port: %w", err)
 	}
 	defer dialed.Close()
 	// The directory is that account's, which could put a link to another's
@@ -81,10 +81,10 @@ func (l Listener) Hand(ctx context.Context, dir string, uid int) error {
 		return err
 	}
 	if _, _, err := conn.WriteMsgUnix([]byte{0}, syscall.UnixRights(int(l)), nil); err != nil {
-		return fmt.Errorf("the listener was not sent: %w", err)
+		return fmt.Errorf("couldn't give HQ its port: %w", err)
 	}
 	if _, err := conn.Read(make([]byte, 1)); err != nil {
-		return fmt.Errorf("the web did not serve on the listener it was sent: %w", err)
+		return fmt.Errorf("HQ didn't answer on its port: %w", err)
 	}
 	return nil
 }

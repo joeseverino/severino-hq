@@ -431,13 +431,12 @@ PARTS = (
     ),
     _part(
         "connection_peering",
-        "The connection page's peering of you, the link and HQ.",
+        "Your device, HQ, and the link between them.",
         purpose=Purpose.FIGURES,
         rules="""
         **A connection is its two ends and the link between them.** It draws You, the link and HQ side by
         side, the link in its network's color and the verdict's. It stacks the three in one column when
-        its own box is too narrow for them, wherever it is drawn. Its `#carriage` is a fact's value: which
-        network the link rides over, with a lookup of the address a link across the internet comes from.
+        its own box is too narrow for them, wherever it is drawn.
         The dialog's shell before the panel arrives (`partials/_connection_loading.html`) is the panel's
         own box.
         """,
@@ -519,7 +518,7 @@ PARTS = (
     ),
     _part(
         "example_connection",
-        "The mark of a saved copy's example connection.",
+        "The label on a saved demo's made-up connection.",
         purpose=Purpose.FRAME,
         rules="""
         **A saved copy never says "you" about another reader.** Anything that describes the reader's own
@@ -542,7 +541,8 @@ PARTS = (
         confirmation and the actions take the row. A group of checkboxes reads across. Every box stands on
         the middle of the first line of its words, by one rule (`base.css`), so a form sets none. A field marked
         `starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the
-        two read across together and a third column never splits them. A command's form is this grid too:
+        two read across together and a third column never splits them. A field another one calls for is
+        marked `when` (`repeat=weekly`), and forms.css shows it for that choice. A command's form is this grid too:
         `.form` is the one form layout. *Catalog:* `form/page-pairs`, `form/boxes`.
 
         **Every form a page is about is drawn one way.** A page that is a record's form or a command's
@@ -557,7 +557,7 @@ PARTS = (
         screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
         A field's help is its command's meaning (`records.described`), so the form and the command page
         say the same; a form writes its own only for what it alone asks. The view supplies the verb and
-        the way back, never a template (`form_fields`, `form_note` from the view). A form whose command would be refused
+        the way back, never a template (`form_note` from the view). A form whose command would be refused
         whatever it holds, or whose reader may run none of the commands its page `runs`, draws its verb
         refused, as any such press is, and leaves out its `note`, with nothing for the view to say. A form
         a script or test finds names its `data-` attributes as `hooks`.
@@ -596,7 +596,7 @@ PARTS = (
         *Catalog:* `part/form-actions-in-place`. *Walk:* `FragmentBrowserTests`.
 
         **A pinned row's verb is primary once there is something to save.** A form with `bar=True`
-        stands among a page's other sections, so until its first edit marks it (`data-changed`) its
+        stands among a page's other sections, so while nothing in it is edited (`data-changed`) its
         verb is drawn as any other button. A form that is the page keeps its verb primary from the
         first draw: saving is what that page is for. *Catalog:* `part/form-actions-bar` and
         `part/form-actions-bar-changed`.
@@ -700,9 +700,9 @@ PARTS = (
         part, in one card, drawn as the dashboard's card draws Notifications, each row saying how it stands
         by its own mark. On a page made of parts a part's rows sit in that part's card
         (`partials/_problems.html#rest`); one whose part the page does not draw stays in the problems'
-        card. The status at the top counts them by urgency ("1
-        urgent · 1 needs attention") and links to the first, and a figure in the summary band takes the
-        tone of its part's problems.
+        card. The status at the top is the one problem by its title, or several counted by urgency ("1
+        urgent · 1 needs attention"), and links to the first (`problems.asked`); a figure in the summary
+        band leads with how many problems its part has, in their tone, and links to them.
         """,
         example=records.PROBLEMS,
         states=records.PROBLEMS_STATES,
@@ -794,7 +794,7 @@ PARTS = (
         only where a controller will read what it asks for (`cadence.WorkerStanding.takes_reads`): one
         whose heartbeat says it reports to this HQ, and is not silent. Where none will, the page draws no
         ask and no note, so it never promises a refresh that cannot come. `page.html` draws the ask, and
-        its note ends the head's first line, in the room the trail leaves. Nobody pressed the ask, so its
+        its note ends the head's first line, the trail's or else the title's, in the room its words leave. Nobody pressed the ask, so its
         note says nothing while the readings are under way or once they land, which the page drawn again
         shows: it says only a failure, and the offer of a newer reading it could not draw in place
         (`asks.SHOW_NEWER`). It asks the line for no size, so the trail beside it keeps its words and
@@ -802,7 +802,7 @@ PARTS = (
         title. The dashboard names itself only when a reading its notifications are drawn from is due
         (`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or security check
         readings it shows are due. The panel asks once its dialog is open, and names itself as the part
-        to refresh. A region that carries its own address (`data-fragment`) is fetched from there, so the
+        to refresh; its note ends the title's line of the page or the dialog (`visits=True`) around it. A region that carries its own address (`data-fragment`) is fetched from there, so the
         panel fills in place on whatever page the dialog opened over.
 
         Until the reading lands, a value from an older reading is said as last seen, as of when it was

@@ -46,7 +46,7 @@ class AuditDetailPageTests(SignedInTestCase):
     def test_a_row_stored_with_hq_s_own_fields_reads_as_one_stored_without(self):
         own = {"desired_fingerprint": ["a" * 64, "b" * 64], "generation": [1, 2]}
         listed = f"Desired fingerprint: {'a' * 39}… to {'b' * 39}…"
-        answer = "Spec › Answer: 192.0.2.10 to 192.0.2.11"
+        answer = "Answer: 192.0.2.11, was 192.0.2.10"
         for changes, message, reads in (
             ({"spec": {"Answer": ["192.0.2.10", "192.0.2.11"]}, **own}, f"{answer}; {listed}", answer),
             (own, listed, ""),
@@ -56,7 +56,7 @@ class AuditDetailPageTests(SignedInTestCase):
             (
                 {"spec": {"Image": [f"app@sha256:{each * 64}" for each in "cd"]}},
                 "",
-                "Spec › Image: app@sha256:ccccccc to app@sha256:ddddddd",
+                "Image: app@sha256:ddddddd, was app@sha256:ccccccc",
             ),
         ):
             row = AuditLog.objects.create(

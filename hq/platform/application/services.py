@@ -147,6 +147,18 @@ class Service:
         return _without_tls({facet.id: facet for facet in self.facets}, self.hostname)
 
     @property
+    def only_a_record(self) -> bool:
+        """Whether it is a name a DNS record gives a device HQ knows nothing
+        of: no proxy forwards it and no reading or project says what serves it."""
+
+        origin = self.origin
+        return bool(
+            origin
+            and origin.qualifier
+            and not (origin.routed or origin.serving or self.observed or self.served_by or self.project or self.faults)
+        )
+
+    @property
     def claims(self) -> tuple[Claim, ...]:
         return tuple(claim for facet in self.facets for claim in facet.claims)
 
@@ -198,13 +210,6 @@ class Service:
 
         return service_health(self)
 
-    @cached_property
-    def base_health(self):
-        """The same rule without HQ's own findings: what the topology, and so
-        the findings, are derived from."""
-
-        return service_health(self, own_findings=False)
-
     @property
     def status(self) -> str:
         """Its health's tone, or ``unknown`` for no health reading: the word
@@ -243,9 +248,10 @@ def fault_rows(hostname: str, faults: Sequence[str], reader: Principal) -> list[
 
 @derivation("infrastructure.services", reads=ESTATE_READS, vary=estate_variant)
 def _service_catalog() -> tuple[Service, ...]:
-    """Every hostname HQ declares, assembled from the resources that name it."""
+    """Every hostname HQ declares that is more than a record, assembled from the resources that name it."""
 
-    return tuple(_assemble(hostname) for hostname in sorted(declarations().declared))
+    found = map(_assemble, sorted(declarations().declared))
+    return tuple(service for service in found if not service.only_a_record)
 
 
 def ordered_services(found: tuple[Service, ...], favorites: tuple[str, ...]) -> tuple[Service, ...]:
@@ -348,6 +354,10 @@ def _assemble(hostname: str) -> Service:
     certificates = names.covering(hostname) if served_here(origin, by_name) else ()
     declared = found.declared.get(hostname, {})
     runtime = runtime_claim(origin)
+    shown = {
+        CERTIFICATE_FACET: any(each.name for route in (*path.routes, *path.unled) for each in route.certificates),
+        DNS_FACET: any(hop.step == "dns" for route in path.routes for hop in route.hops),
+    }
     facets = tuple(
         ServiceFacet(
             id=facet_id,
@@ -359,8 +369,7 @@ def _assemble(hostname: str) -> Service:
             machine=(machine_for(origin) if facet_id == RUNTIME_FACET else None),
             context=context,
             readings=tuple(item for item in by_name if item.facet == facet_id),
-            on_path=facet_id == CERTIFICATE_FACET
-            and any(each.name for route in path.routes for each in route.certificates),
+            on_path=shown.get(facet_id, False),
         )
         for facet_id, label in service_facets()
     )
@@ -456,6 +465,9 @@ def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: s
 
     if _without_tls(by_id, hostname):
         faults.append("Served without TLS. No certificate in HQ covers this name.")
+    # Twice in a row, so a server's restart is no fault.
+    if any(each.certificate.anothers and each.certificate.again for each in served_by_proxies().get(hostname, ())):
+        faults.append("Shows another name's certificate.")
     if proxy.declared and origin is not None and origin.routed and not origin.known:
         faults.append(
             f"The proxy forwards to {origin.address}, which matches no known machine."
@@ -471,7 +483,9 @@ def _without_tls(by_id: dict[str, ServiceFacet], hostname: str) -> bool:
         and proxy.declared
         and certificate
         and not certificate.declared
-        and all(each.certificate.unread for each in served_by_proxies().get(hostname, ()))
+        and all(
+            each.certificate.unread and not each.certificate.anothers for each in served_by_proxies().get(hostname, ())
+        )
     )
 
 

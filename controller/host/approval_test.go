@@ -122,22 +122,22 @@ func TestTheRunnerDeploysOnlyWhatAnApprovedRunAsksFor(t *testing.T) {
 	for name, tc := range map[string]struct{ answer, why string }{
 		"an approved run":           {statement(t, key, nil), ""},
 		"a clock seconds apart":     {claims("exp", time.Now().Add(-10*time.Second).Unix()), ""},
-		"nothing":                   {"", "brought no statement"},
-		"an error in its place":     {`{"message": "no"}`, "brought no statement"},
-		"not a token":               {`{"value": "example"}`, "does not read as one"},
-		"another key's signature":   {statement(t, forged, nil), "not signed by GitHub"},
-		"another issuer":            {claims("iss", "https://issuer.example.com"), "not from GitHub Actions"},
-		"expired":                   {claims("exp", time.Now().Add(-time.Minute).Unix()), "out of its time"},
-		"no expiry":                 {claims("exp", nil), "out of its time"},
-		"not yet valid":             {claims("nbf", time.Now().Add(time.Hour).Unix()), "out of its time"},
+		"nothing":                   {"", "sent no proof"},
+		"an error in its place":     {`{"message": "no"}`, "sent no proof"},
+		"not a token":               {`{"value": "example"}`, "is unreadable"},
+		"another key's signature":   {statement(t, forged, nil), "isn't signed by GitHub"},
+		"another issuer":            {claims("iss", "https://issuer.example.com"), "isn't from GitHub Actions"},
+		"expired":                   {claims("exp", time.Now().Add(-time.Minute).Unix()), "has expired"},
+		"no expiry":                 {claims("exp", nil), "has expired"},
+		"not yet valid":             {claims("nbf", time.Now().Add(time.Hour).Unix()), "has expired"},
 		"another image":             {claims("aud", next[:len(next)-1]+"1"), "for something else"},
 		"this image among others":   {claims("aud", []string{next, "https://github.com/joeseverino"}), "for something else"},
-		"a branch's Deploy":         {claims("workflow_ref", workflows+"deploy.yml@refs/heads/example"), "the run that asks is not"},
-		"another workflow of main":  {claims("workflow_ref", workflows+"compose.yml@refs/heads/main"), "the run that asks is not"},
-		"another repository's":      {claims("workflow_ref", "example/severino-hq/.github/workflows/deploy.yml@refs/heads/main"), "the run that asks is not"},
-		"a statement with no claim": {claims("workflow_ref", nil), "the run that asks is not"},
-		"no run":                    {claims("run_id", nil), "names no run"},
-		"another path for a run":    {claims("run_id", "51991897405/approvals?"), "names no run"},
+		"a branch's Deploy":         {claims("workflow_ref", workflows+"deploy.yml@refs/heads/example"), "this run isn't"},
+		"another workflow of main":  {claims("workflow_ref", workflows+"compose.yml@refs/heads/main"), "this run isn't"},
+		"another repository's":      {claims("workflow_ref", "example/severino-hq/.github/workflows/deploy.yml@refs/heads/main"), "this run isn't"},
+		"a statement with no claim": {claims("workflow_ref", nil), "this run isn't"},
+		"no run":                    {claims("run_id", nil), "doesn't name it"},
+		"another path for a run":    {claims("run_id", "51991897405/approvals?"), "doesn't name it"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeHost(t)
@@ -214,9 +214,9 @@ func TestADeployGitHubCannotVouchForIsRefused(t *testing.T) {
 		status int
 		why    string
 	}{
-		"its keys":                {keysAt, http.StatusBadGateway, "GitHub's keys were not read"},
+		"its keys":                {keysAt, http.StatusBadGateway, "couldn't read GitHub's keys"},
 		"who approved":            {approvalsAt, http.StatusBadGateway, "api.github.com answered 502"},
-		"who approved, no answer": {approvalsAt, 0, "was not read, so nothing says a person did: example outage"},
+		"who approved, no answer": {approvalsAt, 0, "couldn't read from GitHub who approved this run: example outage"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -250,7 +250,7 @@ func TestADeployGitHubCannotVouchForIsRefused(t *testing.T) {
 // A statement GitHub signed for main's Deploy workflow deploys nothing unless
 // GitHub's own record says a person approved that run for production.
 func TestARunNoPersonApprovedIsRefused(t *testing.T) {
-	approved, unapproved := review("approved", "production", "User"), "no person approved"
+	approved, unapproved := review("approved", "production", "User"), "nobody approved"
 	for name, tc := range map[string]struct{ reviews, why string }{
 		"a person":                         {approved, ""},
 		"a person, for two environments":   {review("approved", "example", "User") + "," + approved, ""},
@@ -260,7 +260,7 @@ func TestARunNoPersonApprovedIsRefused(t *testing.T) {
 		"still waiting":                    {review("pending", "production", "User"), unapproved},
 		"a person who rejected it":         {review("rejected", "production", "User"), "was rejected"},
 		"one approval beside a rejection":  {approved + "," + review("rejected", "production", "User"), "was rejected"},
-		"an answer that is not the record": {`"example"`, "was not read"},
+		"an answer that is not the record": {`"example"`, "couldn't read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeHost(t)

@@ -366,7 +366,7 @@
    list's or a search's results region is that page's body in the part its
    script swaps, so the last word in it, the region last on the page, is the
    page's last word too. */
-:is(main, main > :is([data-table-results], [data-search-results]):not(:has(~ :not(dialog)))) > .empty.card:not(:has(~ :not(dialog))) {
+:is(main, main > [data-table-results]:not(:has(~ :not(dialog)))) > .empty.card:not(:has(~ :not(dialog))) {
   padding-block: var(--space-12);
   font-size: var(--text-md);
   text-align: center;

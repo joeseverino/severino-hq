@@ -120,7 +120,7 @@ type Signer struct {
 // anything else is 2.
 func Main(verb string, client Client, stdin io.Reader, stdout, stderr io.Writer, signer *Signer) int {
 	if !slices.Contains(Clients, client) {
-		fmt.Fprintf(stderr, "hq-host sign: %s is no client: %v are\n", client, Clients)
+		fmt.Fprintf(stderr, "hq-host sign: there is no client %s: use one of %v\n", client, Clients)
 		return 2
 	}
 	switch verb {
@@ -200,7 +200,7 @@ func (s *Signer) serve(client Client, request string, record *served) host.SignA
 	}
 	record.request = request
 	if s.Config == nil {
-		return host.SignAnswer{Refused: "this host's configuration names no signer (signer in " + host.ConfigFile + ")"}
+		return host.SignAnswer{Refused: "this server has no signer set up (signer in " + host.ConfigFile + ")"}
 	}
 	answer, err := s.answer(client, record)
 	if err != nil {
@@ -241,7 +241,7 @@ var errUnopened = errors.New("the TPM could not be opened")
 type unreachable struct{ account, dir string }
 
 func (u *unreachable) Error() string {
-	return fmt.Sprintf("%s cannot enter %s", u.account, u.dir)
+	return fmt.Sprintf("%s can't open %s", u.account, u.dir)
 }
 
 // unread is why the key at path could not be read (err): its directory out of
@@ -274,7 +274,7 @@ func refusal(client Client, err error) host.SignAnswer {
 	if refused, ok := known(client, err); ok {
 		return refused
 	}
-	return host.SignAnswer{Refused: fmt.Sprintf("this host's TPM did not sign with HQ's %s key", client), Command: journalOf(client)}
+	return host.SignAnswer{Refused: fmt.Sprintf("this server's TPM couldn't sign with HQ's %s key", client), Command: journalOf(client)}
 }
 
 // known is refusal's sentence for a kind of refusal the signer tells apart,
@@ -286,13 +286,13 @@ func known(client Client, err error) (host.SignAnswer, bool) {
 	case errors.As(err, &shut):
 		return host.SignAnswer{Refused: fmt.Sprintf("%s, which holds HQ's %s key", shut, client), Command: "sudo " + host.HostProgram + " install"}, true
 	case errors.Is(err, errNotProvisioned):
-		return host.SignAnswer{Refused: fmt.Sprintf("HQ's %s key is not provisioned", client), Command: command("--provision", client)}, true
+		return host.SignAnswer{Refused: fmt.Sprintf("HQ's %s key hasn't been made yet", client), Command: command("--provision", client)}, true
 	case errors.Is(err, errUnloadable):
-		return host.SignAnswer{Refused: fmt.Sprintf("this host's TPM no longer loads HQ's %s key", client), Command: command("--renew", client)}, true
+		return host.SignAnswer{Refused: fmt.Sprintf("this server's TPM can no longer load HQ's %s key", client), Command: command("--renew", client)}, true
 	case errors.Is(err, errBroken):
-		return host.SignAnswer{Refused: fmt.Sprintf("HQ's %s key is not one this host's TPM made to stay in it and only sign", client), Command: command("--renew", client)}, true
+		return host.SignAnswer{Refused: fmt.Sprintf("HQ's %s key isn't one this server's TPM made to stay in it and only sign", client), Command: command("--renew", client)}, true
 	case errors.Is(err, errUnopened):
-		return host.SignAnswer{Refused: "this host's TPM could not be opened", Command: journalOf(client)}, true
+		return host.SignAnswer{Refused: "this server's TPM could not be opened", Command: journalOf(client)}, true
 	}
 	return host.SignAnswer{}, false
 }
@@ -314,7 +314,7 @@ func command(verb string, client Client) string {
 // account that owns the key's directory, and the key made as it.
 func (s *Signer) provisioned(client Client, replace bool, out io.Writer) (host.SignAnswer, error) {
 	if s.Config == nil {
-		return host.SignAnswer{}, fmt.Errorf("%s names no signer: add one, and install again, before a key is made for it", host.ConfigFile)
+		return host.SignAnswer{}, fmt.Errorf("signer is missing from %s: add it and run sudo hq-host install before making a key", host.ConfigFile)
 	}
 	if err := s.retire(client, out); err != nil {
 		return host.SignAnswer{}, err
@@ -469,8 +469,8 @@ var purposes = map[Client]string{SignIn: "browser sign-in", Manager: "manager"}
 // printRegistration is the registration as an operator reads it on the host,
 // in the words of Pocket ID's federated credential form.
 func printRegistration(out io.Writer, client Client, answer host.SignAnswer) {
-	fmt.Fprintf(out, "HQ's %s key (%s) is held by %s.\n", purposes[client], client, answer.HeldBy)
-	fmt.Fprintf(out, "At Pocket ID, add a federated credential to client %s with Replay protection on:\n", answer.Subject)
+	fmt.Fprintf(out, "HQ's %s key (%s) is kept in %s.\n", purposes[client], client, answer.HeldBy)
+	fmt.Fprintf(out, "In Pocket ID, add a federated credential to client %s with Replay protection on:\n", answer.Subject)
 	fmt.Fprintf(out, "  Issuer:     %s\n  Subject:    %s\n  Audience:   %s\n  Public key: %s\n",
 		answer.Issuer, answer.Subject, answer.Audience, answer.Key)
 }

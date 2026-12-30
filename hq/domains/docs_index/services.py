@@ -133,7 +133,9 @@ type ConfirmPrune = Annotated[bool, Describe(api="Confirms the delete that prune
 @dataclass(frozen=True, slots=True)
 class DocumentationSyncCommand:
     manifest: Annotated[
-        list[ManifestEntry], Field(title="Docs"), Describe(api="The documentation records to sync, one per doc.")
+        list[ManifestEntry],
+        Field(title="Docs"),
+        Describe("JSON, as the API reference shows it.", api="The documentation records to sync, one per doc."),
     ]
     update_existing: UpdateExisting = True
     report_orphans: Annotated[
@@ -156,13 +158,15 @@ type DocType = Annotated[str, _DOC_TYPE, Describe(api="What type of doc it is.")
 type DocEnvironment = Annotated[str, _ENVIRONMENT, Describe(api="Where that system runs.")]
 type DocStatus = Annotated[str, _STATUS, Describe(api="Doc status.")]
 type DocSensitivity = Annotated[
-    str, _SENSITIVITY, Describe("Restricted docs never reach an agent.", api="Who may read it.")
+    str, _SENSITIVITY, Describe("Agents see only public and internal docs.", api="Who may read it.")
 ]
 type ObsidianPath = Annotated[str, Describe(api="The doc's path in the vault; empty for none.")]
 type GithubPath = Annotated[str, Describe(api="The doc's path in its repository; empty for none.")]
 type ExternalUrl = Annotated[str, Describe(api="Where it is published outside HQ. Empty for none.")]
 type LastReviewed = Annotated[Day | None, Describe(api="When the doc last changed in the vault. Null for unknown.")]
-type DocNotes = Annotated[str, Describe("No runbook text or secrets.", api="Notes for the index only.")]
+type DocNotes = Annotated[
+    str, Describe("Keep runbook text and secrets out of these notes.", api="Notes for the index only.")
+]
 
 
 # A manifest entry's fields, each as the vault's manifest copies it from a
@@ -191,7 +195,7 @@ _ENTRY_FIELDS: dict[str, tuple[Any, Describe] | TypeAliasType] = {
     "content_type": (str, Describe("For site content, what it is on the site, such as `portfolio_article` or `page`.")),
     "slug": (str, Describe("For site content, the slug of the item it mirrors to.")),
     "published": (bool, Describe("For site content, whether it is live on the site.")),
-    "topic": (str, Describe("For site content, its topic in a line.")),
+    "topic": (str, Describe("For site content, its description in a line.")),
     "tags": (list[str], Describe("The doc's tags.")),
 }
 # A vault doc's id begins with one of the vault's prefixes; a content entry's
@@ -297,14 +301,14 @@ class DocumentationCommand:
     doc_id: DocId
     title: DocumentationTitle
     doc_type: DocType = "runbook"
-    system_service: Annotated[str, Describe(api="The system or service it is about.")] = ""
+    system_service: Annotated[str, Field(title="System"), Describe(api="The system or service it is about.")] = ""
     environment: DocEnvironment = "other"
     status: DocStatus = "draft"
     sensitivity: DocSensitivity = "internal"
     obsidian_path: ObsidianPath = ""
     github_path: Annotated[GithubPath, Field(title="GitHub path")] = ""
     external_url: ExternalUrl = ""
-    last_reviewed: Annotated[LastReviewed, Field(title="Last changed")] = None
+    last_reviewed: Annotated[LastReviewed, Field(title="Last reviewed")] = None
     published_at: PublishedAt = None
     notes: DocNotes = ""
     related_projects: Annotated[

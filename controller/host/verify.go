@@ -22,13 +22,13 @@ import (
 func (m *Machine) Verify(ctx context.Context) ([]string, error) {
 	running, err := m.Command(ctx, "docker", "inspect", "--format", "{{.Image}}", hostcore.Container).Said()
 	if err != nil {
-		return nil, fmt.Errorf("could not read the image HQ runs: %w", err)
+		return nil, fmt.Errorf("couldn't read which image HQ runs: %w", err)
 	}
 	var drift []string
 
 	source, _ := os.ReadFile(filepath.Join(m.Lib, ".source"))
 	if recorded := strings.TrimPrefix(strings.TrimSpace(string(source)), "image "); recorded != running {
-		drift = append(drift, fmt.Sprintf("the tree came from %q; HQ runs %s", recorded, running))
+		drift = append(drift, fmt.Sprintf("the installed files came from %q, but HQ runs %s", recorded, running))
 	}
 
 	stage, err := os.MkdirTemp(m.Runtime, "severino-hq-verify.")
@@ -67,7 +67,7 @@ var (
 func (m *Machine) runners(ctx context.Context) ([]RunnerConfig, error) {
 	units, err := m.Units.Loaded(ctx, runnerUnits)
 	if err != nil {
-		return nil, fmt.Errorf("could not ask systemd for the Actions runner's unit: %w", err)
+		return nil, fmt.Errorf("couldn't ask systemd about the Actions runner: %w", err)
 	}
 	var found []RunnerConfig
 	for _, name := range units {
@@ -105,7 +105,7 @@ func (m *Machine) runner(ctx context.Context, config Config) (*RunnerConfig, err
 		}
 		return &all[0], nil
 	}
-	return nil, errors.New("this host has more than one Actions runner of HQ's repository; name the one that deploys as runner in host.json")
+	return nil, errors.New("this server has more than one Actions runner for HQ's repository; set runner in host.json to the one that deploys")
 }
 
 // runnerRules: the Actions runner runs as its own account, which may run
@@ -139,7 +139,7 @@ func (m *Machine) runnerRules(ctx context.Context) []string {
 	}
 	rules, err := m.Command(ctx, "sudo", "-n", "-l", "-U", user).Said()
 	if err != nil {
-		return []string{fmt.Sprintf("could not list %s's sudo rules: %v", user, err)}
+		return []string{fmt.Sprintf("couldn't list %s's sudo rules: %v", user, err)}
 	}
 	program := filepath.Join(m.Lib, hostRelative)
 	var drift []string
@@ -153,7 +153,7 @@ func (m *Machine) runnerRules(ctx context.Context) []string {
 		}
 	}
 	if setsEnvironment.MatchString(rules) {
-		drift = append(drift, user+" may set its own environment through sudo (SETENV), and with it who asks for a deploy")
+		drift = append(drift, user+" may set its own environment through sudo (SETENV), so it could fake who asked for a deploy")
 	}
 	return append(drift, onlyRendered(user, rules, program)...)
 }
@@ -169,12 +169,12 @@ func runnerMayRun(program string) []string {
 func onlyRendered(user, rules, program string) []string {
 	commands, found := listedCommands(rules)
 	if !found {
-		return []string{"sudo's listing of " + user + "'s rules has no list of commands"}
+		return []string{"couldn't read " + user + "'s sudo rules: sudo listed no commands"}
 	}
 	var drift []string
 	for _, command := range commands {
 		if !slices.Contains(runnerMayRun(program), command) {
-			drift = append(drift, fmt.Sprintf("%s may run %s through sudo, which HQ does not render; 'sudo grep -rn %s /etc/sudoers /etc/sudoers.d' finds the rule", user, command, user))
+			drift = append(drift, fmt.Sprintf("%s may run %s through sudo, which HQ didn't set up; 'sudo grep -rn %s /etc/sudoers /etc/sudoers.d' finds the rule", user, command, user))
 		}
 	}
 	return drift

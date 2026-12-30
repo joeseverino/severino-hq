@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from hq.platform.application.github_estate_testing import check_runs
 
-from .names import GITHUB_LOGIN, hexed, iso
+from .names import DRAFTED, GITHUB_LOGIN, hexed, iso
 
 
 def everyday(name):
@@ -23,12 +23,12 @@ def everyday(name):
                 "author": GITHUB_LOGIN,
                 "draft": True,
                 "created_at": iso(timedelta(days=2)),
-                "updated_at": iso(timedelta(hours=6)),
+                "updated_at": iso(DRAFTED),
                 "head": hexed("draft", name, length=40),
                 "branch": "thumbnail-size",
                 "base_branch": "main",
                 "mergeable_state": "behind",
-                "review_state": "review_required",
+                "review_state": "",
                 "labels": [],
                 "check_runs": check_runs(lint="success", test="success"),
             },

@@ -79,8 +79,6 @@ MADE = (
     lambda: SectionPart(heading=""),
     lambda: SectionPart(heading="   "),
     lambda: SectionPart(heading="<b></b>"),
-    lambda: SectionPart(heading="Receipts", empty="No receipts.", remedy_label="Upload one"),
-    lambda: SectionPart(heading="Receipts", empty="No receipts.", remedy_url="/receipts/new/"),
     # A folded section's toggle holds no link, and a figure does not fold.
     lambda: SectionPart(heading="Runs", fold=True, more_label="All runs", more_url="/example/"),
     lambda: SectionPart(heading="Pace", figure=True, fold=True),

@@ -61,9 +61,9 @@ func (e *estate) reads(repository string) int {
 // many requests GitHub counted against the installation for it.
 func (e *estate) repositories(c *Controller, held ...runtime.GitHubRepositoryHeld) (runtime.KindReport, int) {
 	e.t.Helper()
-	c.Repositories.Held = held
+	e.plan.GithubRepositories.Held = held
 	before := e.spent()
-	snap, done := c.BeginSnapshot(e.t.Context())
+	snap, done := c.BeginSnapshot(e.t.Context(), e.plan)
 	defer done()
 	report := c.readKind(snap, c.readers[string(runtime.ResourceKindGitHubRepository)])
 	spent := e.spent() - before
@@ -147,7 +147,7 @@ func many(t *testing.T, count int) (*estate, []string) {
 	}
 	e := newEstate(t)
 	e.covers(names...)
-	e.declared.DependencyUpdates = runtime.DependencyUpdatesPlan{}
+	e.plan.OptedIn, e.plan.DependencyUpdates = nil, runtime.DependencyUpdatesPlan{}
 	return e, names
 }
 
@@ -213,7 +213,7 @@ func TestTheFuseStopsReadsUnderTheFloorAndSaysUntilWhen(t *testing.T) {
 func TestARoundSpentAtItsCeilingStopsTheRepositoriesAlone(t *testing.T) {
 	e, _ := many(t, 8)
 	c := e.controller()
-	snap, done := c.BeginSnapshot(t.Context())
+	snap, done := c.BeginSnapshot(t.Context(), e.plan)
 	defer done()
 	found, err := c.Inventory(snap, runtime.SweepRead{Kinds: []runtime.ResourceKind{
 		runtime.ResourceKindGitHubOpenPullRequest, runtime.ResourceKindGitHubProfile, runtime.ResourceKindGitHubRepository,
@@ -267,8 +267,9 @@ func TestARoundSpentAtItsCeilingStopsTheRepositoriesAlone(t *testing.T) {
 // would stand as read, and HQ's plan would rank it last the round after.
 func TestTheCeilingNeverSendsARepositoryReadInPart(t *testing.T) {
 	sweep := func(left int) (runtime.KindReport, int) {
-		c := newEstate(t).controller()
-		snap, done := c.BeginSnapshot(t.Context())
+		e := newEstate(t)
+		c := e.controller()
+		snap, done := c.BeginSnapshot(t.Context(), e.plan)
 		defer done()
 		ledger := c.githubSpend()
 		ledger.mu.Lock()
@@ -404,10 +405,10 @@ func (e *estate) opened(pulls, failing int) {
 func (e *estate) pass(c *Controller, before *githubPass) (*githubPass, int) {
 	e.t.Helper()
 	c.subjects = map[string][]string{string(runtime.ResourceKindGitHubRepository): {"example/app"}}
-	if err := json.Unmarshal([]byte(planned(before)), &c.Repositories); err != nil {
+	if err := json.Unmarshal([]byte(planned(before)), &e.plan.GithubRepositories); err != nil {
 		e.t.Fatal(err)
 	}
-	snap, done := c.BeginSnapshot(e.t.Context())
+	snap, done := c.BeginSnapshot(e.t.Context(), e.plan)
 	defer done()
 	spent := e.spent()
 	pass := c.githubRepositories(snap)
@@ -462,12 +463,15 @@ func planned(pass *githubPass) string {
 // it in full again: as it is, then with its updates left to another.
 func settled(t *testing.T) []*estate {
 	updated, plain := newEstate(t), newEstate(t)
-	pass := updated.controller().githubRepositories(t.Context())
+	c := updated.controller()
+	snap, done := c.BeginSnapshot(t.Context(), updated.plan)
+	defer done()
+	pass := c.githubRepositories(snap)
 	for _, e := range []*estate{updated, plain} {
-		e.declare([]byte(`{"github_repositories":` + planned(&pass) + `}`))
-		e.declared.GithubRepositories.Held[0].Fingerprint = ""
+		e.plans([]byte(`{"github_repositories":` + planned(&pass) + `}`))
+		e.plan.GithubRepositories.Held[0].Fingerprint = ""
 	}
-	plain.declared.DependencyUpdates.Owners = []runtime.DependencyUpdatesOwner{{Owner: "example", Repositories: []string{"example/shared"}}}
+	plain.plan.OptedIn = []string{"example/shared"}
 	return []*estate{updated, plain}
 }
 
@@ -514,12 +518,14 @@ func TestARepositoryIsNeverAskedAgainForWhatHQHolds(t *testing.T) {
 	c := e.controller()
 	first, _ := e.pass(c, nil)
 	again := func(held func(*runtime.GitHubRepositoryHeld)) ([]string, *githubPass) {
-		if err := json.Unmarshal([]byte(planned(first)), &c.Repositories); err != nil {
+		if err := json.Unmarshal([]byte(planned(first)), &e.plan.GithubRepositories); err != nil {
 			t.Fatal(err)
 		}
-		held(&c.Repositories.Held[0])
+		held(&e.plan.GithubRepositories.Held[0])
 		before := len(e.requests())
-		pass := c.githubRepositories(t.Context())
+		snap, done := c.BeginSnapshot(t.Context(), e.plan)
+		defer done()
+		pass := c.githubRepositories(snap)
 		asked := []string{}
 		for _, request := range e.requests()[before:] {
 			at, _, _ := strings.Cut(strings.TrimPrefix(request, appAt), "?")
@@ -576,7 +582,7 @@ func TestARepositoryIsNeverAskedAgainForWhatHQHolds(t *testing.T) {
 // hour to be, beside them.
 func (e *estate) allowance(c *Controller) runtime.GitHubAllowanceRecord {
 	e.t.Helper()
-	snap, done := c.BeginSnapshot(e.t.Context())
+	snap, done := c.BeginSnapshot(e.t.Context(), e.plan)
 	defer done()
 	found, err := c.Inventory(snap, runtime.SweepRead{Kinds: []runtime.ResourceKind{runtime.ResourceKindGitHubRepository}})
 	report := found[string(runtime.ResourceKindGitHubAllowance)]

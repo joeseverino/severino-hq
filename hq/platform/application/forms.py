@@ -14,7 +14,7 @@ from django.utils.datastructures import MultiValueDict
 
 lazy from hq.platform.application.printable import format_html, format_html_join
 
-from .labels import human_bytes
+from .labels import human_bytes, lower_first
 from .record_errors import Sentence, worded
 from .ui import button_classes, counted
 
@@ -302,17 +302,86 @@ class ListWidget(forms.Widget):
         )
         # A row added by the script takes its Remove button from the template,
         # so the button primitive's markup is drawn here alone.
-        return format_html(
-            '<div class="name-list" data-name-list>{}{}'
-            '<button type="button" class="{} name-list-add" data-name-list-add>'
-            "Add another</button>"
-            '<template data-name-list-remover><button type="button" class="{}" data-name-list-remove>'
-            "Remove</button></template></div>",
-            rows,
-            blank,
-            button_classes(),
-            button_classes("ghost"),
+        return _drawn_list(rows, blank)
+
+
+def _drawn_list(rows: Any, blank: Any) -> Any:
+    """A list field's ``rows`` and its spare one, with the controls app.js adds and removes them by."""
+
+    return format_html(
+        '<div class="name-list" data-name-list>{}{}'
+        '<button type="button" class="{} name-list-add" data-name-list-add>'
+        "Add another</button>"
+        "<template data-name-list-remover>{}</template></div>",
+        rows,
+        blank,
+        button_classes(),
+        _remover(),
+    )
+
+
+def _remover() -> Any:
+    return format_html(
+        '<button type="button" class="{}" data-name-list-remove>Remove</button>', button_classes("ghost")
+    )
+
+
+class RowsWidget(ListWidget):
+    """A row of labeled controls per item (``RowsField``). Each posts under
+    the field's one name, so a row is read back as its next few values."""
+
+    def __init__(self, parts: tuple[forms.Field, ...]) -> None:
+        super().__init__()
+        self.parts = parts
+
+    @override
+    def value_from_datadict(self, data, files, name):
+        if not isinstance(data, MultiValueDict):
+            return data.get(name)
+        sent, wide = data.getlist(name), len(self.parts)
+        spare = [_written(part.initial) for part in self.parts]
+        rows = (sent[at : at + wide] for at in range(0, len(sent), wide))
+        return [row for row in rows if row != spare]
+
+    @override
+    def format_value(self, value):
+        return value
+
+    @override
+    def render(self, name, value, attrs=None, renderer=None):
+        said = {key: each for key, each in (attrs or {}).items() if key == "aria-describedby"}
+
+        def row(values, *, held):
+            cells = format_html_join(
+                "",
+                '<label class="name-list-cell"><span>{}</span>{}</label>',
+                (
+                    (
+                        part.label,
+                        part.widget.render(
+                            name, each, {**said, **({"required": True} if held and part.required else {})}
+                        ),
+                    )
+                    for part, each in zip(self.parts, values, strict=False)
+                ),
+            )
+            # Beside rows already held, the spare one waits for "Add another" where a script runs.
+            spare = " is-spare" if value and not held else ""
+            remover = _remover() if held else ""
+            return format_html('<div class="name-list-row has-parts{}">{}{}</div>', spare, cells, remover)
+
+        return _drawn_list(
+            format_html_join("", "{}", ((row(values, held=True),) for values in value or ())),
+            row([_written(part.initial) for part in self.parts], held=False),
         )
+
+
+def _written(value: Any) -> Any:
+    """A part's value as its control holds it."""
+
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else "" if value is None else value
 
 
 # How a typed row is read as its item, and what a row that is not one is told.
@@ -326,7 +395,7 @@ _ITEMS: dict[str, tuple[Callable[[str], float], str]] = {
 class ListField(forms.Field):
     """A list of JSON primitives of one type, an item to a row."""
 
-    widget = ListWidget
+    widget: forms.Widget | type[forms.Widget] = ListWidget
 
     def __init__(self, *args: Any, item_type: str = "string", **kwargs: Any) -> None:
         self.item_type = item_type
@@ -357,6 +426,56 @@ class ListField(forms.Field):
             raise forms.ValidationError(self.error_messages["required"], code="required")
 
 
+class RowsField(forms.Field):
+    """Records of the same few values, or a mapping, an item to a row.
+
+    ``parts`` is each value's control by its name. In a mapping (``KEY``
+    among them) that one holds the item's key, and ``WHOLE`` a value that is
+    no record. JSON sent whole is taken as it is.
+    """
+
+    KEY, WHOLE = "__key", "__whole"
+
+    def __init__(self, parts: Mapping[str, forms.Field], **kwargs: Any) -> None:
+        self.parts = parts
+        super().__init__(widget=RowsWidget(tuple(parts.values())), **kwargs)
+
+    @override
+    def prepare_value(self, value: Any) -> Any:
+        if isinstance(value, Mapping):
+            value = [
+                {self.KEY: key, **(held if isinstance(held, Mapping) else {self.WHOLE: held})}
+                for key, held in value.items()
+            ]
+        return [
+            [_written(item.get(name, part.initial)) for name, part in self.parts.items()]
+            if isinstance(item, Mapping)
+            else item
+            for item in value or ()
+        ]
+
+    @override
+    def to_python(self, value: Any) -> Any:
+        if isinstance(value, Mapping):
+            return value
+        items = [dict(item) if isinstance(item, Mapping) else self._read(item) for item in value or ()]
+        if self.KEY not in self.parts:
+            return items
+        found = {item.pop(self.KEY): item.get(self.WHOLE, item) for item in items}
+        if len(found) < len(items):
+            raise forms.ValidationError(f"Give each {lower_first(str(self.parts[self.KEY].label))} once.")
+        return found
+
+    def _read(self, row: list[str]) -> dict[str, Any]:
+        read = {}
+        for at, (name, part) in enumerate(self.parts.items()):
+            text = row[at] if at < len(row) else ""
+            if part.required and not str(text).strip():
+                raise forms.ValidationError(f"Enter the {lower_first(str(part.label))} in each row.")
+            read[name] = part.clean(text)
+        return read
+
+
 class ReadAt(forms.CharField):
     """When the record a form edits was read, never typed: sent back as the
     call's ``expected_updated_at``, so a save over a change made since is refused."""
@@ -373,10 +492,12 @@ def mark(
     confirms: bool = False,
     change_effect: str = "",
     previews: tuple[str, str] | tuple[()] = (),
+    when: str = "",
 ) -> None:
     """What templates/django/forms/field.html draws a field with beyond Django's own: a whole row,
-    a range's start, the callout confirming the submission, what changing it does, or, for the
-    box that makes the submission a preview, what the button says without it and with it."""
+    a range's start, the callout confirming the submission, what changing it does, for the box
+    that makes the submission a preview, what the button says without it and with it, or the
+    other field's value it is shown ``when`` ("repeat", any; "repeat=weekly"), each named in forms.css."""
 
     marks = {
         "wide": wide,
@@ -384,6 +505,7 @@ def mark(
         "confirms": confirms,
         "change_effect": change_effect,
         "previews": previews,
+        "when": when,
     }
     vars(field).update({name: value for name, value in marks.items() if value})
 

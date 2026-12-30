@@ -19,7 +19,6 @@ from django.contrib.messages import get_messages
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.core.exceptions import ImproperlyConfigured
-from django.db import transaction
 from django.db.models import Model
 from django.http import HttpResponse
 from django.template import RequestContext, Template
@@ -35,7 +34,7 @@ from hq.platform.application import capabilities
 from hq.platform.application.markup_testing import with_class
 from hq.platform.core import writes
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import operator
+from hq.platform.core.testing import operator, thrown_away
 
 from ..capabilities import Ran, command_spec
 from ..command_forms import CONFIRMATION
@@ -222,7 +221,7 @@ def command_page_update() -> Site:
 def command_page_delete() -> Site:
     """A record's delete, whose resend names one its page no longer offers."""
 
-    kept, other = ({"__target": pk, "confirm": pk} for pk in (_expense(item=item).pk for item in ("Kept", "Other")))
+    kept, other = ({"__target": _expense(item=item).pk} for item in ("Kept", "Other"))
     return _command_page("expense.delete", {**kept, CONFIRMATION: "on"}, other)
 
 
@@ -264,11 +263,10 @@ class FormWriteOnceTests(SignedIn):
         """``kind`` as a subtest, signed in afresh so no message carries over,
         and what it wrote rolled back on leaving."""
 
-        with self.subTest(site=kind.__name__), transaction.atomic():
+        with self.subTest(site=kind.__name__), thrown_away():
             self.client = self.client_class()
             self.client.force_login(self.person)
             yield kind()
-            transaction.set_rollback(True)
 
     def assertRedrawnRefusing(self, site: Site, response, code: int, posted: dict[str, Any] | None = None):
         """The form again, refused with ``code``, carrying a key of its own."""

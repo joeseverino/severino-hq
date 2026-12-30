@@ -28,7 +28,7 @@ lazy from hq.platform.application.security import internal_principal
 lazy from hq.platform.application.sweep import ADOPT
 lazy from hq.platform.application.zones import adopt_discovered_records
 
-from . import doors
+from . import doors, rehearsals
 from .docker import FRONT_DOOR
 from .names import (
     ADGUARD,
@@ -50,6 +50,7 @@ from .names import (
     TAILNET,
     TAILSCALE,
     TV_NAME,
+    VERSIONS,
     VIEWER,
     VIEWER_PHONE_NAME,
     ZONE,
@@ -63,9 +64,10 @@ from .names import (
 )
 from .sweep import amend, store
 
-# The tailnet: each person reaches what the server serves, its DNS answers every
-# device, the edge machine watches it, and only the owner reaches that machine;
-# anything out to the internet may leave through it.
+# The tailnet: each person reaches what the server serves, there and at its
+# address on the LAN behind it, which its tag does not cover; its DNS answers
+# every device, the edge machine watches it, and only the owner and the server
+# reach that machine; anything out to the internet may leave through it.
 POLICY: dict[str, Any] = {
     "groups": {"group:admins": [OWNER], "group:family": [OWNER, VIEWER]},
     "tagOwners": {"tag:server": ["group:admins"], "tag:edge": ["group:admins"]},
@@ -74,17 +76,22 @@ POLICY: dict[str, Any] = {
         {"src": ["autogroup:member"], "dst": ["tag:server"], "ip": ["tcp:53", "udp:53"]},
         {"src": ["group:admins"], "dst": ["tag:edge"], "ip": ["tcp:443"]},
         {"src": ["group:family"], "dst": ["autogroup:internet"], "ip": ["*"]},
+        {"src": ["group:family"], "dst": [LAN_SUBNET], "ip": ["tcp:443"]},
+        {"src": ["tag:edge"], "dst": ["tag:server"], "ip": ["tcp:2283"]},
+        {"src": ["tag:server"], "dst": ["tag:edge"], "ip": ["tcp:22", "tcp:9001"]},
     ],
     "tests": [
         {"src": OWNER, "accept": ["tag:server:443", "tag:edge:443"]},
         {"src": VIEWER, "accept": ["tag:server:443"], "deny": ["tag:edge:443"]},
-        {"src": "tag:edge", "accept": ["tag:server:443"]},
+        {"src": "tag:edge", "accept": ["tag:server:443", "tag:server:2283"]},
+        {"src": "tag:server", "accept": ["tag:edge:22", "tag:edge:9001"]},
     ],
 }
 # The policy as HQ keeps it, in the seeds that declare it.
 POLICY_KEY = "tailnet-policy"
 SETTINGS = {
-    "devicesApprovalOn": True,
+    # Tailscale offers device approval or tailnet lock, never both.
+    "devicesApprovalOn": False,
     "usersApprovalOn": True,
     "devicesAutoUpdatesOn": True,
     "devicesKeyDurationDays": 180,
@@ -104,12 +111,12 @@ PUBLIC_RECORDS = (
         "dmarc",
         f"_dmarc.{ZONE}",
         "TXT",
-        "v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s; rua=mailto:dmarc-reports@example.com",
+        "v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s; rua=mailto:dmarc-reports@example.net",
         None,
         False,
     ),
     ("site-verification", ZONE, "TXT", "google-site-verification=Xq3vLm9aT0pR7wKc2YhN5bDf8GjE1sUo4iZ6", None, False),
-    ("atproto", f"_atproto.{ZONE}", "TXT", "did=did:plc:q7q3vlm9at0pr7wkc2yhn5bdf", None, False),
+    ("atproto", f"_atproto.{ZONE}", "TXT", "did=did:plc:q7q3vlm2at5pr7wkc2yhn5bd", None, False),
     ("domain-verification", f"_mail-verification.{ZONE}", "TXT", "mail-verify=b4d1e8c27f09a3561d", None, False),
     (
         "pages-challenge",
@@ -121,8 +128,8 @@ PUBLIC_RECORDS = (
     ),
     ("caa", ZONE, "CAA", '0 issue "letsencrypt.org"', None, False),
     ("caa-wild", ZONE, "CAA", '0 issuewild "letsencrypt.org"', None, False),
-    ("caa-pki", ZONE, "CAA", '0 issue "ca.example.net; validationmethods=dns-01"', None, False),
-    ("caa-iodef", ZONE, "CAA", '0 iodef "mailto:security@example.com"', None, False),
+    ("caa-pki", ZONE, "CAA", '0 issue "pki.goog; cansignhttpexchanges=yes"', None, False),
+    ("caa-iodef", ZONE, "CAA", '0 iodef "mailto:security@example.net"', None, False),
     (
         "security",
         f"_security.{ZONE}",
@@ -132,6 +139,8 @@ PUBLIC_RECORDS = (
         False,
     ),
 )
+# The Worker that serves the zone's site.
+SITE_WORKER = "public-site"
 RENEWS_IN = timedelta(days=200)
 # The zone's declaration, keyed by its name the way a key is written.
 ZONE_KEY = ZONE.replace(".", "-")
@@ -194,7 +203,8 @@ def zone():
         {
             "domain": ZONE,
             "registrar": "Cloudflare, Inc.",
-            "registered_at": "2019-04-02T00:00:00Z",
+            # A registration ends on its anniversary.
+            "registered_at": f"2019-{expires[5:10]}T00:00:00Z",
             "expires_at": expires,
             "status": ["client transfer prohibited"],
             "read_at": iso(timedelta(hours=3)),
@@ -223,7 +233,7 @@ def zone():
             "deployments": [
                 {
                     "id": "example-deployment",
-                    "created_on": iso(timedelta(days=1)),
+                    "created_on": iso(rehearsals.ended(rehearsals.RUNNING)),
                     "source": "wrangler",
                     "author_email": "operator@example.com",
                     "versions": [
@@ -245,15 +255,15 @@ def zone():
                 {"type": "secret_text", "name": "GITHUB_WEBHOOK_SECRET"},
             ],
             "logs": True,
-            "requests": 41_284,
+            "requests": 1_284,
             "errors": 0,
-            "cpu_time_us": 33_521_000,
+            "cpu_time_us": 1_043_000,
             "cpu_time_p50_us": 812.0,
             "cpu_time_p99_us": 4_210.0,
             "answers": [
-                {"route": "/github", "status": 202, "requests": 1_240, "last_hour": 41},
-                {"route": "/tailscale", "status": 202, "requests": 34, "last_hour": 1},
-                {"route": "/cloudflare", "status": 202, "requests": 2, "last_hour": 1},
+                # What the events told in a day come to (``events.EVENTS``).
+                {"route": "/github", "status": 202, "requests": 3, "last_hour": 1},
+                {"route": "/cloudflare", "status": 202, "requests": 1, "last_hour": 1},
                 {"route": "/socket", "status": 101, "requests": 6, "last_hour": 0},
             ],
         },
@@ -261,7 +271,7 @@ def zone():
         {
             "connection_ref": CLOUDFLARE,
             "account_id": "0123abcd",
-            "name": "site",
+            "name": SITE_WORKER,
             "deployments": [
                 {
                     "id": "example-site-deployment",
@@ -297,8 +307,8 @@ def zone():
             "id": hexed("access-app", "site", length=32),
             "name": "Site previews",
             "type": "self_hosted",
-            "domain": workers_dev_address("*-site", "example", on=True),
-            "destinations": [workers_dev_address("*-site", "example", on=True)],
+            "domain": workers_dev_address(f"*-{SITE_WORKER}", "example", on=True),
+            "destinations": [workers_dev_address(f"*-{SITE_WORKER}", "example", on=True)],
             "session_duration": "24h",
             "policies": [{"id": hexed("access-policy", "site", length=32), "name": "Service tokens"}],
         },
@@ -355,7 +365,7 @@ NEGLECTED = (
         None,
         False,
     ),
-    ("dmarc", f"_dmarc.{ZONE}", "TXT", "v=DMARC1; p=none; rua=mailto:dmarc-reports@example.com", None, False),
+    ("dmarc", f"_dmarc.{ZONE}", "TXT", "v=DMARC1; p=none; rua=mailto:dmarc-reports@example.net", None, False),
     # A name left pointing at a documentation address, where nothing answers: parked.
     ("parked", f"old.{ZONE}", "A", "192.0.2.80", None, False),
 )
@@ -395,14 +405,17 @@ def neglected():
 
 
 def lock_off():
-    """Tailnet lock turned off, the one security check HQ then does not meet."""
+    """Tailnet lock turned off, the one security check HQ then does not meet,
+    and device approval on in its place."""
 
     amend("host.tailnet_lock", change={"enabled": False})
+    amend("tailscale.policy", change={"settings": {**SETTINGS, "devicesApprovalOn": True}})
+    amend("tailscale.settings", change={"devices_approval_on": True})
 
 
 # The neglected domain's DMARC policy as its mail page saves it rejecting
 # failing mail, every other tag kept.
-DMARC_SAVED = "v=DMARC1; p=reject; rua=mailto:dmarc-reports@example.com"
+DMARC_SAVED = "v=DMARC1; p=reject; rua=mailto:dmarc-reports@example.net"
 
 
 def mail_saved():
@@ -482,7 +495,7 @@ def adguard():
         "adguard.dns",
         {
             "connection_ref": ADGUARD,
-            "version": "v0.107.55",
+            "version": VERSIONS["adguard"],
             "running": True,
             "protection_enabled": True,
             "dns_addresses": [LAN, TAILNET],
@@ -559,7 +572,7 @@ ADMIN_PORT = 2019
 def firewall_unread():
     """The machine's list with an entry HQ cannot read, so none of it is."""
 
-    fault = f"firewall/{MACHINE}/paths.yml: path 3 (dns-house) has no valid port"
+    fault = f"firewall/{MACHINE}/paths.yml: path 3 (dns-lan) has no valid port"
     _firewall({"paths": [], "fault": fault})
 
 
@@ -570,10 +583,10 @@ def firewall_newer():
 
 
 def trapped(port):
-    """The machine's trap for scanners listening on ``port`` too."""
+    """The machine's honeypot listening on ``port`` too."""
 
     paths = FIREWALL["paths"]
-    more = ({"ports": [*each["ports"], port]} if each["target"]["name"] == "trap" else {} for each in paths)
+    more = ({"ports": [*each["ports"], port]} if each["target"]["name"] == "honeypot" else {} for each in paths)
     _firewall({"paths": [each | added for each, added in zip(paths, more, strict=True)]})
 
 
@@ -607,7 +620,8 @@ def loopback_granted():
     reached = {"port": ADMIN_PORT, "who": [OWNER], "rules": [rule]}
 
     def bound(record):
-        return {**record, "port_bindings": [{**item, "host_ip": "127.0.0.1"} for item in record["port_bindings"]]}
+        admin = {"container_port": f"{ADMIN_PORT}/tcp", "host_ip": "127.0.0.1", "host_port": str(ADMIN_PORT)}
+        return {**record, "port_bindings": [*record["port_bindings"], admin]}
 
     amend("tailscale.policy", change=granted)
     ManagedResource.objects.create(
@@ -621,6 +635,10 @@ def lock_key(name):
     """A device's tailnet lock public key, as the controller writes one."""
 
     return f"tlpub:{hexed('lock', name)}"
+
+
+# As the client reports its release and the commits it was built from.
+CLIENT_VERSION = f"{VERSIONS['tailscale']}-t4c2b7f3d5-g6f8a0b2c4"
 
 
 def device(name, os, /, **extra):
@@ -637,7 +655,7 @@ def device(name, os, /, **extra):
         "online": True,
         "public_key": hexed("node", name),
         "lock_key": lock_key(name),
-        "client_version": "1.78.0-t4c2b7f3d5-g6f8a0b2c4",
+        "client_version": CLIENT_VERSION,
         "update_available": False,
         "authorized": True,
         "tags": [],
@@ -676,6 +694,7 @@ def tailnet():
     reach = [
         {"port": 53, "who": asks, "rules": [{"who": asks, "to": ["tag:server:53"], "line": 2}]},
         {"port": 443, "who": served, "rules": [{"who": served, "to": ["tag:server:443"], "line": 1}]},
+        {"port": 2283, "who": ["tag:edge"], "rules": [{"who": ["tag:edge"], "to": ["tag:server:2283"], "line": 6}]},
     ]
     store(
         "tailscale.device",
@@ -700,9 +719,22 @@ def tailnet():
             tx_bytes=6_120_448,
             key_expires=(at + timedelta(days=164)).isoformat(),
         ),
-        device(PHONE_NAME, "iOS", user=OWNER),
-        device(VIEWER_PHONE_NAME, "iOS", user=VIEWER),
-        device(TV_NAME, "tvOS", user=OWNER),
+        *(
+            device(
+                name,
+                os,
+                user=user,
+                direct_endpoint=f"{address}:41641",
+                rx_bytes=received,
+                tx_bytes=sent,
+                key_expires=(at + timedelta(days=days)).isoformat(),
+            )
+            for name, os, user, address, received, sent, days in (
+                (PHONE_NAME, "iOS", OWNER, PUBLIC, 9_412_608, 31_604_736, 121),
+                (VIEWER_PHONE_NAME, "iOS", VIEWER, "203.0.113.45", 2_207_744, 18_350_080, 96),
+                (TV_NAME, "tvOS", OWNER, PUBLIC, 1_310_720, 734_003_200, 147),
+            )
+        ),
     )
     store(
         "tailscale.policy",
@@ -730,7 +762,7 @@ def tailnet():
         "tailscale.settings",
         {
             "record": "settings",
-            "devices_approval_on": True,
+            "devices_approval_on": False,
             "devices_key_duration_days": 180,
             "devices_auto_updates_on": True,
             "users_approval_on": True,

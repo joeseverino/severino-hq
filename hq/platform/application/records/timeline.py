@@ -16,14 +16,14 @@ lazy from hq.platform.application.references import reference_to
 
 
 def record_timeline(*keys: str) -> QuerySet[AuditLog]:
-    """Every audit row about the records ``keys`` name, in the order they were written."""
+    """Every audit row about the records ``keys`` name, or the workflows of
+    them, in the order they were written."""
 
     labels = audited_labels()
     approvals = [str(pk) for pk in ApprovalRequest.objects.filter(resource_key__in=keys).values_list("pk", flat=True)]
     resources = [str(pk) for pk in ManagedResource.objects.filter(key__in=keys).values_list("pk", flat=True)]
-    operations = [
-        str(pk) for pk in OperationRequest.objects.filter(resource__key__in=keys).values_list("pk", flat=True)
-    ]
+    works = OperationRequest.objects.filter(Q(resource__key__in=keys) | Q(instance__key__in=keys))
+    operations = [str(pk) for pk in works.values_list("pk", flat=True)]
     about = (
         named_in("subject", keys)
         | Q(object_type=labels[ManagedResource], object_id__in=resources)

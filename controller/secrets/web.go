@@ -73,7 +73,7 @@ func (u UnitWeb) Try(ctx context.Context, path string) error {
 		return errWillNotStart
 	}
 	if err != nil {
-		return install.Refuse("HQ's new settings could not be tried, so it kept the old ones: ", err.Error())
+		return install.Refuse("HQ's new settings couldn't be tested, so it kept the old ones: ", err.Error())
 	}
 	return nil
 }

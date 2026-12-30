@@ -3,7 +3,7 @@
 Walked over the whole catalog, extensions' commands included when they are
 installed, so a command declared tomorrow is held to it without a test of its
 own: its effect stated, its buttons in its own words (a switch's as the two
-words that set it, or its checkbox and name where it declares none), no warning of a blank it cannot save, and, for one an
+words that set it, or its checkbox and name where it declares none), and, for one an
 agent may ask for, a held request said as what it wants done to its target.
 """
 
@@ -15,12 +15,18 @@ from django.test import TestCase, override_settings, tag
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ApprovalRequest, DashboardMachine
+from hq.domains.control_plane.models import ApprovalRequest, DashboardMachine, ProviderConnection
 from hq.domains.projects.models import Project
 from hq.platform.application.agent_access import SET_AGENT_ACCESS
 from hq.platform.application.capabilities import capability_registry, command_spec
 from hq.platform.application.capability_policy import agents_may_hold
-from hq.platform.application.command_forms import CONFIRMATION, SWITCH_VARIANTS, is_switch, own_fields, switch_field
+from hq.platform.application.command_forms import (
+    CONFIRMATION,
+    NOTHING_TO_CHOOSE,
+    SWITCH_VARIANTS,
+    is_switch,
+    switch_field,
+)
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES
 from hq.platform.application.effects import Effect
@@ -34,11 +40,12 @@ from hq.platform.application.notification_sources import rows as queued_rows
 from hq.platform.application.passkey import MAY_ASK
 from hq.platform.application.plugins import plugin_capability_specs
 from hq.platform.application.security import Capability, could_hold
+from hq.platform.application.tests.test_approvals import declare_policy
 from hq.platform.application.tests.test_github_estate import kept, store
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
+from hq.platform.core import seeds
 from hq.platform.core.bindings import operation_context
-from hq.platform.core.command_views import SAVES_BLANKS
 from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import declare, managing_everything, operator
 
@@ -47,15 +54,14 @@ def buttons(page) -> list[str]:
     return [element.words for element in within(page, "data-command-form") if element.attrs.get("type") == "submit"]
 
 
-def standing(page, spec) -> list[str]:
-    """Where the form says the switch ``spec`` stands: each value of a fact
-    its title names."""
+def standing(page) -> list[str]:
+    """Where the form says its switch stands now."""
 
     drawn = within(page, "data-command-form")
     return [
         next(later.words for later in drawn[index + 1 :] if later.tag == "dd")
         for index, element in enumerate(drawn)
-        if element.tag == "dt" and element.words == spec.title
+        if element.tag == "dt" and element.words == "Now"
     ]
 
 
@@ -87,8 +93,11 @@ HOMES = {
 class EveryCommandPageTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.user = operator(email="operator@example.test")
-        managing_everything()
+        with seeds.built("showcase") as cls.user:
+            managing_everything(("cloudflare_api", "example-gone"))
+        # The two kinds of record a command acts on that the example estate has none of.
+        declare_policy()
+        ProviderConnection.objects.filter(connection_ref="example-gone").update(unreported_at=timezone.now())
 
     def setUp(self):
         self.client.force_login(self.user)
@@ -107,6 +116,8 @@ class EveryCommandPageTests(TestCase):
                     continue
                 self.assertEqual(page.status_code, 200)
                 self.assertTrue(stated(page, spec.effect), f"{spec.effect} is not said on the page")
+                # A record of every kind a command acts on is stored, so each picker offers one.
+                self.assertNotIn(NOTHING_TO_CHOOSE, text(page))
                 trail = [
                     (link.words, link.attrs["href"]) for link in within(page, "class", "page-trail") if link.tag == "a"
                 ]
@@ -115,7 +126,7 @@ class EveryCommandPageTests(TestCase):
                     self.assertEqual(trail, [(label, reverse(route))])
                 leaves = [href for words, href in links(page) if words in ("Cancel", "Back")]
                 self.assertEqual(leaves, [trail[-1][1]])
-                if page.context["submit"].refusal:
+                if page.context["view"].submit.refusal:
                     # Refused whatever its form holds, so its button only says why.
                     self.assertFalse(buttons(page))
                 elif pressed_as_words(spec):
@@ -124,7 +135,9 @@ class EveryCommandPageTests(TestCase):
                     self.assertTrue(buttons(page), "no button")
                     self.assertLessEqual(set(buttons(page)), set(switch_words(spec)))
                 else:
-                    self.assertEqual(buttons(page), [spec.title])
+                    # One that destroys closes with its verb, as its own confirmation does.
+                    destroys = spec.effect is Effect.DESTRUCTIVE
+                    self.assertEqual(buttons(page), [spec.words() if destroys else spec.title])
 
     def test_every_switch_the_host_registers_declares_its_words(self):
         # An extension adopts the words in its own time, and keeps its
@@ -147,27 +160,8 @@ class EveryCommandPageTests(TestCase):
                     with self.subTest(command=spec.name, signs_in=signs_in):
                         page = self.page(spec.name)
                         # A press refused already says only why.
-                        may_ask = signs_in and not page.context["submit"].refusal
+                        may_ask = signs_in and not page.context["view"].submit.refusal
                         self.assertEqual(MAY_ASK in text(page), may_ask)
-
-    def test_only_a_form_that_can_blank_a_field_warns_of_it(self):
-        warned = set()
-        for spec in capability_registry():
-            schema = command_schema(spec.command_type)
-            with self.subTest(command=spec.name):
-                if SAVES_BLANKS not in text(self.page(spec.name)):
-                    continue
-                warned.add(spec.name)
-                # It acts on a record, opens without its values, takes a field
-                # it may be sent without, and writes a default for one left out.
-                self.assertTrue(spec.target)
-                self.assertFalse(spec.target_initial_fields)
-                self.assertTrue(own_fields(schema) - set(schema.get("required", ())))
-                self.assertIsNone(spec.keeps)
-        # A record's update and a message's review keep a field left blank,
-        # so they warn of nothing.
-        self.assertNotIn("project.update", warned)
-        self.assertNotIn("contact.submission.review", warned)
 
 
 @tag("walk")
@@ -239,15 +233,14 @@ class SwitchPageTests(TestCase):
         self.client.force_login(self.user)
         for name in (DEPENDENCY_UPDATES, DASHBOARD_MACHINE, SET_AGENT_ACCESS):
             spec = command_spec(name)
-            for on, state, offered in ((True, "On", spec.words("off")), (False, "Off", spec.words("on"))):
+            for on, state, offered in ((True, "on", spec.words("off")), (False, "off", spec.words("on"))):
                 AgentAccess.objects.update_or_create(pk=1, defaults={"paused": on})
                 with self.subTest(command=name, on=on):
-                    target = f"example-{state.lower()}" if spec.target else ""
+                    target = f"example-{state}" if spec.target else ""
                     page = self.client.get(command_url(name, target))
 
-                    self.assertEqual(standing(page, spec), [state])
+                    self.assertEqual(standing(page), [spec.states[not on]])
                     self.assertEqual(buttons(page), [offered])
-                    self.assertNotIn(SAVES_BLANKS, text(page))
 
 
 @dataclass(frozen=True, slots=True)

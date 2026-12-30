@@ -6,10 +6,11 @@ device by ``test_agent_devices``, and what an agent already asked for by
 ``test_one_pause``.
 """
 
+from functools import partial
 from unittest import mock
 
 from django.conf import settings
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -21,9 +22,9 @@ from hq.platform.api.tests.doors import Caller, at_the_door, each_door
 from hq.platform.api.tests.tokens import ISSUER
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AgentAccess, AgentDevice, AgentIdentity, AuditLog
-from hq.platform.core.testing import GROUPS_GIVE_ROLES, declare, operator, person, resolving
+from hq.platform.core.testing import GROUPS_GIVE_ROLES, declare, operator, person, resolving, thrown_away
 
-from .. import roles
+from .. import capability_policy, roles
 from ..agent_access import (
     API_KIND,
     API_RECORD,
@@ -116,6 +117,21 @@ class BrakeTests(TestCase):
             with self.subTest(code), unreadable:
                 self.assertEqual(refusal(agent).code, code)
 
+    def test_a_granted_agent_takes_a_rule_before_its_first_call(self):
+        """Its first call may write, so the rule that holds it is set before HQ has seen it."""
+
+        self.agent.delete()
+        grants = {OTHER: {"machine": ["write_projects"]}, AGENT: {"delegated": True}}
+        permissions = {"read": "", "write_projects": ""}
+        spec = {"issuer": settings.OIDC_ISSUER, "permissions": permissions, "grants": grants}
+        declare(API_RECORD, API_KIND, spec)
+        columns, _groups = capability_policy.matrix()
+        self.assertEqual({column.subject for column in columns}, {self.subject, OTHER})
+        for client, key in ((OTHER, ""), (AGENT, KEY)):
+            cell = {"subject": subject_of(client, key), "capability": "project.create", "rule": "approve"}
+            answer = pressed(SET_POLICY, principal=web_principal(self.person), rules=[cell])
+            self.assertEqual((answer["changed"], answer["problems"]), (1, []))
+
     def test_a_removed_agent_takes_its_devices_and_its_own_rules_and_no_other_agents(self):
         AgentIdentity.objects.create(client_id=OTHER, granted=["read"])
         for subject in (self.subject, OTHER):
@@ -131,7 +147,7 @@ class BrakeTests(TestCase):
         self.assertEqual((event.actor_label, event.action), ("operator", AuditLog.Action.DELETED))
         self.assertIn(AGENT, event.message)
 
-    def test_an_agent_a_limit_stands_on_is_not_removed(self):
+    def test_an_agent_a_limit_stands_on_is_removed_and_asks_only_where_its_client_keeps_its_grant(self):
         def rule(name):
             return lambda: CapabilityRule.objects.create(subject=self.subject, capability="project.create", rule=name)
 
@@ -141,12 +157,21 @@ class BrakeTests(TestCase):
             ("its call blocked", rule("deny")),
             ("its call asked about", rule("approve")),
         ):
-            with self.subTest(case), transaction.atomic():
+            with self.subTest(case), thrown_away():
+                asks = partial(command_spec(REMOVE_AGENT).passkey, None, self.agent)
+                self.agent.refresh_from_db()
+                self.assertFalse(asks())
                 limit()
-                answer = pressed(REMOVE_AGENT, self.subject, principal=web_principal(self.person))
-                self.assertFalse(answer["ok"])
-                self.assertTrue(AgentIdentity.objects.exists())
-                transaction.set_rollback(True)
+                self.agent.refresh_from_db()
+                self.assertTrue(asks(), "no grant of HQ's to withdraw")
+                grants = {AGENT: {"delegated": True}}
+                declare(API_RECORD, API_KIND, {"issuer": settings.OIDC_ISSUER, "grants": grants})
+                self.assertFalse(asks(), "its grant goes with it")
+                other = AgentIdentity.objects.create(client_id=AGENT, person_key="example-other")
+                self.assertTrue(asks(), "another person's agent keeps the grant")
+                other.delete()
+                self.assertTrue(pressed(REMOVE_AGENT, self.subject, principal=web_principal(self.person))["ok"])
+                self.assertFalse(AgentIdentity.objects.exists())
 
     def test_only_what_gives_an_agent_more_asks_for_the_passkey(self):
         CapabilityRule.objects.create(subject=OTHER, capability="project.create", rule="approve")

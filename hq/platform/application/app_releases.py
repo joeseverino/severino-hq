@@ -115,8 +115,10 @@ def _result(release: AppRelease) -> tuple[str, str, Tone]:
 
 
 def _version(release: AppRelease) -> str:
+    """The version it runs, "" where its tag says none: an image built on its machine."""
+
     image = ImageRef.parse(release.image)
-    return image.said if image else ""
+    return image.said if image and version(image.tag) else ""
 
 
 def _released(records: Sequence[Mapping[str, Any]]) -> tuple[str, Tone]:

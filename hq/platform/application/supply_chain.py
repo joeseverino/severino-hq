@@ -127,11 +127,11 @@ STANDARD: tuple[Check, ...] = (
         "no-advisory",
         "No fixable advisory",
         _no_advisory,
-        "Its own project says this version is affected, and its update's release is not.",
+        "Its own project says this version is affected and the update is not.",
         Do("Upgrade past the patched version.", label="Upgrade release"),
         serious=True,
         raised_by=UPDATE,
-        unmet="An advisory its update fixes names its version",
+        unmet="Affected by a published advisory",
         breaks=(
             {"aimed": Aim("1.1"), "advisories": (AdvisoryRecord(id="GHSA-4", vulnerabilities=(("< 1.1", "1.1"),)),)},
         ),

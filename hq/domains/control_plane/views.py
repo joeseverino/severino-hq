@@ -6,12 +6,14 @@ from typing import TYPE_CHECKING, Any, override
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404
+from django.urls import reverse_lazy
 from django.utils.text import get_text_list
 from django.views import View
 from django.views.generic import TemplateView
 
 from hq.platform.application.action_links import Press
+from hq.platform.application.approval_review import check_first
 from hq.platform.application.asks import AskMixin
 from hq.platform.application.capabilities import capability_words, command_spec
 from hq.platform.application.command_forms import CONFIRMATION, command_form_class
@@ -22,17 +24,16 @@ from hq.platform.application.doors import NOBODY
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label, page_url, record_name
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
-from hq.platform.application.infrastructure import serialize_resource
+from hq.platform.application.infrastructure import removed, serialize_resource
 from hq.platform.application.instances import of_record, record_way, taken_by
 from hq.platform.application.inventory import changed_outside, service_hostnames
-from hq.platform.application.labels import Listed, capfirst, field_label, say
+from hq.platform.application.labels import Listed, field_label, say
 from hq.platform.application.machines import Serving, served_by, supervision
 from hq.platform.application.moments import moment
 from hq.platform.application.outward_links import site_press
 from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select
-from hq.platform.application.pages import PAGE, PageAction, page_context
+from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import value_words
-from hq.platform.application.pieces import Partial
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import Refused
 from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
@@ -41,9 +42,9 @@ from hq.platform.application.references import Kind
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.relationships import relationships_for
+from hq.platform.application.repository_forms import app_presses
 from hq.platform.application.resource_capabilities import (
     REMOVAL_CAPABILITY,
-    channels_inside,
     resource_capabilities,
 )
 from hq.platform.application.resource_context import (
@@ -62,7 +63,7 @@ from hq.platform.application.resource_refusals import RECORDS
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import change_table, operation_history
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Piece, Row, codes, links, quiet
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, codes, links, quiet
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.ui import counted
@@ -72,8 +73,10 @@ from hq.platform.application.work_runs import WorkRun, run_rows
 from hq.platform.core.templatetags.action_tags import POST_FORM_ID
 from hq.platform.core.writes import CommandPress, attachment
 lazy from hq.platform.application.certificates import certificate_expires, served
+lazy from hq.platform.application.container_stop import stopping
 lazy from hq.platform.application.containers.facts import declared_facts
 lazy from hq.platform.application.page_relations import for_container, press_trail, record_trail, relations
+lazy from hq.platform.application.paths import path_to
 lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.references import referenced_by
 lazy from hq.platform.application.related import related
@@ -83,7 +86,7 @@ from .names import LEADS_TO
 from .observations.portainer import CONTAINER_KIND
 from .provider_adapters.tls import PublishedFact
 from .provider_spec import ReadoutRow, expiry_phrase
-from .providers import PROVIDERS, describe_providers, read_spec, readout_rows, shown_spec
+from .providers import PROVIDERS, describe_providers, readout_rows, shown_spec
 lazy from .container_views import WatchedContainer
 
 if TYPE_CHECKING:
@@ -200,18 +203,27 @@ def _removal_rows(resource) -> dict[str, tuple[Fact, ...]]:
     }
 
 
-def _removal_note(resource) -> str:
-    """What this particular removal costs, if the provider says."""
+class _ResourcePress(PageMixin):
+    """The page a press on one record is made from, once it says what it does."""
 
-    note = PROVIDERS[resource.kind].removal_note
-    if note is None:
-        return ""
-    # A confirmation page that cannot render is worse than one missing a
-    # sentence, and this is the page an operator uses to stop.
-    return read_spec(resource.kind, resource.spec, note) or ""
+    # The view it is mixed into sets it as it dispatches.
+    kwargs: dict[str, Any]
+    page_trail = (("All records", reverse_lazy("control_plane:list")),)
+
+    @cached_property
+    def resource(self) -> ManagedResource:
+        return get_object_or_404(ManagedResource, key=self.kwargs["key"])
+
+    @property
+    def named(self) -> str:
+        return record_name(self.resource.kind, self.resource.spec, self.resource.key)
+
+    @override
+    def get_page_trail(self):
+        return press_trail(self.resource, principal=web_principal(self.request.user))
 
 
-class ResourceRemoveView(CommandPress):
+class ResourceRemoveView(_ResourcePress, CommandPress):
     """Ask first, then queue removal of the record itself, with why.
 
     Not a row delete. What this describes lives at a provider, so dropping the
@@ -225,20 +237,19 @@ class ResourceRemoveView(CommandPress):
     target_argument = "key"
     success_url_name = "control_plane:detail"
 
-    def get(self, request, key):
-        resource = get_object_or_404(ManagedResource, key=key)
-        capabilities = resource_capabilities(resource)
-        forget = capabilities.removal == "forget"
-        removal = PageAction.of(
-            Press(REMOVAL_CAPABILITY, key, confirms=True, variant=capabilities.removal_variant), primary=forget
-        )
-        named = record_name(resource.kind, resource.spec, resource.key)
+    @cached_property
+    def capabilities(self):
+        return resource_capabilities(self.resource)
+
+    @override
+    def get_page_title(self):
+        return f"{self.capabilities.removal_words} {self.named}?"
+
+    @override
+    def body(self):
+        resource, removal, variant = self.resource, self.capabilities.removal, self.capabilities.removal_variant
+        forget, refused = removal == "forget", removal == "unavailable"
         rows = _removal_rows(resource)
-        # Said by the provider, because what breaks depends on which record
-        # this is: removing one of four CAA records is housekeeping, and
-        # removing the last MX record stops the domain receiving mail.
-        costs = _removal_note(resource)
-        refused = capabilities.removal == "unavailable"
         does = (
             f"{'The records in it stop being tracked too. ' if PROVIDERS[resource.kind].contains else ''}"
             "Nothing live is deleted."
@@ -246,23 +257,17 @@ class ResourceRemoveView(CommandPress):
             else "The live record is deleted."
         )
         said = (
-            Notice("", capabilities.removal_reason, tone="error") if refused else Cell(does),
-            *((Notice("", costs),) if costs else ()),
+            Notice("", self.capabilities.removal_reason, tone="error") if refused else Cell(does),
+            *check_first(removed(None, resource).warnings),
             rows["primary"],
             # At equal weight, defaults nobody chose crowd the rows that say what is about to go.
             Section("Other settings", rows["advanced"], folded=True),
         )
-        press = None if refused else removal
-        # The reason travels with the press, so it is asked only beside it.
-        confirm = Confirm(
-            said,
-            press,
-            resource.get_absolute_url(),
-            asks=_removal_reason(capabilities.removal_variant) if press else None,
-        )
-        title = f"{capabilities.removal_words}: {named}?"
-        trail = press_trail(resource, principal=web_principal(request.user))
-        return render(request, PAGE, {**page_context(title, trail=trail), "sections": (confirm,)})
+        back = resource.get_absolute_url()
+        if refused:
+            return (Confirm(said, None, back),)
+        press = PageAction.of(Press(self.submits, resource.key, confirms=True, variant=variant), primary=forget)
+        return (Confirm(said, press, back, asks=_removal_reason(variant)),)
 
     def went_to(self, answer):
         # Its confirmation is where it was pressed: it goes to the record, or
@@ -293,10 +298,9 @@ class InfrastructureListView(RecordListMixin, TemplateView):
         what changed: a check that found what the one before it found is no row."""
 
         found = record_list(self.records, query=self.request.GET.get("q", ""), kind=self.request.GET.get("type", ""))
-        every = reverse("control_plane:list")
         return (
             Filters(
-                clear=every,
+                clear=reverse("control_plane:list"),
                 filtered=found.filtered,
                 shown=found.shown,
                 total=found.total,
@@ -312,7 +316,7 @@ class InfrastructureListView(RecordListMixin, TemplateView):
                     Group(group.label, tuple(Row(_record_cells(row)) for row in group.rows), counted=True)
                     for group in found.groups
                 ),
-                region={"empty": "No records yet.", "filtered": found.filtered, "clear": every},
+                region={"empty": "No records yet.", "filtered": found.filtered},
             ),
             Section(
                 "Recent changes",
@@ -350,7 +354,7 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
     return (
         replace(Cell.of(entity_link("resource", row["key"], label=row["name"])), lines=lines),
         replace(
-            Cell.toned(standing["label"], standing["tone"], title=standing.get("detail", "")),
+            Cell.toned(standing["label"], standing["tone"], tip=standing.get("detail", "")),
             lines=(Cell(moment=since, muted=True),) if since else (),
         ),
         Cell(piece=reading_age(at=moment(row["last_observed_at"])), muted=True),
@@ -453,7 +457,10 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         if console:
             actions.insert(0, PageAction(provider.console_label, console, primary=not drifted))
         if self.container:
-            actions.insert(0, site_press(*self.container.serves))
+            # A site several apps answer is opened from its own page.
+            whole = [name for name in self.container.serves if not path_to(name).shared]
+            actions.insert(0, site_press(*whole))
+            actions += map(PageAction.of, app_presses(self.container.running))
         if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
             actions.append(edit)
         if remove := capabilities.offered.remove(key):
@@ -751,7 +758,7 @@ def verb_action(
     return PageAction.of(Press(ACTION_CAPABILITY[verb], key, back, variant=variant), primary=primary)
 
 
-class OperationView(AskMixin, View):
+class OperationView(AskMixin, _ResourcePress, TemplateView):
     """Ask the controller for one action on one resource, answered as every
     ask is, back where the verb was pressed (`next`).
 
@@ -784,34 +791,37 @@ class OperationView(AskMixin, View):
         return asked
 
     def target(self) -> str:
-        return get_object_or_404(ManagedResource, key=self.kwargs["key"]).key
+        return self.resource.key
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         # A destructive verb's confirmation is a page of its own; any other verb only posts.
         self.http_method_names = ("get", "post", "options") if is_destructive(self.action) else ("post", "options")
 
-    def get(self, request, key):
+    @override
+    def get_page_title(self):
+        return f"{capability_words(self.capability)} {self.named}?"
+
+    @override
+    def body(self):
         """A destructive verb's confirmation, naming what stops."""
 
-        resource = get_object_or_404(ManagedResource, key=key)
-        name = record_name(resource.kind, resource.spec, resource.key)
-        label = f"{capability_words(ACTION_CAPABILITY[self.action])} {name}"
-        press = PageAction.of(Press(ACTION_CAPABILITY[self.action], key, request.GET.dict(), confirms=True))
-        confirm = Confirm(tuple(_stopped(resource)), press, safe_next(request, fallback=resource.get_absolute_url()))
-        trail = press_trail(resource, principal=web_principal(request.user))
-        return render(request, PAGE, {**page_context(f"{label}?", trail=trail), "sections": (confirm,)})
+        press = PageAction.of(Press(self.capability, self.resource.key, self.request.GET.dict(), confirms=True))
+        back = safe_next(self.request, fallback=self.resource.get_absolute_url())
+        return (Confirm(tuple(_stopped(self.resource)), press, back),)
 
 
 def _stopped(resource: ManagedResource) -> Iterator[Body]:
-    """What stops with ``resource``: each name it serves, the unit that runs it,
-    and HQ's own way of reaching a machine, said before the press, since HQ
-    cannot undo it from here."""
+    """What stops with ``resource``: each name it serves, the unit that runs
+    it, then what HQ and its people lose (``container_stop.stopping``)."""
 
     held = served_by().get((resource.spec.get("host", ""), resource.spec.get("name", "")), Serving())
     yield tuple(
-        Fact(capfirst(does), Listed(*(entity_link("service", each) for each in names)))
-        for does, names in (("serves", held.names), *held.through)
+        Fact(does, Listed(*(entity_link("service", each) for each in names)))
+        for does, names in (
+            ("Serves", held.names),
+            *((RELATIONS[through].inverse, names) for through, names in held.through),
+        )
         if names
     )
     if by := supervision(resource):
@@ -820,34 +830,7 @@ def _stopped(resource: ManagedResource) -> Iterator[Body]:
             "The systemd unit",
             parts=Listed(Cell(by.unit, readout=True, data={"run-by-unit": by.unit}), Cell(rest), join="spaced"),
         )
-    host = resource.spec.get("host", "")
-    for channel in channels_inside(resource):
-        ref = channel.connection_ref
-        runs = "runs in it, so HQ cannot start it again." if channel.carries_its_verbs else "runs in it."
-        cut = f" HQ off from {get_text_list(list(channel.machines), 'and')}" if channel.machines else ""
-        yield Notice(
-            f"Stopping it cuts{cut}" if cut else "Stopping it stops HQ's connection",
-            (
-                Cell(
-                    "The connection",
-                    parts=Listed(
-                        Cell(ref, readout=True, data={"cuts-connection": ref}),
-                        Cell(runs),
-                        join="spaced",
-                    ),
-                ),
-                *(
-                    (
-                        f"To start it again on {host}, run:",
-                        Cell(
-                            piece=Piece(Partial.COMMAND, {"text": channel.start.command}, words=channel.start.command)
-                        ),
-                    )
-                    if channel.start
-                    else (f"To start it again, start the container on {host} itself.",)
-                ),
-            ),
-        )
+    yield from check_first(stopping(None, resource).warnings)
 
 
 class CertificateDownloadView(View):

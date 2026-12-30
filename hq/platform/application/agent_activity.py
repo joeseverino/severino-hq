@@ -24,6 +24,7 @@ from .agent_access import (
     GrantStanding,
     agent_label,
     agent_name,
+    app_clients,
     client_names,
     client_page,
     client_read,
@@ -32,6 +33,7 @@ from .agent_access import (
     machine_clients,
     machine_grant,
     machine_grantable,
+    person_clients,
 )
 from .agent_devices import DeviceStanding
 from .agent_registry import identities
@@ -56,6 +58,9 @@ SHOWN = 5
 CLIENT_SETUP = ("API.md", "setting-up-a-client")
 
 DENIED = Q(action=AuditLog.Action.DENIED)
+
+# Whose events: a client, and the person it acted for by key, None where an event names none.
+type Whose = tuple[str, int | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,8 +194,8 @@ class Admission(Toned):
 class AgentStanding:
     """One agent: who it is and acts for, what of its grant is in force here, and what it did lately.
 
-    ``activity`` is its client's over the window, the same on each row of a
-    client two people signed in, since an audit row names the client.
+    ``activity`` is what its client did for its person over the window. An
+    event that names no person is the client's own, never a person's.
     """
 
     identity: AgentIdentity
@@ -224,6 +229,8 @@ class AgentStanding:
     # what Pocket ID holds for it that HQ does not declare.
     secret: bool = False
     undeclared: tuple[str, ...] = ()
+    # Its client is granted for the people who sign in through it, and none has called through it yet.
+    for_people: bool = False
 
     @property
     def admission(self) -> Admission:
@@ -266,8 +273,9 @@ class AgentStanding:
 
 
 def standings(viewer=None) -> list[AgentStanding]:
-    """Every agent HQ has seen, and each client that signs in as itself and
-    has not called yet (``machine_clients``), by name.
+    """Every agent HQ has seen, and each client that signs in as itself
+    (``machine_clients``) or that HQ grants for people (``person_clients``) and
+    has not called yet, by name.
 
     Each carries its devices, marked ``yours`` where ``viewer`` is the one to
     approve them, and the listen streams it holds open.
@@ -275,9 +283,10 @@ def standings(viewer=None) -> list[AgentStanding]:
 
     seen = list(identities().values())
     waiting = machine_clients() - {identity.client_id for identity in seen if not identity.person_key}
+    granted = person_clients() - waiting - {identity.client_id for identity in seen}
     names = client_names()
     listed = sorted(
-        (*seen, *(AgentIdentity(client_id=client) for client in waiting)),
+        (*seen, *(AgentIdentity(client_id=client) for client in waiting | granted)),
         key=lambda identity: (agent_label(identity, names).casefold(), identity.client_id, identity.person_key),
     )
     clients = sorted({identity.client_id for identity in listed})
@@ -286,19 +295,31 @@ def standings(viewer=None) -> list[AgentStanding]:
     found = []
     for identity in listed:
         subject = subject_of(identity.client_id, identity.person_key)
+        for_people = identity.client_id in granted
         found.append(
             replace(
-                _standing(identity, activity.get(identity.client_id, Activity())),
+                # Taken, so no event is under two rows: a client's own sign-in is listed first.
+                _standing(identity, activity.pop((identity.client_id, identity.person_id), Activity())),
                 subject=subject,
                 name=agent_name(identity, names),
                 label=agent_label(identity, names),
                 devices=devices.get(identity.pk, ()),
                 streams=Streams.of(subject),
-                grant=grant_standing(identity),
+                grant=grant_standing(identity.client_id, for_people=for_people or bool(identity.person_key)),
+                for_people=for_people,
                 page=client_page(identity.client_id),
             )
         )
     return found
+
+
+def ungranted(found: list[AgentStanding]) -> list[tuple[str, str]]:
+    """Each other client registered in Pocket ID, by its client id and name:
+    HQ cannot tell an agent among them from an app people sign in to."""
+
+    names = client_names()
+    left = app_clients() - {standing.identity.client_id for standing in found}
+    return sorted(((client, names[client]) for client in left), key=lambda each: (each[1].casefold(), each[0]))
 
 
 def prompts(found: list[AgentStanding]) -> list[DevicePrompt]:
@@ -314,9 +335,8 @@ def prompts(found: list[AgentStanding]) -> list[DevicePrompt]:
 
 def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple[DeviceRow, ...]]:
     """Each of ``identities``' devices, by the identity's key: its records, then
-    the addresses its client was refused from as unplaceable, each with what it
-    did over the window. A refused address names the client alone, so it is listed
-    once, under the client's first row."""
+    the addresses it was refused from as unplaceable, each with what it did for
+    its person over the window."""
 
     if not identities:
         return {}
@@ -342,7 +362,7 @@ def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple
                 record.name or record.node_id,
                 record.first_seen,
                 record.last_seen,
-                activity.get((client, record.node_id), Activity()),
+                activity.get((client, record.person_id, record.node_id), Activity()),
                 os=record.os,
                 owner=record.owner,
                 record=record,
@@ -351,23 +371,22 @@ def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple
                 and bool(tailnet_agreement_of(record.owner, person, signed.get(person.pk, ""))),
             )
         )
-    first_row: dict[str, int] = {}
+    unplaced = _unplaced(sorted(set(clients.values())))
     for identity in identities:
-        first_row.setdefault(identity.client_id, identity.pk)
-    for client, rows in _unplaced(sorted(first_row)).items():
-        found.setdefault(first_row[client], []).extend(rows)
+        if rows := unplaced.pop((identity.client_id, identity.person_id), None):
+            found.setdefault(identity.pk, []).extend(rows)
     return {key: tuple(rows) for key, rows in found.items()}
 
 
-def _device_activity(clients: list[str]) -> dict[tuple[str, str], Activity]:
-    """What each client did from each device since ``RECENT`` ago, in one query."""
+def _device_activity(clients: list[str]) -> dict[tuple[str, int | None, str], Activity]:
+    """What each client did for each person from each device since ``RECENT`` ago, in one query."""
 
-    rows = _events_of(clients).exclude(device="").values("actor", "device").annotate(**_tally())
-    return {(row["actor"], row["device"]): _counts(row) for row in rows}
+    rows = _events_of(clients).exclude(device="").values("actor", "user", "device").annotate(**_tally())
+    return {(row["actor"], row["user"], row["device"]): _counts(row) for row in rows}
 
 
-def _unplaced(clients: list[str]) -> dict[str, list[DeviceRow]]:
-    """The addresses each client was refused from because no tailnet device
+def _unplaced(clients: list[str]) -> dict[Whose, list[DeviceRow]]:
+    """The addresses each client was refused from for each person because no tailnet device
     sent the call. tailscaled not answering is HQ's failure, not a device's,
     so it stands with the agent's refusals and never as a device."""
 
@@ -376,13 +395,13 @@ def _unplaced(clients: list[str]) -> dict[str, list[DeviceRow]]:
         .filter(DENIED, device="", reason=Code.DEVICE_UNKNOWN)
         .annotate(address=_text("source"))
         .exclude(address="")
-        .values("actor", "address")
+        .values("actor", "user", "address")
         .annotate(**_tally(), first=Min("created_at"), last=Max("created_at"))
-        .order_by("actor", "address")
+        .order_by("actor", "user", "address")
     )
-    found: dict[str, list[DeviceRow]] = {}
+    found: dict[Whose, list[DeviceRow]] = {}
     for row in rows:
-        found.setdefault(row["actor"], []).append(
+        found.setdefault((row["actor"], row["user"]), []).append(
             DeviceRow(
                 DeviceStanding.UNPLACEABLE,
                 row["address"],
@@ -458,13 +477,13 @@ def _standing(identity: AgentIdentity, activity: Activity) -> AgentStanding:
     )
 
 
-def recent_activity(clients: list[str], *, entries: bool) -> dict[str, Activity]:
-    """What each of ``clients`` did since ``RECENT`` ago, read in one query,
-    with its latest ``entries`` for a reader the audit log opens to."""
+def recent_activity(clients: list[str], *, entries: bool) -> dict[Whose, Activity]:
+    """What each of ``clients`` did for each person since ``RECENT`` ago, read in
+    one query, with its latest ``entries`` for a reader the audit log opens to."""
 
     if not clients:
         return {}
-    by_agent = partial(Window, partition_by=[F("actor")])
+    by_agent = partial(Window, partition_by=[F("actor"), F("user")])
     events = (
         _events_of(clients)
         .annotate(
@@ -473,11 +492,11 @@ def recent_activity(clients: list[str], *, entries: bool) -> dict[str, Activity]
         )
         .filter(rank__lte=SHOWN)
         .select_related("user")
-        .order_by("actor", "rank")
+        .order_by("actor", "user", "rank")
     )
-    found: dict[str, list[AuditLog]] = {}
+    found: dict[Whose, list[AuditLog]] = {}
     for event in events:
-        found.setdefault(event.actor, []).append(event)
+        found.setdefault((event.actor, event.user_id), []).append(event)
     return {
         agent: replace(_counts(vars(latest[0])), latest=tuple(latest) if entries else ())
         for agent, latest in found.items()

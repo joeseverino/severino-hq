@@ -38,11 +38,13 @@ var (
 )
 
 // optedIn is whether a project opts the repository in to dependency updates,
-// as HQ's update plan names it.
-func (g *githubRepository) optedIn() bool {
-	return slices.ContainsFunc(g.r.Updates.Owners, func(owner runtime.DependencyUpdatesOwner) bool {
-		return slices.ContainsFunc(owner.Repositories, func(name string) bool { return strings.EqualFold(name, g.name) })
-	})
+// as HQ says with the sweep or the claimed change that ctx is of.
+func optedIn(ctx context.Context, repository string) bool {
+	named := runtime.OptedInFrom(ctx)
+	if sweeping(ctx) {
+		named = planOf(ctx).OptedIn
+	}
+	return slices.ContainsFunc(named, func(name string) bool { return strings.EqualFold(name, repository) })
 }
 
 // githubLayout is the apps part: the Compose files, the images they pin and
@@ -100,7 +102,7 @@ func (g *githubRepository) laidOutAt(ctx context.Context, head string) (githubLa
 			service := services[name]
 			layout.images = append(layout.images, runtime.ComposeImage{
 				Path: files[app][0], Service: name, Image: service.image, Build: service.build,
-				Health: service.health, Upstreams: service.upstreams,
+				Health: service.health, SignInClient: service.signInClient,
 			})
 		}
 	}
@@ -281,18 +283,14 @@ var errComposeUnloaded = errors.New("the app's Compose files do not load")
 
 // composedService is one service as an app's Compose files declare it: the
 // image it names, "" for none, whether it builds that image, the address its
-// health is asked at, "" where it says none, and those a sign-in in front of
-// other apps hands a request on to.
+// health is asked at, "" where it says none, and the client a sign-in proxy
+// signs people in as (composeSignInClient).
 type composedService struct {
-	image     string
-	build     bool
-	health    string
-	upstreams []string
+	image        string
+	build        bool
+	health       string
+	signInClient string
 }
-
-// signInUpstreams is the one environment value read of a Compose file, whose
-// others may be private: where OAuth2 Proxy sends whom it let in.
-const signInUpstreams = "OAUTH2_PROXY_UPSTREAMS"
 
 var composeURL = regexp.MustCompile(`https?://[^\s"'\\,|)]+`)
 
@@ -350,13 +348,26 @@ func composeHealth(declared, release map[string]any, alone bool) string {
 	return asked[0]
 }
 
-func composeUpstreams(declared map[string]any) []string {
-	for _, entry := range composeWords(declared["environment"]) {
-		if value, ok := strings.CutPrefix(entry, signInUpstreams+"="); ok {
-			return composeAddresses(value)
+// composeSignInClient is the client OAuth2 Proxy signs people in as, the one
+// environment value read of a Compose file, whose others may be private: ""
+// where the file leaves it to the host, or has people come back to another
+// address than each site's own /oauth2/callback.
+func composeSignInClient(declared map[string]any) string {
+	client := ""
+	written := append(composeWords(declared["environment"]), composeWords(declared["command"])...)
+	for entry := range strings.FieldsSeq(strings.Join(written, " ")) {
+		name, value, _ := strings.Cut(entry, "=")
+		switch name {
+		case "OAUTH2_PROXY_CLIENT_ID":
+			client = value
+		case "OAUTH2_PROXY_REDIRECT_URL", "OAUTH2_PROXY_PROXY_PREFIX", "--redirect-url", "--proxy-prefix":
+			return ""
 		}
 	}
-	return []string{}
+	if strings.Contains(client, "$") {
+		return ""
+	}
+	return client
 }
 
 // composedServices is each service that names an image or builds one in an
@@ -409,7 +420,7 @@ func composedServices(ctx context.Context, app string, files []string, at server
 		}
 		found[name] = composedService{
 			image: image, build: build,
-			health: composeHealth(declared, release, len(services) == 1), upstreams: composeUpstreams(declared),
+			health: composeHealth(declared, release, len(services) == 1), signInClient: composeSignInClient(declared),
 		}
 	}
 	return found, nil

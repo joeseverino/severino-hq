@@ -208,10 +208,14 @@ class PageAction:
         return _followed(link.capability, link.target, cls._built(**values))
 
     @classmethod
-    def copy(cls, command: str) -> PageAction:
+    def copy(cls, command: str) -> PageAction | None:
         """The control that copies ``command``, said as what it does: a
-        command a person runs by hand is copied, never pressed."""
+        command a person runs by hand is copied, never pressed. None for a
+        reader who runs none, who does not operate what it runs on."""
 
+        reader = page_reader()
+        if reader is None or not reader.permits(Capability.MANAGE_INFRASTRUCTURE):
+            return None
         return cls._built(label=COPY_COMMAND, url="", primary=True, copies=command)
 
     @classmethod
@@ -392,7 +396,7 @@ class PageBadge:
 
     state: Toned | str
     tone: Tone | None = None
-    title: str = ""
+    tip: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -456,30 +460,6 @@ class Page:
 
         found = (action.brought_dialog for action in self.actions if isinstance(action, PageAction))
         return tuple(dict.fromkeys(dialog for dialog in found if dialog is not None))
-
-
-def page_context(
-    title: str,
-    lede: str = "",
-    *,
-    trail: Iterable[Crumb],
-    actions: Iterable[PageAction | Ask | None] = (),
-    navigation: PageNavigation | None = None,
-    reads: Iterable[str] = (),
-) -> dict[str, Page]:
-    """``{"page": Page(...)}``, for a function view's ``render`` context, which
-    names the pages above it (``trail``)."""
-
-    return {
-        "page": Page(
-            title=title,
-            lede=lede,
-            actions=tuple(actions),
-            navigation=navigation,
-            trail=tuple(trail),
-            reads=tuple(reads),
-        )
-    }
 
 
 # The one template of every page.
@@ -640,16 +620,14 @@ class PageMixin(FragmentMixin, ContextMixin):
         context = super().get_context_data(**kwargs)
         if self.alone is not None:
             return {**context, "sections": (self.alone,)}
-        context.update(
-            **{"panel_visit" if self.panel else "page_visit": self.visit()},
-            **page_context(
-                self.get_page_title(),
-                self.get_page_lede(),
-                actions=self.get_page_actions(),
-                navigation=self.get_page_navigation(),
-                trail=self.get_page_trail() or self.hangs_from(),
-                reads=self.page_reads,
-            ),
+        context["page_visit"] = self.visit()
+        context["page"] = Page(
+            title=self.get_page_title(),
+            lede=self.get_page_lede(),
+            actions=self.get_page_actions(),
+            navigation=self.get_page_navigation(),
+            trail=self.get_page_trail() or self.hangs_from(),
+            reads=self.page_reads,
         )
         here = self.problems()
         parts = self.parts

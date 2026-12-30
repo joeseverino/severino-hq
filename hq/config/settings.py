@@ -11,6 +11,7 @@ import contextlib
 import os
 import shlex
 import sys
+from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,8 @@ installed_plugin_apps = import_module("hq.platform.application.plugins").install
 host_apps = import_module("hq.platform.application.host_sections").host_apps
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+# When this process started.
+BOOTED_AT = datetime.now(UTC)
 
 
 def env_str(name: str, default: str = "") -> str:

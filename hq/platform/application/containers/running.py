@@ -298,6 +298,13 @@ class ImageStanding(ImageStandingWords):
             return "Up to date"
         return "Update status unknown"
 
+    @property
+    def known(self) -> str:
+        """The summary where its image's own readings settle it. Where they do
+        not, its update may (``app_updates.update_said``), which is its page's to say."""
+
+        return "" if self.state == UNKNOWN else self.summary
+
 
 @dataclass(frozen=True, slots=True)
 class Container:

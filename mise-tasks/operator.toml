@@ -24,13 +24,13 @@ run = "uv run --group browser python -m tools.demo_shots"
 # `mise run fix` writes every derived file: the fix mode of each gate tagged
 # derived, in order on an empty database.
 # The writers that are management commands share one Django process, which
-# starts once; the rest run as their own tasks. Then go generate, since the
-# bridge contract feeds the Go types.
+# starts once; the rest run as their own tasks. The servers' contract, one of
+# those, runs go generate once the bridge contract is written.
 ["fix:derived"]
 description = "Rewrite every derived file from its source (docs/Development.md, Derived files): mise run fix"
 hide = true
 extends = "django"
-run = ["uv run python -m tools.derived", "cd controller && go generate ./..."]
+run = "uv run python -m tools.derived"
 
 # ESLint's suppressions file holds a count per file and rule that only
 # falls: a rise is a new problem, which lint:js refuses, and

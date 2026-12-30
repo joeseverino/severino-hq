@@ -2,7 +2,7 @@
 {% section "Decision" fits=True edge=entry.tone data_approval=entry.state %}
   {% if entry.warnings %}
     {% notice tone="warning" %}
-      {% if entry.warnings|length == 1 %}{{ entry.warnings.0 }}{% else %}{% list kind="prose" %}{% for warning in entry.warnings %}<li>{{ warning }}</li>{% endfor %}{% endlist %}{% endif %}
+      {% if entry.warnings|length == 1 %}{{ entry.warnings.0 }}{% else %}{% list kind="prose" %}{% for warning in entry.warnings %}<li>{% if warning.command %}{{ warning.said }}{% command text=warning.command %}{% else %}{{ warning }}{% endif %}</li>{% endfor %}{% endlist %}{% endif %}
     {% endnotice %}
   {% endif %}
   {% if entry.offer.withheld %}{% notice tone="warning" %}{{ entry.offer.withheld }}{% endnotice %}{% endif %}

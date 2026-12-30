@@ -16,7 +16,7 @@ from uuid import uuid7
 
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 
-lazy from hq.platform.application.security import Principal, person_of
+lazy from hq.platform.application.security import Principal, is_interactive, person_of
 
 from . import bound_operation
 lazy from . import audit
@@ -141,9 +141,11 @@ def _iso(at: float | None) -> str:
 
 
 def _acted_for(principal: object | None) -> Callable[[], AbstractBaseUser | None] | None:
-    """How to find the account a token's principal acts for, which no session
-    names (``security.person_of``), looked up once, by the first row that asks."""
+    """How to find the account a token's principal acts for (``security.person_of``),
+    looked up once, by the first row that asks: nobody for an agent signed in
+    as itself, whoever's session approved its request. None for a person's own
+    session, which names them."""
 
-    if not isinstance(principal, Principal) or not principal.person_key:
+    if not isinstance(principal, Principal) or (is_interactive(principal) and not principal.person_key):
         return None
     return cache(lambda: person_of(principal))

@@ -73,12 +73,12 @@ EXAMPLES = (
     Examples(
         "security-upgrades-waiting",
         fires=(
-            # Still waiting a daily reading after one first stated them.
+            # Still waiting past two of the host's own daily installs.
             on_edge(
                 health(
                     upgrades_waiting=12,
                     security_upgrades=3,
-                    security_since=ago(days=1).written(),
+                    security_since=ago(days=2, hours=1).written(),
                     read_at=NOW.written(),
                 ),
                 raises=(
@@ -100,8 +100,8 @@ EXAMPLES = (
         quiet=(
             # Upgrades waiting that fix no flaw.
             on_edge(health(upgrades_waiting=12)),
-            # First stated by this reading: a host installs them itself by the next.
-            on_edge(health(security_upgrades=3, security_since=NOW.written(), read_at=NOW.written())),
+            # Waiting two days, which a host's own daily install may yet end.
+            on_edge(health(security_upgrades=3, security_since=ago(days=2).written(), read_at=NOW.written())),
         ),
     ),
 )

@@ -2,7 +2,7 @@
 
 import math
 import re
-from collections.abc import Callable, Iterable, Mapping, Sized
+from collections.abc import Callable, Iterable, Mapping, Sequence, Sized
 from dataclasses import KW_ONLY, dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -79,6 +79,21 @@ def counted(count: int, one: str, many: str | None = None) -> str:
     pluralized by adding a letter.
     """
     return Figure(f"{count:,} {agreed(count, one, many)}", count)
+
+
+def cut_after[T](items: Sequence[T], keep: int) -> tuple[list[T], list[T]]:
+    """The first ``keep`` of a list and the rest, which whoever draws the first
+    counts beside them. One left over is among the first: its count would take its room."""
+
+    keep = len(items) if len(items) <= keep + 1 else keep
+    return [*items[:keep]], [*items[keep:]]
+
+
+def first_few[T](items: Sequence[T], keep: int, one: str = "more", many: str = "more") -> list[T | str]:
+    """A list cut short as it is said: its first ``keep`` items, then how many more there are."""
+
+    shown, rest = cut_after(items, keep)
+    return [*shown, *((counted(len(rest), one, many),) if rest else ())]
 
 
 def urgencies(stands: Iterable[str]) -> tuple[Phrase, ...]:
@@ -371,6 +386,8 @@ class Chart:
     plot_right: float = PLOT_LEFT + PLOT_WIDTH
     plot_top: float = PLOT_TOP
     plot_bottom: float = PLOT_TOP + PLOT_HEIGHT
+    # What each row of its table is.
+    heading: str = "Date"
     # Which marks partials/_chart.html draws: bars stacked from zero, or lines.
     stacked: ClassVar[bool] = False
     # A path in coordinates of its own is a ``PathChart``, which has no axis.
@@ -496,6 +513,7 @@ class StackedBarChart(Chart):
     series: tuple[ChartSeries, ...]
     bars: tuple[ChartBar, ...]
     stacked: ClassVar[bool] = True
+    heading: str = "Period"
 
     @override
     def _label_chars(self, label: str) -> int:
@@ -646,6 +664,7 @@ def line_chart(
         categories=plot.categories(),
         marks=tuple(LineMark(plot.x(day), label) for day, label in marks if plot.holds(day)),
         rows=_dated_rows(cleaned, plot),
+        heading="Release" if steps else "Date",
         empty=False,
     )
 

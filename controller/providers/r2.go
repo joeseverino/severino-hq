@@ -95,13 +95,9 @@ func (r *Registry) r2Bucket(ref string) (r2Bucket, error) {
 	}
 	return r2Bucket{
 		ref: connection.Ref, endpoint: endpoint, bucket: settings.Bucket, manages: connection.Manages,
-		key: aws.Credentials{AccessKeyID: settings.AccessKeyID, SecretAccessKey: settings.SecretAccessKey.Reveal()},
-		// A signed request is never followed elsewhere: its signature names
-		// this host.
-		client: &http.Client{Transport: runtime.NewHTTPClient(r.Roots).Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		}},
-		now: r.Now,
+		key:    aws.Credentials{AccessKeyID: settings.AccessKeyID, SecretAccessKey: settings.SecretAccessKey.Reveal()},
+		client: runtime.NewHTTPClient(r.Roots).Direct(r2UploadBound),
+		now:    r.Now,
 	}, nil
 }
 
@@ -223,8 +219,6 @@ func (b r2Bucket) put(ctx context.Context, path string) error {
 	if err != nil {
 		return &ProviderError{Message: "the lent archive cannot be read", Err: err}
 	}
-	ctx, cancel := context.WithTimeout(ctx, r2UploadBound)
-	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPut, b.endpoint.JoinPath(url.PathEscape(b.bucket), url.PathEscape(name)).String(), io.NopCloser(file))
 	if err != nil {
 		return err

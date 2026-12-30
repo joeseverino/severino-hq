@@ -97,7 +97,7 @@ class SetPathCommand:
             title="Reason",
             pattern=REASON_SENT,
             max_length=REASON_KEPT,
-            examples=["People read their notes there."],
+            examples=["Reverse proxy to the wiki."],
         ),
         Checked(_sentence),
         Describe(api="The reason it is open, in one line. HQ adds its full stop."),

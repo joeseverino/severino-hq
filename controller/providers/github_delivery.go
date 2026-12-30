@@ -502,26 +502,12 @@ func (r *Registry) githubDeliveryReconcile(ctx context.Context, spec runtime.Git
 			failed = append(failed, extension.says())
 		}
 	}
-	conditions := []Condition{}
 	switch {
 	case len(failed) > 0:
-		conditions = append(conditions, condition(runtime.ConditionDegraded, "NotDelivered", strings.Join(failed, " ")+" Re-run it on GitHub."))
+		return degraded(len(reporting) > 0, status, "NotDelivered", strings.Join(failed, " ")+" Re-run it on GitHub."), nil
 	case len(reporting) > 0:
-		conditions = append(conditions, condition(runtime.ConditionReady, "Delivering", status.Production))
+		return result(true, status, "Delivering", status.Production, "Updated its checks on GitHub."), nil
 	default:
-		conditions = append(conditions, condition(runtime.ConditionReady, "Current", status.Production+"."))
-	}
-	return Result{Changed: len(reporting) > 0, Status: status, Conditions: conditions, Message: deliveryMessage(len(failed), len(reporting))}, nil
-}
-
-// deliveryMessage is one reconcile's result in a line.
-func deliveryMessage(failed, reporting int) string {
-	switch {
-	case failed > 0:
-		return "Not deployed."
-	case reporting > 0:
-		return "Updated its checks on GitHub."
-	default:
-		return "Up to date."
+		return result(false, status, "Current", status.Production+".", "Up to date."), nil
 	}
 }

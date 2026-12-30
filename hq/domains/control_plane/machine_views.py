@@ -9,10 +9,11 @@ from typing import TYPE_CHECKING, Any, override
 from django.utils.text import get_text_list
 from django.views.generic import TemplateView
 
+from hq.domains.control_plane.observations.caddy import SERVER_KIND
 from hq.platform.application.action_links import Press
 from hq.platform.application.containers.state import ContainerCount, ContainerState
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
+from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected, several_machines
 from hq.platform.application.hq_self import own_machine
 from hq.platform.application.labels import Listed, lower_first, say
 from hq.platform.application.linked import Linked
@@ -83,7 +84,7 @@ class MachineListView(RecordListMixin, TemplateView):
     """
 
     page_title = "Machines"
-    page_reads = ("tailscale.device", "portainer.environment", "machine")
+    page_reads = ("tailscale.device", "portainer.environment", "machine", SERVER_KIND)
     resource = "machines"
     fields = (
         "name",
@@ -417,23 +418,22 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         record = self.record
         if record["declaration"]:
             # The machine's declaration is edited from its own page.
-            actions: list[PageAction | None] = [*declaration_actions(self.declarations.get(record["declaration"]))]
+            declared = self.declarations.get(record["declaration"])
+            actions: list[PageAction | None] = [*declaration_actions(declared)]
             # Whether the dashboard's header shows its telemetry, said by where it stands.
-            shown = dashboard_machine_selected(record["declaration"])
-            actions.append(
-                PageAction.of(Press(DASHBOARD_MACHINE, record["declaration"], variant="off" if shown else "on"))
-            )
+            if declared is not None and several_machines():
+                shown = "off" if dashboard_machine_selected(declared) else "on"
+                actions.append(PageAction.of(Press(DASHBOARD_MACHINE, declared.key, variant=shown)))
         else:
             # Seeded with the name and addresses HQ knows, and back here after
-            # saving. A machine the tailnet device declaration already names
-            # gets its details added; one with no declaration at all is declared.
+            # saving. What it adds is what HQ cannot read: a role, and a place on the dashboard.
             seed: dict[str, str | tuple[str, ...]] = {"name": record["name"], "addresses": tuple(record["addresses"])}
             actions = [
                 PageAction.of(
                     Press(
                         CREATE_CAPABILITY,
                         given={"kind": MACHINE_KIND, **seed, "next": record["url"]},
-                        variant=MACHINE_DETAILS if record["tailnet_device"] else MACHINE_KIND,
+                        variant=MACHINE_DETAILS,
                     )
                 ),
             ]
@@ -499,7 +499,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         return (
             replace(Cell.state(MachineState(record["state"])), parts=_since(last)),
             # HQ judged the caller's address for the network gate, and the record carries every one the machine answers at.
-            Cell.toned("This device", Tone.GOOD, title="You are viewing this page from this machine")
+            Cell.toned("This device", Tone.GOOD)
             if forwarding_of(self.request).reported in record["addresses"]
             else None,
             record["role"],

@@ -3,14 +3,14 @@
 // It is also the wire the two share: the version, the operation names, the
 // answers and the certificate bundle.
 //
-// The receiver runs as root. The controller's key has the forced command
-// deploy/targets/severino-hq-edge-dispatch, which hands the client's command
-// to it through sudo as one argument, so what it trusts is fixed here:
+// The receiver runs as root. The controller's key is forced to run it through
+// sudo with the client's command as one argument (docs/Deployment.md,
+// Installing the receiver), so what it trusts is fixed here:
 //
 //   - It takes exactly one argument, the operation, matched whole against
 //     Operations. Anything else is refused with exit 126 before anything is
-//     read or started. CheckSites is two arguments, which the dispatcher
-//     cannot hand it, and reads a folder with its caller's own rights.
+//     read or started. CheckSites is two arguments, which the forced
+//     command cannot hand it, and reads a folder with its caller's own rights.
 //   - It reads standard input only for deploy and sites:apply, at
 //     most MaxBody bytes. A deploy body is a Bundle of exactly fullchain.pem and
 //     privkey.pem, both regular files, whose key is the leaf's and whose leaf
@@ -29,19 +29,19 @@
 //     for that address (checkHost in Caddy's admin.go), and reverse_proxy
 //     passes the site's name on. On a Unix socket no line can name it. A
 //     snippet that rewrites Host or forwards to a Unix address, or an admin
-//     endpoint on every interface, would undo that. A changed Caddyfile, which
-//     can do anything Caddy can, waits too. An approval names those bytes and
+//     endpoint on every interface, would undo that. A changed Caddyfile, or
+//     shared.caddy it imports, which can do anything Caddy can, waits too. An approval names those bytes and
 //     lines (Approval), whatever commit holds them. It is HQ's word: a
 //     controller that lies about it still loads only what the branch holds.
 //   - It fetches over HTTPS alone, follows no redirect and reads no proxy from
 //     its environment. It asks each name Caddy's configuration serves of this
 //     machine's own loopback, whatever address the name has, and verifies the
 //     certificate it is shown.
-//   - Outside Checkout it writes only the two certificate files, the Caddyfile
-//     and sites.caddy, each put in place whole through atomicfile with its
+//   - Outside Checkout it writes only the two certificate files, the Caddyfile,
+//     shared.caddy and sites.caddy, each put in place whole through atomicfile with its
 //     owner and mode set before the rename. One operation writes at a time
 //     (LockFile). A failed reload, or a site that stops answering, restores
-//     what stood, an absent file as absent. What the two Caddy files replaced
+//     what stood, an absent file as absent. What the Caddy files replaced
 //     is kept beside them (mark) until the new ones are judged, so the next
 //     operation that writes undoes one cut off in between. Root owns each; the
 //     private key is also readable by the group a host gives its directory
@@ -90,7 +90,7 @@ import (
 // Version moves whenever the receiver's code does (lint:edge-version), and one
 // that moves on main is released (.github/workflows/hq-edge.yml). Every JSON
 // answer carries it, so a receiver older than HQ needs reads as one.
-const Version = "11"
+const Version = "12"
 
 // Needed is the oldest version that answers what the controller asks: it moves
 // to Version with a change either side has to understand, and with no other, so
@@ -105,11 +105,18 @@ const NeededElsewhere = "9"
 // loses (Approval). One before names the Caddyfile alone.
 const NeededToWeigh = "11"
 
+// NeededToShare is the oldest that loads the shared file a Caddyfile imports.
+const NeededToShare = "12"
+
 // Redeploy is what to do about a receiver older than needed, worded once for
 // every finding that names one.
 func Redeploy(needed string) string {
 	return "install the receiver of release hq-edge-v" + needed + " or later"
 }
+
+// Program is where a server keeps the receiver, which the controller's key and
+// its account's sudo rule both name.
+const Program = "/usr/local/sbin/severino-hq-edge-controller"
 
 // The operations a receiver answers.
 const (
@@ -135,7 +142,7 @@ const refused = 126
 // The container Caddy runs in, where it reads its config from inside it, and
 // where files are validated there first.
 const (
-	caddyContainer = "caddy"
+	CaddyContainer = "caddy"
 	configDir      = "/etc/caddy"
 	candidateDir   = "/tmp"
 	caddyfile      = configDir + "/" + CaddyfileName
@@ -146,10 +153,10 @@ const (
 type Receiver struct {
 	// CertDir holds the certificate Caddy serves, fullchain.pem and privkey.pem.
 	CertDir string
-	// Caddyfile and SitesFile are what sites:apply installs, in the directory
-	// Caddy's container reads its config from.
-	Caddyfile, SitesFile string
-	// SourceFile names the repository and folder those two come from, SSHKeys
+	// Caddyfile, SharedFile and SitesFile are what sites:apply installs, in the
+	// directory Caddy's container reads its config from.
+	Caddyfile, SharedFile, SitesFile string
+	// SourceFile names the repository and folder those come from, SSHKeys
 	// the allowed signers and PGPKeys the OpenPGP keys whose commits are taken,
 	// Checkout where one is fetched, gone when the run ends, and LockFile keeps
 	// one operation writing at a time.
@@ -185,6 +192,7 @@ func Defaults() Receiver {
 	return Receiver{
 		CertDir:    "/opt/apps/caddy/certs",
 		Caddyfile:  "/opt/apps/caddy/conf/" + CaddyfileName,
+		SharedFile: "/opt/apps/caddy/conf/" + SharedName,
 		SitesFile:  "/opt/apps/caddy/conf/" + SitesName,
 		SourceFile: "/etc/severino-hq-edge.json",
 		LockFile:   "/run/severino-hq-edge.lock",
@@ -311,11 +319,18 @@ type Caddy struct {
 	Running bool `json:"running"`
 }
 
-// Files is what git names the content of each of a server's two files, "" for
-// one that is not there.
+// Files is what git names the content of each of a server's files, "" for one
+// that is not there, or a shared one its Caddyfile does not import.
 type Files struct {
 	Caddyfile string `json:"caddyfile"`
+	Shared    string `json:"shared,omitempty"`
 	Sites     string `json:"sites"`
+}
+
+// Reviewed is the files whose every change a person approves: all but the sites.
+func (f Files) Reviewed() Files {
+	f.Sites = ""
+	return f
 }
 
 // Routes is Caddy and, where it runs, its adapted configuration, whose own
@@ -332,7 +347,7 @@ type Routes struct {
 // fails only where Docker cannot answer.
 func (r Receiver) state(ctx context.Context) (Caddy, error) {
 	var said bytes.Buffer
-	out, err := r.dockerOutput(ctx, &said, "ps", "--quiet", "--filter", "name=^"+caddyContainer+"$", "--filter", "status=running")
+	out, err := r.dockerOutput(ctx, &said, "ps", "--quiet", "--filter", "name=^"+CaddyContainer+"$", "--filter", "status=running")
 	if err != nil {
 		return Caddy{}, refuse("Docker did not say whether Caddy is running: %v: %s", err, bytes.TrimSpace(said.Bytes()))
 	}
@@ -378,7 +393,7 @@ func (r Receiver) routes(ctx context.Context, stdout, stderr io.Writer) error {
 		answer.Installed = new(stood.blobs())
 	}
 	if state.Running {
-		if answer.Config, err = r.dockerOutput(ctx, stderr, "exec", caddyContainer, "caddy", "adapt", "--config", caddyfile); err != nil {
+		if answer.Config, err = r.dockerOutput(ctx, stderr, "exec", CaddyContainer, "caddy", "adapt", "--config", caddyfile); err != nil {
 			return err
 		}
 	}
@@ -403,7 +418,7 @@ func (r Receiver) snapshot(stdout io.Writer) error {
 // stage copies files to where Caddy's container has them checked, readable by
 // whichever account Caddy runs as there.
 func (r Receiver) stage(ctx context.Context, stdout, stderr io.Writer, files ...tarFile) error {
-	copyIn := r.Command(ctx, "docker", "exec", "-i", caddyContainer, "tar", "-x", "-C", candidateDir)
+	copyIn := r.Command(ctx, "docker", "exec", "-i", CaddyContainer, "tar", "-x", "-C", candidateDir)
 	hostcore.Feed(copyIn.Cmd, archive(0o644, files...))
 	copyIn.Stdout, copyIn.Stderr = stdout, stderr
 	return copyIn.Run()

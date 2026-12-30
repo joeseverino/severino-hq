@@ -73,7 +73,7 @@ def _raised(zone: ManagedResource) -> Change:
 
 
 class ChallengesCleared(TypedDict):
-    """The left-over challenge records whose deletion was asked for."""
+    """The leftover challenge records whose deletion was asked for."""
 
     ok: Literal[True]
     records: Annotated[list[str], Describe("The keys of the challenge records asked to be deleted.")]
@@ -81,12 +81,12 @@ class ChallengesCleared(TypedDict):
 
 
 def _left_over(zone: ManagedResource) -> Change:
-    """The domain's left-over ACME challenge records gone, each as last read."""
+    """The domain's leftover ACME challenge records gone, each as last read."""
 
     name = normalized_hostname(zone.spec.get("zone"))
     found = find_zone(name)
     if found is None or not found.left_over:
-        raise PolicyError("The domain holds no left-over challenge record.")
+        raise PolicyError("The domain holds no leftover challenge record.")
     if any(record.observed_only for record in found.left_over):
         raise PolicyError("This domain's connection is read-only, so nothing there can be deleted.")
     if OperationRequest.objects.filter(action=OperationRequest.Action.RENEW, state__in=UNENDED).exists():
@@ -128,7 +128,7 @@ def clear_challenges(command: OperationCommand, *, consented: Consented, change:
                 consented=consented,
             )
         request_removal(command, consented=consented, current=managing.record(each.key))
-    records = counted(len(keys), "left-over challenge record", "left-over challenge records")
+    records = counted(len(keys), "leftover challenge record", "leftover challenge records")
     return {
         "ok": True,
         "records": keys,
@@ -140,7 +140,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             RAISE_TLS,
-            "Raise a domain's encryption mode and minimum TLS version to the strongest another domain uses.",
+            "Match a domain's encryption mode and minimum TLS version to your strongest domain's.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             OperationCommand,
@@ -153,9 +153,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Apply them at Cloudflare as a floor, raising only a setting held weaker there.",
                 "A raise to strict takes down a site whose origin lacks a valid certificate.",
             ),
-            label="Raise a domain's TLS settings",
-            verb="Raise TLS settings",
-            wants="raise the TLS settings of {target}",
+            label="Strengthen a domain's TLS settings",
+            verb="Strengthen TLS settings",
+            wants="strengthen the TLS settings of {target}",
         ),
         CapabilitySpec(
             CLEAR_CHALLENGES,
@@ -173,8 +173,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Read the domain's _acme-challenge TXT records as last read.",
                 "Delete each at Cloudflare by its name and value, and no other record.",
             ),
-            label="Remove left-over challenge records",
+            label="Remove leftover challenge records",
             verb="Remove challenge records",
-            wants="remove the left-over challenge records of {target}",
+            wants="remove the leftover challenge records of {target}",
         ),
     )

@@ -492,7 +492,7 @@ EXAMPLES = (
                         for name in ("kept", "retired")
                     )
                 },
-                raises=(Raised("Vulnerability alerts are off", evidence=(("Not met in", "kept"),)),),
+                raises=(Raised("Dependabot alerts are off", evidence=(("Not met in", "kept"),)),),
             ),
             # Its workflows were not read, which its one step notes.
             alpha(

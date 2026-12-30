@@ -12,6 +12,15 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import LABELS
 from hq.platform.application.routes import reverse_if_there
 from hq.platform.application.tone import Tone, TonedChoices
+from hq.platform.application.ui import ended
+lazy from hq.platform.application.mail_policy import (
+    DKIM_LABEL,
+    DMARC_LABEL,
+    is_null_mx,
+    parse_dmarc,
+    parse_spf,
+    unquote,
+)
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
@@ -377,7 +386,24 @@ def _dns_record_key_hint(spec: dict[str, Any]) -> str:
 
 
 def _dns_record_removal_note(spec: dict[str, Any]) -> str:
-    record_type = DNS_RECORD_TYPES_BY_ID.get(str(spec.get("record_type", "")).upper())
+    """What this one record does that stops with it, else what one of its type does."""
+
+    record = CloudflareDNSRecordSpec.model_construct(**spec)
+    name, content = normalized_hostname(record.name), unquote(record.content)
+    if record.record_type == "MX" and is_null_mx((record,)):
+        return ended(f"Mail servers will try to deliver to {name}")
+    if record.record_type == "TXT":
+        if parse_spf(content).valid:
+            return f"Mail from {name} may be marked as spam."
+        if name.startswith(DMARC_LABEL):
+            domain = name.removeprefix(DMARC_LABEL)
+            return f"Mail faking {domain} is easier to deliver."
+        # An empty key is one already revoked (RFC 6376), so nothing signed with it passes now.
+        if DKIM_LABEL in name and parse_dmarc(content).get("p"):
+            return "Mail signed with this key fails its check."
+        if "verification" in f"{name} {content.partition('=')[0]}".lower():
+            return f"A service may stop trusting that {name} is yours."
+    record_type = DNS_RECORD_TYPES_BY_ID.get(record.record_type)
     return record_type.removal_impact if record_type else ""
 
 
@@ -451,7 +477,7 @@ class CloudflareDNSRecordRemoval(ProviderModel):
     removed: bool
 
 
-DNS_RECORD = ProviderSpec(
+DNS_RECORD: ProviderSpec[readings.DnsRecordRecord] = ProviderSpec(
     DNS_RECORD_KIND,
     "A DNS record anyone on the internet can look up.",
     CloudflareDNSRecordSpec,
@@ -665,12 +691,12 @@ class CloudflareWorkersDevStatus(ProviderModel):
 
 WORKERS_DEV = ProviderSpec(
     WORKERS_DEV_KIND,
-    "A Worker off workers.dev, so it answers only at its custom domains.",
+    "Disables a Worker's workers.dev address, so only its custom domains answer.",
     CloudflareWorkersDevSpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": CloudflareWorkersDevStatus},
-    label="Worker off workers.dev",
-    label_plural="Workers off workers.dev",
+    label="workers.dev address",
+    label_plural="workers.dev addresses",
     connection_providers=("cloudflare_api",),
     public_effect=True,
     # A second public address of the Worker, so each change waits for a person.
@@ -709,7 +735,7 @@ class CloudflareAccessNamesStatus(ProviderModel):
 
 ACCESS_NAMES = ProviderSpec(
     ACCESS_NAMES_KIND,
-    "Names HQ takes off a Cloudflare Access application, each one nothing answers at.",
+    "Removes dead hostnames from a Cloudflare Access application.",
     CloudflareAccessNamesSpec,
     # Applied once, when asked: a name routed again later is behind its gate
     # again, and nothing standing takes it off a second time.
@@ -864,12 +890,12 @@ CONNECTIONS = {
     # Worker's socket address (wss://, ending /socket) and the SOCKET_TOKEN
     # its deploy sets, which opens that socket and nothing else.
     "cloudflare_events": ConnectionKind(
-        "Cloudflare inbound events",
+        "Events Worker",
         "scoped",
         API_TOKEN,
-        create="A random token, set as the inbound-events Worker's SOCKET_TOKEN secret by its deploy.",
+        create="A random token, set as the Events Worker's SOCKET_TOKEN secret by its deploy.",
         create_url="https://developers.cloudflare.com/workers/configuration/secrets/",
-        address_is="The Worker's socket, wss://NAME/socket, by the name on your zone it answers on.",
+        address_is="wss://NAME/socket, where NAME is the Worker's hostname.",
         gives="Your providers' events as they happen.",
         observes=(
             Observes(

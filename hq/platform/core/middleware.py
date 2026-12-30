@@ -31,7 +31,7 @@ from hq.platform.core.write_bounds import NOTHING, writes
 lazy from hq.platform.application import automation_adoption, derivations, derived_flight, derived_store, fragments
 lazy from hq.platform.application.pages import authorizes_itself, page_refusal
 lazy from hq.platform.application.passkey import PressWaits
-lazy from hq.platform.application.projection import projection_scope
+lazy from hq.platform.application.projection import projection_scope, shared_until_written
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.routes import urlconf_in_force
 lazy from hq.platform.application.security import API_INTERFACE, API_NAMESPACE, WEB_INTERFACE, safe_next
@@ -265,11 +265,12 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
 
 @writes(NOTHING)
 class ProjectionMiddleware:
-    """One read projection per page request, seeded with where it arrived.
+    """One read projection per request, a page's seeded with where it arrived.
 
     Every composer on a GET shares one machine catalog, one relation graph and
     one set of readings, and knows the address and port HQ was reached on. A
-    write is left unscoped so it never reads a value it has just changed.
+    write shares its reads only until it writes (``shared_until_written``), so
+    it never reads a value it has just changed.
     """
 
     def __init__(self, get_response):
@@ -282,10 +283,12 @@ class ProjectionMiddleware:
             return self._served(request)
 
     def _served(self, request):
-        if request.method not in ("GET", "HEAD"):
-            return self.get_response(request)
-        page = derivations.page_seed(f"{request.get_full_path()}#{fragments.requested(request)}")
-        with projection_scope(seed=page):
+        if request.method in ("GET", "HEAD"):
+            page = derivations.page_seed(f"{request.get_full_path()}#{fragments.requested(request)}")
+            scope = projection_scope(seed=page)
+        else:
+            scope = shared_until_written()
+        with scope:
             response = self.get_response(request)
             # A template response renders after the view returns; inside the scope.
             if isinstance(response, SimpleTemplateResponse) and not response.is_rendered:

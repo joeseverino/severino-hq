@@ -10,7 +10,7 @@ import hashlib
 import re
 from collections.abc import Iterable, Mapping
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final
 
 from .tone import Urgency
 lazy from .action_links import read_link, revived, with_lead
@@ -38,8 +38,15 @@ class Doing(StrEnum):
 
     @property
     def label(self) -> str:
-        return self.value.capitalize()
+        return _GROUPS[self]
 
+
+_GROUPS: Final = {
+    Doing.RUN: "HQ can do",
+    Doing.APPROVE: "To approve",
+    Doing.YOURS: "For you to do",
+    Doing.WAITING: "Waiting",
+}
 
 # A measure: a number and the word of its unit or count ("56 MB", "8,641 times").
 _FIGURE = re.compile(r"\d[\d,.]*\s+[^\W\d_]+")

@@ -21,6 +21,7 @@ from hq.domains.control_plane.providers import (
     PROVIDERS,
     enabled_controller_actions,
     observed_spec,
+    read_spec,
     registry_label,
     resolve_provider_spec,
     shown_spec,
@@ -33,7 +34,7 @@ lazy from hq.domains.control_plane.provider_spec import ProviderResolutionContex
 
 from .adoption import Live, live_read, require_writable
 from .approval_subjects import DECLARATIONS, Change, Declaration
-from .checks import require
+from .checks import broken, require
 from .command_fields import AmongNow, Checked, Choices, Describe, stored_in
 from .command_target import Target, stored
 from .conditions import DEGRADED, DRIFTED, READY, holding
@@ -59,7 +60,7 @@ lazy from .inventory import hold_apart, observe_last_read
 lazy from .locate import names_at
 lazy from .machines import Machine, MachineState, machine_index, running_on
 lazy from .page_reads import here
-lazy from .record_needs import EDITED_HERE, declaring, writable
+lazy from .record_needs import EDITED_HERE, acting, declaring, forgotten, writable
 lazy from .resource_capabilities import kind_converges
 lazy from .resource_operations import WHILE_OFF, ResourceSaved, call_off, queue_reconcile
 lazy from .run_reads import OperationItem
@@ -104,7 +105,9 @@ def _of_its_kind(spec: Any, validate: ValidatorFunctionWrapHandler, info: Valida
 
 
 type ManagedResourceSpec = Annotated[
-    dict[str, Any], Checked(_of_its_kind, mode="wrap"), Describe("What HQ expects of it, in the shape its type takes.")
+    dict[str, Any],
+    Checked(_of_its_kind, mode="wrap"),
+    Describe("Its settings, as JSON. The API reference lists each type's fields."),
 ]
 
 
@@ -316,6 +319,9 @@ class ResourceState(Toned):
     STOPPED = "stopped", Tone.NEUTRAL
     # Found as declared, on a reading older than its kind's cadence allows.
     STALE = "stale", Tone.ATTENTION
+    # A change HQ applies with nobody's help.
+    APPLYING = "applying", Tone.NEUTRAL
+    # One something holds back.
     PENDING = "pending", Tone.ATTENTION
     DRIFTED = "drifted", Tone.SERIOUS
     DEGRADED = "degraded", Tone.SERIOUS
@@ -335,6 +341,7 @@ class RecordState(Toned):
     UNDER_WAY = ResourceState.UNDER_WAY
     DEGRADED = ResourceState.DEGRADED
     PENDING = ResourceState.PENDING
+    APPLYING = ResourceState.APPLYING
     UNSEEN = ResourceState.UNSEEN
     STALE = ResourceState.STALE
     WORKING = "working", Tone.GOOD
@@ -356,7 +363,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     current and no sweep has read its siblings without it."""
 
     if not resource.enabled:
-        return _health(ResourceState.OFF, "Disabled in HQ", message="HQ does not apply or check it.")
+        return _health(ResourceState.OFF, "Not managed", message="HQ does not apply or check it.")
     active = {condition.get("type"): condition for condition in holding(resource.conditions)}
     if (drift := active.get(DRIFTED)) is not None:
         return _health(ResourceState.DRIFTED, DRIFT_LABEL, drift.get("reason", ""), drift.get("message", ""))
@@ -375,7 +382,12 @@ def resource_health(resource: ManagedResource) -> HealthPart:
         return _health(ResourceState.DEGRADED, "Has a problem", fault.get("reason", ""), fault.get("message", ""))
     # The normal state of a resource between being declared and being applied, not a fault.
     if resource.applied is Applied.BEHIND:
-        return _health(ResourceState.PENDING, "Change waiting to apply")
+        applies = kind_converges(resource.kind)
+        held = broken(acting(OperationRequest.Action.RECONCILE), resource) if applies else None
+        itself = applies is not None and applies.automatic and held is None
+        state = ResourceState.APPLYING if itself else ResourceState.PENDING
+        said = held.said if held else APPLIES_SHORTLY if itself else ""
+        return _health(state, "Change waiting to apply", message=said)
     read_at = resource.last_observed_at
     if behind(read_at, read_through(resource.kind, resource.connection_ref)):
         return _health(ResourceState.UNSEEN, "Not found lately")
@@ -404,7 +416,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     # Nothing converges this kind, or nothing reads it back past the apply
     # that reported no state, so "not read yet" would never change.
     if kind_converges(resource.kind) is None or unswept(resource.kind):
-        return _health(ResourceState.DECLARED, NOT_CHECKED.head)
+        return _health(ResourceState.DECLARED, "Checked" if read_at else NOT_CHECKED.head)
     # The finding that says HQ could not check it keys on this head.
     absent = never_read(resource.kind)
     return _health(ResourceState.UNKNOWN, absent.head, message=ended(capfirst(absent.detail)))
@@ -528,9 +540,14 @@ def applied(_command: object, current: ManagedResource) -> Change:
 
 
 def removed(_command: object, current: ManagedResource) -> Change:
-    """What removing a record takes away."""
+    """What removing a record takes away, and what stops with it, as its kind says of this one."""
 
+    provider = PROVIDERS[current.kind]
+    # Forgetting a record its connection only reads leaves it live, so nothing stops.
+    ends = provider.declaration_only or not forgotten(current)
+    said = ends and provider.removal_note and read_spec(current.kind, current.spec, provider.removal_note)
     return Change(
+        warnings=(said,) if said else (),
         kind=current.kind,
         key=current.key,
         before=current.spec,

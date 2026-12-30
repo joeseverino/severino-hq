@@ -31,6 +31,7 @@ from hq.platform.application.inbound_events import channel
 from hq.platform.application.inventory import keep, keep_stated
 from hq.platform.application.outbound_work import reader_of
 from hq.platform.application.report_testing import certificate_until, report_connections
+from hq.platform.core.audit import stamped
 from hq.platform.core.models import Arrival, UpstreamReading
 lazy from hq.platform.application.capabilities import run_capability
 lazy from hq.platform.application.connections.credential_sight import fed_kinds
@@ -52,13 +53,16 @@ from .names import (
     CLOUDFLARE,
     CONTAINERS,
     CONTROLLER,
+    DEVICES,
     EDGE,
+    EDGE_AGENT,
     EDGE_CONTAINER,
     EDGE_CONTAINERS,
     EDGE_NAME,
     EDGE_PORT,
     FORGEJO,
     GITHUB,
+    HOME_PORT,
     HQ,
     LAN,
     LAPTOP,
@@ -76,7 +80,9 @@ from .names import (
     TAILNET6,
     TAILSCALE,
     ZONE,
+    backed_up,
     container_id,
+    days_back,
     iso,
     magic_dns,
     node_id,
@@ -105,7 +111,7 @@ def declare():
     for container, _port, _image in CONTAINERS:
         spec: dict[str, Any] = {"connection_ref": PORTAINER, "host": MACHINE, "name": container}
         if container == SOCKET_PROXY:
-            spec["by_design"] = {"no-docker-socket": "Its job is Docker."}
+            spec["by_design"] = {"no-docker-socket": "Portainer reads Docker through it."}
         ManagedResource.objects.create(key=f"{container}-container", kind="portainer.container", spec=spec)
     ManagedResource.objects.create(
         key=CERTIFICATE,
@@ -230,41 +236,50 @@ def answering(ref, provider, endpoint, detail, reaches=()):
 def connections(*more):
     """Each connection the controller reports, and ``more`` beside them."""
 
-    report_connections(
-        [
-            answering(
-                PORTAINER, "portainer", "https://portainer.example.com", "1 of 1 environment reachable.", [MACHINE]
-            ),
-            {
-                **answering(CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 zone.", [ZONE]),
-                "expires_at": (timezone.now() + timedelta(days=310)).isoformat(),
-            },
-            answering(ADGUARD, "adguard", f"http://{LAN}:3080", f"{len(SERVICES)} rewrites."),
-            answering(TAILSCALE, "tailscale", "https://api.tailscale.com", "3 devices."),
-            answering(SSH, "ssh", f"{MACHINE}:22", "Host key matches.", [MACHINE]),
-            # The accounts the app is installed on, as the controller's probe reports them.
-            answering(
-                GITHUB,
-                "github_app",
-                "https://api.github.com",
-                f"{len(work.REPOSITORIES)} repositories.",
-                ["example"],
-            ),
-            answering("onepassword", "onepassword", "https://my.1password.com", "1 vault."),
-            answering(FORGEJO, "forgejo", SERVERS_URL.removesuffix(f"/{SERVERS}"), SERVERS),
-            answering(BACKUPS, "r2", "https://backups.example.com", "Bucket example-backups."),
-            # Two the controller holds and has no probe for, as it reports them.
-            *(
-                {**answering(ref, provider, endpoint, ""), "probed": False}
-                for ref, provider, endpoint in (
-                    ("acme", "acme", "https://acme.example.com/directory"),
-                    ("events", "cloudflare_events", "wss://events.example.com/socket"),
-                )
-            ),
-            *more,
-        ],
-        controller_id=CONTROLLER,
-    )
+    # Each was allowed to manage its records as it was made.
+    made = days_back(410, "connections")
+    with stamped(lambda *_: {"created_at": made}):
+        report_connections(
+            [
+                answering(
+                    PORTAINER,
+                    "portainer",
+                    f"https://{LAN}:{HOME_PORT}",
+                    "2 of 2 environments reachable.",
+                    [MACHINE, EDGE],
+                ),
+                {
+                    **answering(
+                        CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 zone.", [ZONE]
+                    ),
+                    "expires_at": (timezone.now() + timedelta(days=310)).isoformat(),
+                },
+                answering(ADGUARD, "adguard", f"http://{LAN}:3080", f"{len(SERVICES) + 2} rewrites."),
+                answering(TAILSCALE, "tailscale", "https://api.tailscale.com", f"{len(DEVICES)} devices."),
+                answering(SSH, "ssh", f"{MACHINE}:22", "Host key matches.", [MACHINE]),
+                # The accounts the app is installed on, as the controller's probe reports them.
+                answering(
+                    GITHUB,
+                    "github_app",
+                    "https://api.github.com",
+                    f"{len(work.REPOSITORIES)} repositories.",
+                    ["example"],
+                ),
+                answering("onepassword", "onepassword", "https://my.1password.com", "1 vault."),
+                answering(FORGEJO, "forgejo", SERVERS_URL.removesuffix(f"/{SERVERS}"), SERVERS),
+                answering(BACKUPS, "r2", "https://0123abcd.r2.cloudflarestorage.com", "Bucket example-backups."),
+                # Two the controller holds and has no probe for, as it reports them.
+                *(
+                    {**answering(ref, provider, endpoint, ""), "probed": False}
+                    for ref, provider, endpoint in (
+                        ("acme", "acme", "https://acme-v02.api.letsencrypt.org/directory"),
+                        ("events", "cloudflare_events", "wss://hq-events.example.workers.dev/socket"),
+                    )
+                ),
+                *more,
+            ],
+            controller_id=CONTROLLER,
+        )
 
 
 # A machine HQ knows that the playbook worker has no login to, and a shell
@@ -289,6 +304,9 @@ def _edge_login():
     return answering(EDGE, "ssh", f"{tailnet_v4(EDGE)}:22", "Host key matches.", [EDGE])
 
 
+AGENT_READS = "Portainer reads Docker through it."
+
+
 def edge():
     """A second server whose Caddy HQ manages, on the tailnet with no public
     address and approved as an exit node, handing ``uptime`` to a container by
@@ -303,9 +321,28 @@ def edge():
         ManagedResource.objects.create(
             key=f"{name}-container",
             kind="portainer.container",
-            spec={"connection_ref": PORTAINER, "host": EDGE, "name": name},
+            spec={"connection_ref": PORTAINER, "host": EDGE, "name": name}
+            | ({"by_design": {"no-docker-socket": AGENT_READS}} if name == EDGE_AGENT else {}),
         )
     observe(ManagedResource.objects.filter(spec__host=EDGE))
+    # The certificate installed there too, which its Caddy serves.
+    ManagedResource.objects.create(
+        key=f"{EDGE}-certificate-target",
+        kind="tls.delivery_target",
+        spec={
+            "connection_ref": EDGE,
+            "name": f"{CERTIFICATE}-{EDGE}",
+            "certificate_resource": CERTIFICATE,
+            "kind": "caddy",
+            "verify_domains": [EDGE_NAME],
+        },
+    )
+    certificate = ManagedResource.objects.get(key=CERTIFICATE)
+    certificate.spec = {**certificate.spec, "install_on": [*certificate.spec["install_on"], EDGE]}
+    certificate.save(update_fields=["spec"])
+    held = {"connection_ref": ADGUARD, "domain": EDGE_NAME, "answer": address}
+    observe([network.declare_rewrite(EDGE_NAME.replace(".", "-"), held)])
+    amend("portainer.environment", docker.edge_environment())
     amend("caddy.route", {**route, "to_requested_host": False, "admits": TAILNET_ONLY})
     store("host.edge_reboot", {"connection_ref": EDGE, **NO_RESTART, "read_at": stamp()})
     amend(
@@ -335,8 +372,11 @@ def edge():
             "advertised_routes": sorted(EXIT_ROUTES),
             "enabled_routes": sorted(EXIT_ROUTES),
             # Updated already, so Tailscale offers it nothing.
-            "client_version": "1.78.0-t4c2b7f3d5-g6f8a0b2c4",
+            "client_version": network.CLIENT_VERSION,
             "last_handshake": iso(timedelta(minutes=1)),
+            "direct_endpoint": "203.0.113.61:41641",
+            "rx_bytes": 211_812_352,
+            "tx_bytes": 96_468_992,
         },
     )
     amend(
@@ -373,15 +413,18 @@ def edge():
                 **docker.KEPT,
                 "privileged": False,
                 "started_at": iso(timedelta(days=9, hours=5)),
+                "mounts": [docker.SOCKET] if name == EDGE_AGENT else [],
             }
             for name, _ports, _image in EDGE_CONTAINERS
         ),
     )
-    amend("adguard.rewrite", {"connection_ref": ADGUARD, "domain": EDGE_NAME, "answer": address})
+    amend("adguard.rewrite", held)
     stated_health(EDGE)
 
 
-# A machine as the host health playbook states it: up two weeks, nothing failed and its clock kept.
+# How long each machine has run, whichever reading says it.
+UP_FOR = timedelta(days=40)
+# A machine as the host health playbook states it: nothing failed and its clock kept.
 HEALTHY = {
     "journal_errors": 0,
     "journal_errors_by_unit": {},
@@ -391,7 +434,7 @@ HEALTHY = {
     "sources_disabled": [],
     "clock_synchronized": True,
     "ntp_enabled": True,
-    "uptime_seconds": 14 * 86400,
+    "uptime_seconds": int(UP_FOR.total_seconds()),
 }
 
 
@@ -516,12 +559,16 @@ def restart_waiting():
     _restart(pending=True, since=stamp(timedelta(days=2)), packages=["linux-image-generic", "libc6"])
 
 
+# The server's root, which holds the photos and the media.
+DISK = 1_832 * 2**30
+
+
 def _disks(free):
     """The machine's root with ``free`` bytes left, beside a roomy boot partition."""
 
     store(
         "host.filesystem",
-        {"mount": "/", "free_bytes": free, "total_bytes": 29 * 2**30, "read_at": stamp()},
+        {"mount": "/", "free_bytes": free, "total_bytes": DISK, "read_at": stamp()},
         {"mount": "/boot", "free_bytes": 760 * 2**20, "total_bytes": 2**30, "read_at": stamp()},
     )
 
@@ -538,10 +585,15 @@ def host():
     _restart()
     stated_health(MACHINE)
     # Its last start, as the daily check of how it came back stated it.
-    boot = {"system_state": "running", "came_back": True, "units_failed": [], "uptime_seconds": 40 * 86400}
+    boot = {
+        "system_state": "running",
+        "came_back": True,
+        "units_failed": [],
+        "uptime_seconds": HEALTHY["uptime_seconds"],
+    }
     keep_stated({MACHINE: {"host.boot": [{**boot, "oom_kills": 0}]}}, read_at=timezone.now() - timedelta(hours=2))
 
-    _disks(17 * 2**30)
+    _disks(1_107 * 2**30)
     store(
         "host.firewall",
         {
@@ -586,7 +638,7 @@ def host():
     )
     # Last night's archive, copied off-site by the pass after it, beside the
     # three months the bucket's lock keeps.
-    archived = timedelta(hours=7)
+    archived = backed_up()
     store(
         BACKUP_KIND,
         {
@@ -626,7 +678,7 @@ def _telemetry(read_at):
             "docker": {
                 "cpu_percent": 12.0,
                 "cores": 4,
-                "memory_used": 4_123_000_000,
+                "memory_used": docker.MEMORY_USED,
                 "memory_total": 8_589_934_592,
             },
         },
@@ -649,8 +701,8 @@ def _glance_asked(*panels):
     cadence.ask(panels=dict.fromkeys(panels, "Homelab"), doorbell="glance")
 
 
-# The hours ahead, as the weather service lists its periods: a showery
-# afternoon that clears by evening.
+# The hours ahead, as the weather service lists its periods: showers
+# that clear.
 _HOURS = (
     (58, 40, "Chance Light Rain Showers"),
     (59, 40, "Chance Light Rain Showers"),
@@ -692,7 +744,7 @@ def _weather():
         }
         for index, (degrees, chance, forecast) in enumerate(_HOURS)
     ]
-    hours[0]["name"] = "This Afternoon"
+    hours[0]["name"] = ("Overnight", "This Morning", "This Afternoon", "Tonight")[first.hour // 6]
     keep(WEATHER_KIND, "point", {"point": point, "city": "Fairview", "state": "IL", "hours": hours}, read_at=observed)
     _panel_read(WEATHER_KIND, point, observed)
 

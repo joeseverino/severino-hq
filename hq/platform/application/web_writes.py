@@ -12,6 +12,7 @@ import secrets
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from functools import cache
+from itertools import takewhile
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeAliasType, Unpack, get_type_hints
 
 from django.contrib import messages
@@ -20,6 +21,7 @@ from django.core.files.uploadedfile import UploadedFile
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Model
 from django.http import HttpRequest
+from django.utils.text import get_text_list
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 from pydantic_core import to_json
 lazy from django.forms import BaseForm
@@ -27,12 +29,14 @@ lazy from django.forms import BaseForm
 from . import capabilities, passkey
 from .call_envelope import Beside
 from .capabilities import Ran, enveloped, first_answer, run_capability
+from .command_fields import CONFIRM, for_agents
 from .forms import file_as_sent
 from .integration_specs import STALE_WRITE_KEYWORD, capability_schema, command_adapter
 from .json_schemas import fields as whole_fields
 from .refusal_codes import Code
 from .security import web_principal
 from .sequence_steps import INSTANCE
+from .ui import ended, first_few
 lazy from .record_errors import Refused
 lazy from .records.commands import records_for
 
@@ -72,10 +76,13 @@ def run_posted(request: HttpRequest, name: str, payload: dict[str, Any], **besid
     with what the form sent as text read in the command's types
     (``_as_documented``), as a press of the workflow instance its address
     names (``SequenceSpec.press_url``), a form's link or a control's route.
-    One that needs a passkey is kept and asked for it (``passkey.PressWaits``)."""
+    A delete's ``Confirm`` is the record its page named. One that needs a
+    passkey is kept and asked for it (``passkey.PressWaits``)."""
 
     spec = capabilities.capability_spec(name)
     named: Beside = {"instance": request.GET.get(INSTANCE), **beside}
+    if spec is not None and CONFIRM in for_agents(spec.command_type):
+        payload = {**payload, CONFIRM: str(beside.get("target"))}
     sent = payload if spec is None else _as_documented(spec.command_type, payload)
     ran = run_capability(
         name,
@@ -158,11 +165,39 @@ def scripted(request: HttpRequest) -> bool:
     return request.headers.get("X-Requested-With") == "XMLHttpRequest"
 
 
-def said(request: HttpRequest, answer: dict[str, Any]) -> None:
-    """Put what a write that ran says (its answer's ``message``) on the next page."""
+def said(request: HttpRequest, *answers: dict[str, Any]) -> None:
+    """Put what a press that ran says (each answer's ``message``) on the next page, as one toast."""
 
-    if message := str(answer.get("message") or ""):
+    if message := in_one([str(answer.get("message") or "") for answer in answers]):
         messages.success(request, message)
+
+
+def in_one(sentences: Iterable[str]) -> str:
+    """``sentences`` as one: those that differ only in what they name say it
+    once, naming each ("HQ now manages a, b and c."), and any others follow one another."""
+
+    each = list(dict.fromkeys(filter(None, sentences)))
+    if len(each) < 2:
+        return "".join(each)
+    words = [sentence.removesuffix(".").split(" ") for sentence in each]
+    lead = _shared(words)
+    names = [said[lead:] for said in words]
+    tail = _shared([said[::-1] for said in names])
+    named = [" ".join(said[: len(said) - tail]) for said in names]
+    if not lead or any(not name or ". " in name for name in named):
+        return " ".join(each)
+    listed = get_text_list(first_few(named, _NAMED), "and")
+    return ended(" ".join((*words[0][:lead], listed, *names[0][len(names[0]) - tail :])))
+
+
+def _shared(sentences: list[list[str]]) -> int:
+    """How many words every one of ``sentences`` begins with alike."""
+
+    return sum(1 for _ in takewhile(lambda each: len(set(each)) == 1, zip(*sentences, strict=False)))
+
+
+# How many things one toast names before it counts the rest.
+_NAMED = 6
 
 
 def _call_key(request: HttpRequest) -> str | None:

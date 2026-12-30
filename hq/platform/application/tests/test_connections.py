@@ -36,7 +36,6 @@ from ..connections.reachable import connections_for, reachable_through
 from ..connections.rows import from_vault
 from ..derivation_testing import frozen
 from ..naming import name_context
-from ..outward_links import OUTSIDE
 from ..pins import link_choices, outward_links
 from ..provider_choices import container
 from ..report_testing import bridged, report_connections
@@ -339,14 +338,15 @@ class SeedTests(TestCase):
 class OutwardLinkChoiceTests(TestCase):
     def test_the_panel_shows_everything_until_a_person_chooses_and_each_choice_replaces_the_last(self):
         user = operator(self.client)
-        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
+        second = A_PORTAINER | {"connection_ref": "second-docker", "endpoint": "https://second.example"}
+        sweep(A_PORTAINER, second, A_CLOUDFLARE_TOKEN)
 
         offered, curated = outward_links(user)
         self.assertFalse(curated)
         self.assertIn("https://portainer.example", [item["href"] for item in offered])
         self.assertEqual([item for item, _chosen in link_choices(user)], list(offered))
 
-        for chosen in ("https://portainer.example", "/health/ready/"):
+        for chosen in ("https://portainer.example", "https://second.example"):
             self.client.post(reverse("dashboard_links"), form_keyed({"keys": chosen}))
             offered, curated = outward_links(user)
             self.assertEqual(([item["href"] for item in offered], curated), ([chosen], True))
@@ -373,7 +373,7 @@ class OutwardLinkChoiceTests(TestCase):
         )
 
         with mock.patch("hq.platform.application.reach.DOCUMENTATION", (ip_network("192.0.2.0/24"),)):
-            offered = [item["href"] for item in outward_links()[0] if item["where"] == OUTSIDE]
+            offered = [item["href"] for item in outward_links()[0]]
 
         self.assertCountEqual(
             offered,

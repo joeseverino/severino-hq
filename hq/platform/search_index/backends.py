@@ -36,18 +36,20 @@ def _fts_query(query: str) -> str:
 # The full-text table of the rows drawn for search (``SearchDocument``).
 DRAWN = "search_index_fts"
 
-# One scope's hits, ranked. ``rank`` is FTS5's bm25 score, lower is better, and
-# of equals the newest leads, so the order is total. An FTS5 auxiliary function
+# One scope's hits, ranked by FTS5's bm25 score, lower is better, a word in the
+# title worth ten in the body and one in the identifiers five, so a thing
+# searched by its name leads what mentions it, and of equals the newest leads. An FTS5 auxiliary function
 # is only valid in the query that reads its table with MATCH, which is why the
 # rank is read here and a snippet by a second, plain reference.
 _IN_PLACE_SQL = """
-    SELECT rowid AS id, rowid AS key, ROW_NUMBER() OVER (ORDER BY rank, rowid DESC) AS position
+    SELECT rowid AS id, rowid AS key,
+           ROW_NUMBER() OVER (ORDER BY bm25({index}, 10, 5), rowid DESC) AS position
     FROM {index}
     WHERE {index} MATCH %s{untold}
 """
 _DRAWN_SQL = """
     SELECT search.rowid AS id, document.object_id AS key,
-           ROW_NUMBER() OVER (ORDER BY search.rank, search.rowid DESC) AS position
+           ROW_NUMBER() OVER (ORDER BY bm25(search_index_fts, 10, 5), search.rowid DESC) AS position
     FROM search_index_fts AS search
     JOIN search_index_searchdocument AS document ON document.id = search.rowid
     WHERE search_index_fts MATCH %s AND document.scope = %s{untold}

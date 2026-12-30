@@ -1,7 +1,12 @@
 """What a server's Caddy configuration is read as."""
 
 import re
-from typing import Any, TypedDict
+from collections.abc import Iterable, Mapping
+from typing import Annotated, Any, Final, NotRequired, TypedDict
+
+from pydantic.json_schema import SkipJsonSchema
+
+from hq.platform.application.json_schemas import LEFT_OUT
 
 from .contract import ObservationRecord, ObservationSpec, ProxyCertificate
 from .join_keys import Hostname, Upstream
@@ -31,10 +36,12 @@ class CaddySite(TypedDict):
 
 
 class CaddyFiles(TypedDict):
-    """One thing of each of a server's two Caddy files, the name git gives its
+    """One thing of each of a server's Caddy files, the name git gives its
     content or its text; empty for a file that is not there."""
 
     caddyfile: str
+    shared: NotRequired[Annotated[str, LEFT_OUT]]
+    """The ``shared.caddy`` its Caddyfile imports, left out where it imports none."""
     sites: str
 
 
@@ -67,13 +74,22 @@ class CaddyRouteRecord(ObservationRecord):
     connection_ref: str
     domain: Hostname
     # The one address the route forwards to, a placeholder kept as Caddy holds
-    # it; empty when Caddy answers itself or balances several.
+    # it; empty when Caddy answers itself or forwards to several.
     upstream: str = ""
     # Whether that is the host each request names.
     to_requested_host: bool = False
+    # The addresses it asks who is signed in, before the app.
+    sign_ins: tuple[str, ...] = ()
+    # Each address it forwards to where there is more than one, so none is the app.
+    several: tuple[str, ...] = ()
     # What it is served with, or why that could not be read.
     certificate: ProxyCertificate | None = None
     certificate_unread: str = ""
+    # Whether the read before said that of it too: HQ's, set as it keeps the record (``unread_again``).
+    unread_again: SkipJsonSchema[bool] = False
+    # Whether its site answered a request made as this was read; None where it
+    # was not asked, or where what came back does not tell.
+    answers: bool | None = None
     # The addresses it answers, as ranges: every address where it refuses
     # none, empty where it refuses all, and None where HQ could not read whom
     # its configuration lets in.
@@ -84,6 +100,20 @@ class CaddyRouteRecord(ObservationRecord):
         """The fixed address it forwards to: a placeholder names none."""
 
         return "" if decided_per_request(self.upstream) else self.upstream
+
+
+# Why a route's certificate was not read where the server showed one for another name.
+ANOTHERS_NAME: Final = "the server shows a certificate that does not cover this name"
+
+
+def unread_again(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each route with whether its certificate went unread for the same reason in the read before."""
+
+    before = {(each["connection_ref"], each["domain"]): each.get("certificate_unread") for each in last}
+    for record in records:
+        unread = record.get("certificate_unread")
+        record["unread_again"] = bool(unread) and unread == before.get((record["connection_ref"], record["domain"]))
+    return records
 
 
 SERVER_KIND = "caddy.server"

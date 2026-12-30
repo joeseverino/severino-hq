@@ -37,7 +37,7 @@ def heard(
     return Example(readings={UNITS: units} if units else {}, given=given, raises=raises)
 
 
-BEHIND = "The events Worker is out of date"
+BEHIND = "The Events Worker is out of date"
 WORKER = "cloudflare.worker"
 
 
@@ -71,7 +71,7 @@ def deployed(*tags: str, name: str = "hq-events", answers: list[dict] | None = N
 
 
 def releasing(status: str, ended: timedelta, read: timedelta) -> Example:
-    """The events Worker deployed untagged and read ``read`` ago, while the
+    """The Events Worker deployed untagged and read ``read`` ago, while the
     run that put the live release there stands at ``status``, ending
     ``ended`` ago where it completed: its last job deploys the Worker."""
 
@@ -101,7 +101,7 @@ def releasing(status: str, ended: timedelta, read: timedelta) -> Example:
 
 
 def answered(*counts: tuple[str, int, int, int], raises: tuple[str, ...] = ()) -> Example:
-    """The events Worker, deployed as HQ's routes make it, having answered each
+    """The Events Worker, deployed as HQ's routes make it, having answered each
     (route, status, requests over the day, of them in the last hour)."""
 
     found = deployed(
@@ -182,9 +182,9 @@ EXAMPLES = (
             answered(
                 ("/github", 202, 40, 0),
                 ("/github", 401, 9, 9),
-                raises=("The events Worker refuses GitHub App's signature",),
+                raises=("The Events Worker refuses GitHub App's signature",),
             ),
-            answered(("/socket", 401, 30, 30), raises=("The events Worker refuses the event listener's token",)),
+            answered(("/socket", 401, 30, 30), raises=("The Events Worker refuses the event listener's token",)),
         ),
         # Fewer than a rotation makes; one accepted beside them; refused only
         # earlier in the day; a route the Worker no longer serves; never counted.

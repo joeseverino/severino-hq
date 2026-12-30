@@ -308,7 +308,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   pointing at `/csp-report/`, which records the directive, what was blocked and
   the reporting address to the audit log. A directive is recorded only when
   HQ's policy governs it, what was blocked is kept as an origin or a CSP
-  keyword (`inline`, `eval`, `data`), the same complaint writes one row an
+  keyword (`inline`, `eval`, `data`), one whose source file or blocked address
+  is a browser extension's is not recorded, the same complaint writes one row an
   hour, and every complaint together writes at most `CSP_REPORTS.rows` an hour. It is the only way HQ learns
   that a directive enforced in someone else's browser has stopped holding.
 - HQ keeps Django's default `SIGNED_COOKIE_LEGACY_SALT_FALLBACK = False`, so a
@@ -350,7 +351,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   safe. A sentence another record's row stores is told as written, so one that
   quotes a doc's title says it, as that record itself does.
 - Routine machine events (a connection probed by a sweep, work HQ asked itself
-  for that changed nothing) are deleted after
+  for that changed nothing, the figures it kept of its own release) are deleted after
   30 days (`SEVERINO_AUDIT_ROUTINE_DAYS`) by the daily `audit.prune`
   job. Only the types listed in `hq.platform.core.audit.ROUTINE_EVENTS` are eligible, and
   only when no user is attached. Logins, refusals, settings changes, deletions
@@ -875,6 +876,27 @@ is refused the audit log (`read_audit_log`) and the calendar
       are what HQ shows of Pocket ID beside them.
       None of them decides who holds admin access (`admin-access:write`), and
       nothing grants HQ's sign-in client anything on Pocket ID's API.
+    - Where sites sign people in through OAuth2 Proxy, it may hold
+      `clients:write` too, which only HQ's connection page asks for, once a
+      site needs it. In Pocket ID that permission reaches every client but
+      those allowed Pocket ID's own API, HQ's sign-in client among them: it
+      can make one, delete one, and change its callback URLs, its secrets and
+      keys, its allowed groups and where it sends people's accounts (SCIM).
+      Pocket ID has none narrower. HQ asks for it alone, in a token of its
+      own (`PocketIDClientScope`), only when a list differs, and the one
+      request it sends with that can say a client's callback URLs and no
+      other field.
+    - That list is each guarded site's `https://<site>/oauth2/callback`,
+      whole, on the client the proxy's Compose file in git names
+      (`sign_in_addresses.callbacks`), never one of HQ's own, and is kept
+      beside HQ's API (`ManagedResource.callbacks`). The controller
+      holds that on its own: it writes only a client whose addresses are all
+      `/oauth2/callback` already (`pocketIDCallbacks`), so a break-in in the
+      web process moves no other client's sign-in. HQ derives none
+      while a server's routes, the containers or the repository are unread,
+      a guarded site's proxy is one it cannot place, or that file leaves the
+      client to the host. The list declared before then stands, and an empty
+      one cannot be declared.
     - It can grant `own_device` on HQ's API, so nothing a person or an agent
       sends reaches that: a grant HQ declares refuses `own_device`, and the
       controller keeps it only where an administrator gave it. The API's
@@ -993,19 +1015,20 @@ is refused the audit log (`read_audit_log`) and the calendar
 - A person can remove an agent HQ no longer needs to list, such as a client
   deleted in the sign-in service (`agent.remove`, held as the block is). Its
   record, its devices and its own rules go; the audit log and the changes it
-  asked for stay. Removal grants nothing: a client that signs in again is a
-  new agent, each device it calls from is judged again, and its
-  grant is what its next token carries. An agent is not removed while a limit
-  stands on it (its block, a block on one of its devices, or a rule that asks
-  or blocks), so signing in again never lifts one.
+  asked for stay. Its client's grant goes with the last agent of that client,
+  so one that signs in again is a new agent that runs nothing until a person
+  grants it anew. Where another person's agent keeps the grant, removing one
+  with a limit on it (its block, a block on one of its devices, or a rule that
+  asks or blocks) would let it sign in again without that limit, so it asks for
+  a [passkey](#passkey).
 - <a id="passkey"></a>A command that asks for a passkey runs only for a press
   its person confirmed at the identity provider after pressing, at every door.
   A session, a cookie, a token, a device or the shell is never enough. A
   command declares it once (`CapabilitySpec.passkey`), and the runner checks it
   as the last thing before the handler (`capabilities._run`).
   - HQ asks before an agent gets more: a permission in its grant, a device
-    approved, a rule loosened, a block lifted from it or its device, or agents
-    resumed. Taking access away never asks, and neither does approving a
+    approved, a rule loosened, a block lifted from it or its device, one removed
+    that could sign in again without its limits, or agents resumed. Taking access away never asks, and neither does approving a
     change, unless the change is such a command.
   - The browser keeps the press in its session, for ten minutes, and goes to
     the provider with `prompt=login` and `max_age=0`. The answer proves it only

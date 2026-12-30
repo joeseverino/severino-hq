@@ -156,7 +156,7 @@ func (c *Controller) tailnetAnswer(ctx context.Context, path, what string) ([]by
 		return nil, errNotHere
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the tailnet daemon did not say its %s: %w", what, err)
+		return nil, fmt.Errorf("couldn't read Tailscale's %s: %w", what, err)
 	}
 	return answer, nil
 }
@@ -169,7 +169,7 @@ func (c *Controller) tailnetLock(ctx context.Context) ([]runtime.HostTailnetLock
 	}
 	var status tailnetLockStatus
 	if err := json.Unmarshal(answer, &status); err != nil {
-		return nil, errors.New("the tailnet daemon's answer is not lock status")
+		return nil, errors.New("couldn't understand Tailscale's lock status")
 	}
 	lock := runtime.HostTailnetLockRecord{
 		Record: "lock", Enabled: status.Enabled, NodeKeySigned: status.NodeKeySigned,
@@ -268,7 +268,7 @@ func (c *Controller) tailnetDevices(ctx context.Context) ([]runtime.TailscaleDev
 		} `json:"User"`
 	}
 	if err := json.Unmarshal(answer, &status); err != nil || status.Self == nil {
-		return nil, errors.New("the tailnet daemon's answer is not tailnet status")
+		return nil, errors.New("couldn't understand Tailscale's status")
 	}
 	self := status.Self.record(status.User[status.Self.UserID].LoginName)
 	self.Self = true
@@ -339,7 +339,7 @@ func (c *Controller) firewall(ctx context.Context) ([]runtime.HostFirewallRecord
 		return nil, errNotHere
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the firewall's input chain could not be read: %w", err)
+		return nil, fmt.Errorf("couldn't read the firewall's input rules: %w", err)
 	}
 	return []runtime.HostFirewallRecord{ReadFirewall(chain, c.Now())}, nil
 }
@@ -363,11 +363,11 @@ var filesystemMount = api.MustAdmit("HostFilesystemRecord", "properties", "mount
 func (c *Controller) filesystems(context.Context) ([]runtime.HostFilesystemRecord, error) {
 	table, err := os.ReadFile(c.MountTable)
 	if err != nil {
-		return nil, fmt.Errorf("the filesystems' space could not be read: %w", err)
+		return nil, fmt.Errorf("couldn't read the disks' free space: %w", err)
 	}
 	mounted, err := hostcore.ReadFilesystems(table, c.Statfs)
 	if err != nil {
-		return nil, fmt.Errorf("the filesystems' space could not be read: %w", err)
+		return nil, fmt.Errorf("couldn't read the disks' free space: %w", err)
 	}
 	readAt := c.Now().UTC().Format(time.RFC3339)
 	found := []runtime.HostFilesystemRecord{}
@@ -390,11 +390,11 @@ func (c *Controller) filesystems(context.Context) ([]runtime.HostFilesystemRecor
 func (c *Controller) reboot(ctx context.Context) ([]runtime.HostRebootRecord, error) {
 	scheduled, err := c.Command(ctx, hostcore.ScheduledShutdown[0], hostcore.ScheduledShutdown[1:]...).Output()
 	if err != nil {
-		return nil, fmt.Errorf("logind did not say what shutdown is scheduled: %w", err)
+		return nil, fmt.Errorf("couldn't read whether a shutdown is scheduled: %w", err)
 	}
 	reading, err := hostcore.ReadReboot(c.RebootRequired, c.Born, scheduled, c.Now())
 	if err != nil {
-		return nil, fmt.Errorf("whether the machine waits on a restart could not be read: %w", err)
+		return nil, fmt.Errorf("couldn't tell whether the server needs a restart: %w", err)
 	}
 	record, err := RebootRecord(reading)
 	if err != nil {

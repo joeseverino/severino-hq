@@ -28,7 +28,7 @@ from .approval_subjects import Declaration
 from .checks import Need, Reading
 from .derived_inputs import removals_pending
 from .inventory import record_identity
-from .projection import read_once
+from .projection import projected
 from .security import Principal, is_interactive
 lazy from .connections.rows import offered_rows
 lazy from .connections.setup import docs_url
@@ -37,10 +37,7 @@ lazy from .infrastructure import AUTHORED_KINDS
 lazy from .machines import supervision
 
 LIFECYCLE_VERBS: Final = frozenset({"start", "stop", "restart", "reset-failed", "enable"})
-
-
-def _manages():
-    return read_once("record_needs.manages", manages_through)
+_manages = projected(manages_through)
 
 
 def writable(kind: str, spec: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -91,7 +88,7 @@ PUBLIC_DNS = Need(
     "Public DNS changes are disabled on this server",
     applies=_seen_by_the_public,
 )
-SWITCHED_ON = Need("switched-on", lambda record: record.enabled, "It is disabled in HQ")
+SWITCHED_ON = Need("switched-on", lambda record: record.enabled, "Enable Managed by HQ in Edit")
 
 
 def _stays(record: ManagedResource | Declaration) -> Reading:
@@ -110,7 +107,7 @@ EDITED_HERE = Need("edited-here", lambda record: not spec_withheld(record.kind),
 OF_ITS_SOURCE = Need(
     "of-its-source",
     _as_its_source_wrote,
-    "Managed by HQ. You can only enable or disable it",
+    "HQ writes this record. You can only enable or disable it",
     applies=lambda each: (
         not each.anchors and not {each.kind, each.was.kind if each.was else each.kind} <= {*AUTHORED_KINDS}
     ),
@@ -191,7 +188,14 @@ def forgotten(record) -> bool:
 
 # What a record must meet for HQ to delete what it describes: one whose
 # connection only reads is forgotten, so its type is all there is to ask.
-REMOVABLE = (replace(acting(OperationRequest.Action.DELETE)[0], applies=lambda record: not forgotten(record)),)
+REMOVABLE = (
+    Need(
+        "hqs-to-write",
+        lambda record: (sourced := PROVIDERS[record.kind].sourced) is None or not sourced(record),
+        "HQ writes this record. You can only enable or disable it",
+    ),
+    replace(acting(OperationRequest.Action.DELETE)[0], applies=lambda record: not forgotten(record)),
+)
 
 
 def declaring(each: Declaration, author: Principal | None) -> tuple[Need, ...]:

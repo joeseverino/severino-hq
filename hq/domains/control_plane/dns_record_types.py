@@ -75,17 +75,13 @@ DNS_RECORD_TYPES: tuple[DNSRecordType, ...] = (
         "TXT",
         "TXT: text record",
         declares_service=False,
-        removal_impact=(
-            "If this is SPF, DMARC or a domain verification, mail "
-            "authentication weakens or the domain loses verification."
-        ),
         secondary=True,
     ),
     DNSRecordType(
         "MX",
         "MX: mail exchanger",
         declares_service=False,
-        removal_impact="Mail for this domain stops being delivered.",
+        removal_impact="Mail for this name may stop arriving.",
         takes_priority=True,
     ),
     DNSRecordType(

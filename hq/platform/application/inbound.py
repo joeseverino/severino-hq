@@ -53,7 +53,7 @@ from . import readings
 from .inbound_events import InboundArrival, InboundBatch, arrives_by, channel, taken_through
 from .moments import moment
 lazy from . import outbound_work, sessions
-lazy from .automation_verdict import changes_hqs_machine
+lazy from .automation_verdict import changing_hqs_machine
 lazy from .cadence import ask
 lazy from .security import Principal
 
@@ -104,7 +104,7 @@ def apply_events(batch: InboundBatch, *, principal: Principal) -> dict[str, Any]
     facts: dict[tuple[str, str], dict[str, Any]] = {}
     unwanted = 0
     # What a container's event asks while a run changes HQ's machine, that run's end asks.
-    held = CONTAINER_CHANGED if source == InboundSource.HOST and changes_hqs_machine() else None
+    held = CONTAINER_CHANGED if source == InboundSource.HOST and changing_hqs_machine() else None
     for arrived in arrivals:
         delivery = (arrived["provider"], arrived["delivery_id"])
         if delivery in stored or delivery in new:

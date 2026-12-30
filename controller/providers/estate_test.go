@@ -72,6 +72,8 @@ type estate struct {
 	held runtime.Connections
 	// declared is what HQ tells the controller at the start of a run.
 	declared runtime.ControllerRegistry
+	// plan is what HQ has a sweep read by.
+	plan runtime.SweepPlan
 	// refuse is which requests are answered 403.
 	refuse func(asked) bool
 	// live answers a request in place of the estate, where it does.
@@ -218,8 +220,11 @@ func newEstate(t *testing.T, over ...replies) *estate {
 		ACMEDir: filepath.Join(out, "acme"), ClientKey: "file", ID: estateMachine, SourceRepository: "example/app", Image: "ghcr.io/example/app:v1"}
 	e.held = e.connections()
 	e.declared = runtime.ControllerRegistry{
-		LoggingIn:         []runtime.ResourceKind{runtime.ResourceKindCaddyRoute, runtime.ResourceKindCaddyServer, runtime.ResourceKindHostPerimeter, runtime.ResourceKindHostEdgeReboot},
-		Extensions:        []runtime.AdmittedExtension{{Plugin: "ext", SourceRepository: "example/ext", SourceCommit: composedCommit}},
+		LoggingIn:  []runtime.ResourceKind{runtime.ResourceKindCaddyRoute, runtime.ResourceKindCaddyServer, runtime.ResourceKindHostPerimeter, runtime.ResourceKindHostEdgeReboot},
+		Extensions: []runtime.AdmittedExtension{{Plugin: "ext", SourceRepository: "example/ext", SourceCommit: composedCommit}},
+	}
+	e.plan = runtime.SweepPlan{
+		OptedIn:           []string{"example/app"},
 		CalendarFeeds:     runtime.CalendarFeedsPlan{Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed"}}},
 		GithubProfiles:    runtime.GitHubProfilePlan{Accounts: []string{"example"}},
 		DependencyUpdates: runtime.DependencyUpdatesPlan{Due: true, Owners: []runtime.DependencyUpdatesOwner{{Owner: "example", Repositories: []string{"example/app"}}}},
@@ -286,11 +291,20 @@ func (e *estate) connections() runtime.Connections {
 	)
 }
 
+// undialed is the controller's own client over an estate that answers for
+// every address, so none is dialed and no rule on dialing is asked.
+type undialed struct{ *runtime.HTTPClient }
+
+func (u undialed) Fetch(ctx context.Context, document runtime.Document) ([]byte, error) {
+	document.Dial = nil
+	return u.HTTPClient.Fetch(ctx, document)
+}
+
 // controller is the estate's controller as a run starts it, with nothing read.
 func (e *estate) controller() *Controller {
 	roots := x509.NewCertPool()
 	roots.AddCert(r2Server().Certificate())
-	r := New(e.env, e.held, &runtime.HTTPClient{Transport: e, Timeout: time.Minute}, roots)
+	r := New(e.env, e.held, undialed{&runtime.HTTPClient{Transport: e, Timeout: time.Minute}}, roots)
 	r.Now = func() time.Time { return estateNow }
 	r.Resolve = func(context.Context, string) (string, error) { return "192.0.2.100", nil }
 	r.Commands = &Commands{Env: e.env, Supplied: e.held,
@@ -305,19 +319,14 @@ func (e *estate) controller() *Controller {
 		"sealed|feed-school|" + calendarAddressSlot:  "https://feeds.example.com/a.ics",
 		"sealed|github-account-7|" + githubGrantSlot: `{"access": "ghu_000000000000000000000000000001", "refresh": "ghr_000000000000000000000000000001", "expires": "2999-01-01T00:00:00Z"}`,
 	}
-	r.FeedFetch = func(_ context.Context, address string, _ int64) ([]byte, error) { return e.fetched(address) }
-	r.Picture = func(_ context.Context, address string, _ int) (string, []byte, error) {
-		body, err := e.fetched(address)
-		return "image/gif", body, err
-	}
 	r.Units, r.TLS = e, e
 	return NewController(r, e.declared)
 }
 
-// declare is what HQ declares, over what the estate starts with.
-func (e *estate) declare(plan json.RawMessage) {
+// plans is what HQ plans, over what the estate starts with.
+func (e *estate) plans(plan json.RawMessage) {
 	if plan != nil {
-		if err := json.Unmarshal(plan, &e.declared); err != nil {
+		if err := json.Unmarshal(plan, &e.plan); err != nil {
 			e.t.Fatal(err)
 		}
 	}
@@ -329,7 +338,12 @@ func (e *estate) read(kind runtime.ResourceKind) runtime.KindReport {
 	if c.readers[string(kind)] == nil {
 		e.t.Fatalf("nothing reads %s", kind)
 	}
-	sweep, done := c.BeginSnapshot(e.t.Context())
+	return e.readOn(c, kind)
+}
+
+// readOn is one kind as a sweep of c's reports it.
+func (e *estate) readOn(c *Controller, kind runtime.ResourceKind) runtime.KindReport {
+	sweep, done := c.BeginSnapshot(e.t.Context(), e.plan)
 	defer done()
 	return c.readKind(sweep, c.readers[string(kind)])
 }
@@ -644,12 +658,13 @@ func (e *estate) ran(command string, stdin []byte) ([]byte, []byte, int, error) 
 func (e *estate) Reaches(machine string) bool { return machine == estateMachine }
 
 // Peer is the leaf an address serves for a name, from the chain the estate answers.
-func (e *estate) Peer(_ context.Context, domain, address string) (*x509.Certificate, error) {
+func (e *estate) Peer(_ context.Context, domain, address string, _ question) TLSPeer {
 	given, err := e.answer(asked{request: "TLS " + address + " " + domain})
 	if err != nil || given.Status != http.StatusOK {
-		return nil, &tlsReadError{reason: "connection refused"}
+		return TLSPeer{err: &tlsReadError{reason: "connection refused"}}
 	}
-	return edge.FirstCertificate(given.Body)
+	leaf, err := edge.FirstCertificate(given.Body)
+	return TLSPeer{leaf: leaf, err: err}
 }
 
 // Act asks the machine's systemd for verb on a unit.
@@ -659,22 +674,6 @@ func (e *estate) Act(_ context.Context, machine, verb, name string) error {
 		err = runtime.HTTPRefusal(given.Status)
 	}
 	return err
-}
-
-// fetched is a public address's answer, its failure as the fetchers say it.
-func (e *estate) fetched(address string) ([]byte, error) {
-	at, err := url.Parse(address)
-	if err != nil {
-		return nil, err
-	}
-	given, err := e.answer(asked{request: named("GET " + at.Host + at.RequestURI())})
-	if err != nil {
-		return nil, &ProviderError{Message: "no answer", Failure: runtime.FailureClassNetwork, Err: err}
-	}
-	if given.Status != http.StatusOK {
-		return nil, runtime.HTTPRefusal(given.Status)
-	}
-	return given.Body, nil
 }
 
 // requests is the name of each request asked, in order.
@@ -754,7 +753,7 @@ func (e *estate) sweep(group []subject, bad *fault) map[string]reading {
 	e.asked, e.fault = nil, bad
 	e.mu.Unlock()
 	c := e.controller()
-	ctx, done := c.BeginSnapshot(e.t.Context())
+	ctx, done := c.BeginSnapshot(e.t.Context(), e.plan)
 	defer done()
 	found := map[string]reading{}
 	for _, s := range group {
@@ -825,7 +824,7 @@ func answeredBadly(t *testing.T, faults func(request string, answer []byte) []sp
 				t.Run(request, func(t *testing.T) {
 					t.Parallel()
 					own := newEstate(t)
-					own.declared = at.declared
+					own.declared, own.plan = at.declared, at.plan
 					for _, bad := range faults(request, at.given[request]) {
 						bad.fault.request = request
 						own.sweptBadly(at.askers, at.good, bad, alone)

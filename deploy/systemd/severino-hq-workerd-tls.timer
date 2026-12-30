@@ -1,5 +1,5 @@
 [Unit]
-Description=Severino HQ events Worker certificate renewal
+Description=Severino HQ Events Worker certificate renewal
 
 [Timer]
 # The certificate lives nine days and is renewed with three left, so a day

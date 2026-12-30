@@ -80,8 +80,14 @@ const githubCommitMutation = `mutation($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid } }
 }`
 
+// branch makes a branch at commit, a 422 where one of its name is there.
+func (g *githubRepository) branch(ctx context.Context, name, commit string) error {
+	_, err := json201(g.api.GitCreateRefWithResponse(ctx, g.owner, g.repo, githubapi.GitCreateRefJSONRequestBody{Ref: "refs/heads/" + name, Sha: commit}))
+	return err
+}
+
 func (g *githubRepository) propose(ctx context.Context, change gitChange) (gitProposal, error) {
-	_, err := json201(g.api.GitCreateRefWithResponse(ctx, g.owner, g.repo, githubapi.GitCreateRefJSONRequestBody{Ref: "refs/heads/" + change.Branch, Sha: change.On.Commit}))
+	err := g.branch(ctx, change.Branch, change.On.Commit)
 	if httpStatus(err) == http.StatusUnprocessableEntity {
 		// Moved there where an earlier change left it, so it holds one change alone.
 		_, err = json200(g.api.GitUpdateRefWithResponse(ctx, g.owner, g.repo, "heads/"+change.Branch, githubapi.GitUpdateRefJSONRequestBody{Sha: change.On.Commit, Force: true}))
@@ -106,6 +112,11 @@ func (g *githubRepository) propose(ctx context.Context, change gitChange) (gitPr
 	if err != nil {
 		return gitProposal{}, err
 	}
+	return g.opened(ctx, change, commit)
+}
+
+// opened is the pull request of change, whose branch commit heads.
+func (g *githubRepository) opened(ctx context.Context, change gitChange, commit string) (gitProposal, error) {
 	opened, err := json201(g.api.PullsCreateWithResponse(ctx, g.owner, g.repo, githubapi.PullsCreateJSONRequestBody{Title: change.Title, Head: change.Branch, Base: change.On.Branch, Body: change.Body}))
 	made := gitProposal{Number: opened.Number, URL: opened.HTMLURL, Branch: change.Branch, Head: opened.Head.Sha}
 	if err != nil {

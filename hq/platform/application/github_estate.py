@@ -61,7 +61,7 @@ from .labels import say
 from .moments import Span, when
 from .projection import iso, projected, read_once
 from .sequence_steps import Step
-from .tables import Cell, Said
+from .tables import Below, Cell, Said
 from .thresholds import Threshold
 from .tone import Phrase, Severity, Tone
 from .ui import counted
@@ -187,20 +187,26 @@ def laid[R: (PullRequestRecord, RepositoryRecord, WorkflowRunRecord)](
     return record.model_copy(update={member: list(runs.values()), "failures": failures})
 
 
+def _failed_as(row: Cell, why: str) -> Cell:
+    """``row``, which names what failed, with why behind its fold: a tool's
+    own output (``failing_said``), quoted as it was written."""
+
+    return replace(row, below=(Below("", readout=why),)) if why and why != NO_CAUSE else row
+
+
 def workflow_run(run: WorkflowRunRecord) -> tuple[Said, ...]:
     """One ``github.workflow_run`` record, as a row of a repository's panel:
-    the workflow, its failing jobs and why (``failing_said``), what it came
-    to (or where it is while it has not finished) in its tone, then its
-    branch, commit and age."""
+    the workflow, its failing jobs, what it came to (or where it is while it
+    has not finished) in its tone, then its branch, commit and age, over why
+    they failed (``_failed_as``)."""
 
     said = run.conclusion or run.status
     state = check_state(said) if said else None
     failing = [job.name for job in run.jobs if job.conclusion in FAILING_CONCLUSIONS]
+    failed, why = failing_said(failing, run.failures)
     named = Cell(run.name or "Workflow").leading_to(web_url(run.url))
     return (
-        named.beside(
-            str(dotted(*failing_said(failing, run.failures))), Phrase(state.word, state.tone) if state else None
-        ),
+        _failed_as(named.beside(failed, Phrase(state.word, state.tone) if state else None), why),
         str(dotted(run.branch, short_commit(run.sha), _age(run.created_at))),
     )
 
@@ -214,11 +220,12 @@ def _age(stamp: datetime | None) -> str:
 def _pull_row(pull: PullRequestRecord, *details: str, age: str) -> tuple[Said, ...]:
     """A pull request as a row: its title leading to it on GitHub, its number
     first in the detail, then ``details``, what it waits for, its failing
-    checks and why, and how its checks stand."""
+    checks and how its checks stand, over why they failed (``_failed_as``)."""
 
     checks = pull_checks(pull)
-    said = str(dotted(f"#{pull.number}", *details, *checks.waits, checks.failing, checks.why))
-    return Cell(pull.title).leading_to(web_url(pull.url)).beside(said, Phrase(checks.badge, checks.tone)), age
+    said = str(dotted(f"#{pull.number}", *details, *checks.waits, checks.failing))
+    named = Cell(pull.title).leading_to(web_url(pull.url)).beside(said, Phrase(checks.badge, checks.tone))
+    return _failed_as(named, checks.why), age
 
 
 class PullChecks(NamedTuple):
@@ -364,11 +371,14 @@ class Repository:
     def _aside(self) -> frozenset[int]:
         """The runs told since the read that may say nothing of the commit
         they ran at, by id: GitHub's own, or one dispatched, which may check
-        another commit. The read, which has a run's title, says which."""
+        another commit. The read, which has a run's title, says which; one
+        dispatched on another branch never says anything of this one."""
 
-        read = {run.id for run in _runs().get(self.name, ())}
-        told = (run for _, run in _of_record(self.told, WorkflowRunRecord))
-        return frozenset(run.id for run in told if run.event in _MAY_BE_ASIDE) - read
+        read = _runs().get(self.name, ())
+        told = [run for _, run in _of_record(self.told, WorkflowRunRecord)]
+        may = {run.id for run in told if run.event in _MAY_BE_ASIDE} - {run.id for run in read}
+        apart = (run for run in read if run.event == "workflow_dispatch" and run.branch != self.record.default_branch)
+        return frozenset(may) | {run.id for run in apart}
 
     @property
     def told(self) -> Mapping[str, tuple[Told, ...]]:
@@ -529,8 +539,8 @@ class Repository:
         unread = [part.label for part in missing if part.name not in self.unoffered]
         return str(
             dotted(
-                f"{', '.join(unread)} not read" if unread else "",
-                f"{', '.join(unoffered)} not offered" if unoffered else "",
+                f"Not read: {', '.join(unread)}" if unread else "",
+                f"Not offered: {', '.join(unoffered)}" if unoffered else "",
             )
         )
 
@@ -973,15 +983,17 @@ def _tell_deployment(deployments: list[Deployment], fact: Deployment, at: dateti
     deployments.insert(0, fact.model_copy(update=status))
 
 
+@projected
+def _by_key() -> dict[RepositoryKey, Repository]:
+    return {repository_key(name): repo for name, repo in repositories().items()}
+
+
 def repository_for(url: str) -> Repository | None:
     """The repository a URL or an ``owner/name`` names, however its case is
     written, when the App reads it."""
 
-    def load() -> dict[RepositoryKey, Repository]:
-        return {repository_key(name): repo for name, repo in repositories().items()}
-
     key = repository_key(url)
-    return read_once("github_estate.by_key", load).get(key) if key else None
+    return _by_key().get(key) if key else None
 
 
 def last_push(record: Any) -> datetime | None:

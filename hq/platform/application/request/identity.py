@@ -14,6 +14,8 @@ from .. import tailnet
 from ..linked_accounts import SIGNED, linked_login, tailnet_agreement
 lazy from .. import agent_devices
 lazy from ..agent_devices import DeviceStanding
+lazy from ..role_choices import Role
+lazy from ..roles import role_of
 lazy from ..security import AGENT_SURFACES, Principal
 
 # The agreement single sign-on proves: the tailnet owner is the account it signed in.
@@ -36,8 +38,8 @@ class Identity:
     signed_in_by: str = ""
     provider: str = ""
     groups: tuple[str, ...] = ()
-    staff: bool = False
-    superuser: bool = False
+    # Their role in HQ, in its own word.
+    role: str = ""
     last_sign_in: datetime | None = None
     token_expires: str = ""
     provider_principal: str = ""
@@ -169,8 +171,7 @@ def _person(user) -> dict[str, Any]:
         "email": user.email,
         "full_name": user.get_full_name().strip(),
         "groups": tuple(user.groups.values_list("name", flat=True)),
-        "staff": user.is_staff,
-        "superuser": user.is_superuser,
+        "role": Role(role).label if (role := role_of(user)) else "",
         "last_sign_in": user.last_login,
     }
 

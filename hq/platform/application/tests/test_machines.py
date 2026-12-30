@@ -74,7 +74,7 @@ class WhoeverSweptTests(TestCase):
 
 
 class DeclareFromWhatHQKnowsTests(TestCase):
-    """ "Add this machine to HQ" opens a form holding the name and addresses HQ has."""
+    """ "Add machine details" opens a form holding the name and addresses HQ has."""
 
     def test_the_form_opens_holding_the_seed_and_saving_it_returns_to_the_machine_it_declares(self):
         operator(self.client)
@@ -165,19 +165,19 @@ class NamesTests(TestCase):
         managing_everything()
 
     def test_a_name_s_parts_say_where_each_leads_and_what_nothing_supplies_says_so(self):
-        declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "10.9.9.9"})
+        declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "203.0.113.9"})
 
         bare, supplied = (row.cells for row in names_table(a_machine("site.test", "bare.test")).rows)
 
         # Declared once at most, its page is that record's, so it grows no band of them.
         self.assertNotIn("identity", by_id(a_machine("site.test")))
         # The answer, never the name its row already is.
-        self.assertEqual((supplied[0].text, supplied[2].text), ("site.test", "10.9.9.9"))
+        self.assertEqual((supplied[0].text, supplied[2].text), ("site.test", "203.0.113.9"))
         self.assertIn("site-dns", supplied[2].url)
         self.assertEqual([cell.text for cell in bare[1:5]], [DoesNotApply()] * 4)
 
     def test_a_part_with_an_open_problem_says_its_worst_in_its_tone(self):
-        declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "10.9.9.9"})
+        declare("site-dns", "adguard.rewrite", {"domain": "site.test", "answer": "203.0.113.9"})
         worst = {"claim": "does not answer", "tone": "serious"}
 
         def about(url, _principal):
@@ -188,7 +188,7 @@ class NamesTests(TestCase):
 
         said = next(iter(row[2].parts)).status
         self.assertEqual((said.words, said.parts[0].tone, said.pill), ("does not answer", "serious", False))
-        self.assertEqual(row[2].link.label, "10.9.9.9")
+        self.assertEqual(row[2].link.label, "203.0.113.9")
         self.assertIn("site-dns", row[2].url)
 
     def test_the_busiest_name_is_first_and_traffic_is_a_column_only_once_one_of_them_is_measured(self):

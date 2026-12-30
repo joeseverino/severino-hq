@@ -67,18 +67,18 @@ repository. This one names none of them: it holds the contract they meet at
 | :--- | :--- | :--- |
 | [Cloudflare API](docs/Connections.md#cloudflare-api) | Domains, DNS, visits, tunnels, Workers, and more | DNS, TLS, and more |
 | [Portainer](docs/Connections.md#portainer) | Containers, images, networks, volumes, load | Start, stop, restart |
-| [Tailscale](docs/Connections.md#tailscale) | Devices, users, access policy, DNS, settings | Devices, access policy |
 | [SSH](docs/Connections.md#ssh) | Caddy sites, open ports, logins, restarts due | Caddy sites, certificates |
+| [Tailscale](docs/Connections.md#tailscale) | Devices, users, access policy, DNS, settings | Devices, access policy |
 | [AdGuard Home](docs/Connections.md#adguard-home) | DNS records, devices, lookups, settings | DNS records |
 | [GitHub App](docs/Connections.md#github-app) | Repositories, pull requests, workflows, and more | Pull requests, deploys, an account someone connected |
 | [1Password](docs/Connections.md#1password) | Credentials kept there | Certificates |
 | [ACME certificate authority](docs/Connections.md#acme-certificate-authority) | Nothing | Certificates |
 | [Cloudflare R2 backups](docs/Connections.md#cloudflare-r2-backups) | The newest backup copy | Adds backup copies |
-| [Cloudflare inbound events](docs/Connections.md#cloudflare-inbound-events) | Other providers' events | Nothing, only reads |
+| [Events Worker](docs/Connections.md#events-worker) | Other providers' events | Nothing, only reads |
 | [Forgejo](docs/Connections.md#forgejo) | Your servers' sites in git | Your servers' sites in git |
 | Ansible | Playbooks and their runs | What a playbook changes |
 | Calendar feeds | Events | Nothing, only reads |
-| Pocket ID | Clients, settings | HQ's own API |
+| Pocket ID | Clients, settings | HQ's own API, sign-in addresses |
 | HQ's own machine | Firewall, disk, restarts due, HQ's units | HQ's units |
 | National Weather Service | Forecast and alerts | Nothing, only reads |
 | Public registries | Domains, addresses, images, vulnerabilities | Nothing, only reads |
@@ -87,7 +87,7 @@ repository. This one names none of them: it holds the contract they meet at
 
 Not yet:
 
-- **A git host other than github.com.** With Forgejo, GitLab or GitHub Enterprise Server, HQ edits no file and opens no pull request.
+- **A git host other than github.com for more than sites.** On Forgejo HQ keeps your sites, and no other file. It works with neither GitLab nor GitHub Enterprise Server.
 - **Single sign-on other than through Pocket ID.** Without it, people sign in with a password and agents have no MCP.
 - **A reverse proxy other than Caddy.** HQ neither reads nor changes its sites.
 - **Containers with no Portainer in front of them**, or on Kubernetes.

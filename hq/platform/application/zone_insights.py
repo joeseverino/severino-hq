@@ -78,7 +78,7 @@ def services(zone) -> ZoneInsight | None:
         detail = ended(f"Handled at {', '.join(handlers)}") if handlers else "Nothing answers there."
     else:
         value = counted(len(members), "service")
-        detail = ended(str(dotted(*urgencies(service.tone for service in inside)))) or "All set up."
+        detail = ended(str(dotted(*urgencies(service.tone for service in inside)))) or "No problems found."
         open_to = _audiences(inside)
     # A count, with the list one click beneath it: the number opens onto the
     # whole list, and ``url`` reaches a page that does the same job.
@@ -190,7 +190,8 @@ def email(zone) -> ZoneInsight | None:
     overview = mail_overview(zone)
     receiving = overview.part("receiving")
     mail = receiving.records
-    spf, dmarc = overview.part("sending").records, overview.part("enforcing")
+    sending, dmarc = overview.part("sending"), overview.part("enforcing")
+    spf = sending.records
 
     if not (mail or spf or dmarc.records):
         return ZoneInsight(
@@ -211,7 +212,13 @@ def email(zone) -> ZoneInsight | None:
     sentences = []
     if not mail:
         sentences.append("A null MX says it takes no mail." if refuses else "No server accepts mail for this domain.")
-    sentences.append("SPF is published." if spf else "No SPF record.")
+    sentences.append(
+        "No SPF record."
+        if not spf
+        else "SPF allows no sender."
+        if overview.spf and overview.spf.unlisted == "-" and not overview.spf.senders
+        else sending.detail
+    )
     sentences.append(
         ended(f"DMARC {overview.dmarc_policy.does if overview.dmarc_policy else 'published'}")
         if overview.dmarc_record

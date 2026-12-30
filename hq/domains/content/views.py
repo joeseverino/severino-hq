@@ -73,7 +73,7 @@ class _ContentSectionView(ListPageMixin, TemplateView):
     new_type = ""
     table_empty = "No writeups or pages yet."
     table_selectable = True
-    table_search_placeholder = "Search titles, topics, tags, and notes…"
+    table_search_placeholder = "Search titles and tags…"
 
     @override
     def get_page_actions(self):
@@ -307,4 +307,4 @@ class ContentDeleteView(ContentPage, RecordDeleteMixin, DeleteView):
 
     @override
     def consequences(self):
-        return deletes(self.object.title, "from HQ permanently. The published page and its vault note stay.")
+        return deletes(self.object.title, "from HQ permanently. The published page and its Obsidian note stay.")

@@ -8,11 +8,11 @@ seed can ask for a run knowing only its id.
 """
 
 import hashlib
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from itertools import count
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -35,7 +35,7 @@ from hq.domains.control_plane.models import (
 from hq.domains.control_plane.observations.automation import AutomationLoginRecord
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import HEALTH_KIND
-from hq.domains.control_plane.observations.portainer import STACK_KIND
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, STACK_KIND
 from hq.domains.control_plane.playbook_models import AdoptedCatalog, SourceProposal
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -147,21 +147,22 @@ PROCEDURES = (
         {
             "id": CACHE_FLUSH,
             "effect": "infrastructure_change",
+            "privilege": "app_admin",
             "timeout_seconds": 300,
             "retry": "observe_first",
-            "recovery": ["The cache refills as it is read. If it stays empty, its service's journal says why."],
+            "recovery": ["The caches refill."],
         },
-        title="Empty a cache",
-        preconditions=["The cache's service is running on the machine."],
-        verification=["The cache reports no entries."],
+        title="Clear a cache",
+        preconditions=["No build or transcode is running."],
+        verification=["The cache holds nothing older than a day."],
         argument_spec={
-            "short_description": "Empty one cache",
+            "short_description": "Clear one cache",
             "options": {
                 "cache": {
                     "type": "str",
-                    "choices": ["web", "api"],
-                    "default": "web",
-                    "description": "The cache to empty.",
+                    "choices": ["docker", "jellyfin"],
+                    "default": "docker",
+                    "description": "Docker's build cache, or Jellyfin's transcodes.",
                 }
             },
         },
@@ -174,11 +175,11 @@ PROCEDURES = (
             "effect": "read",
             "timeout_seconds": 60,
             "retry": "safe",
-            "recovery": ["Nothing changes, so nothing needs recovering."],
+            "recovery": ["Nothing to recover."],
             "readings": ["host.filesystem", "host.health"],
             "inputs": {"mount": {"pattern": "^/[A-Za-z0-9/_.-]*$", "max_length": 200}},
         },
-        title="Report a mount's use",
+        title="Report disk use",
         preconditions=["The mount point exists on the machine."],
         verification=["The report names the mount's size and use."],
         argument_spec={
@@ -192,10 +193,10 @@ PROCEDURES = (
         {
             "id": PACKAGE_UPGRADE,
             "effect": "infrastructure_change",
-            "privilege": "package_admin",
+            "privilege": "host_admin",
             "timeout_seconds": 1800,
             "retry": "never",
-            "recovery": ["Pin the package back to its last version and restart what uses it."],
+            "recovery": ["Pin the package back to its last version."],
         },
         title="Upgrade packages",
         preconditions=["The machine's package index is reachable."],
@@ -219,11 +220,11 @@ PROCEDURES = (
             "effect": "read",
             "timeout_seconds": 60,
             "retry": "safe",
-            "recovery": ["Nothing to recover. It only reads, so run it again."],
+            "recovery": ["Nothing to recover."],
             "investigates": ["reboot-pending"],
             "readings": ["host.boot"],
         },
-        title="Check a machine came back",
+        title="Check a machine after a restart",
         argument_spec={"short_description": "Read how the machine started", "options": {}},
     ),
 )
@@ -242,7 +243,7 @@ def _files(procedures: Iterable[dict[str, Any]]) -> dict[str, str]:
 
 # The profiles of the worker's logins: the read account's, and each
 # privilege a commit of the example repository names.
-PROFILES = ("read", "cache_admin", "package_admin")
+PROFILES = ("read", "app_admin", "host_admin")
 
 
 def _reaches() -> list[dict[str, str]]:
@@ -303,25 +304,26 @@ def _renamed(procedure: dict[str, Any], name: str, **found: Any) -> dict[str, An
 
 
 _FLUSH, _REPORT, _UPGRADE, _VERIFY = PROCEDURES
-# The newest commit: emptying a cache escalates now, the disk role grows a
+# The newest commit: clearing a cache escalates now, the disk role grows a
 # procedure that frees space, so adopting it widens what a run may do, and
 # the upgrade leaves the repository; reading a mount's use stays as it is.
 WIDENED = (
-    _moved(_FLUSH, declared={"privilege": "cache_admin"}),
+    _moved(_FLUSH, declared={"privilege": "host_admin"}),
     _REPORT,
     _renamed(
         _REPORT,
         "disk_cleanup",
         declared={
             "effect": "infrastructure_change",
+            "privilege": "host_admin",
             "retry": "never",
             "timeout_seconds": 600,
-            "recovery": ["Deleted files are gone; restore any still needed from the machine's last backup."],
+            "recovery": ["Restore what was needed from the last backup."],
             "fixes": ["filesystem-nearly-full"],
         },
         title="Free space on <mount>",
-        preconditions=["The mount point exists on the machine, and its old logs and caches may be deleted."],
-        verification=["The mount has more free space than before the run."],
+        preconditions=["The mount's old logs and caches may be deleted."],
+        verification=["The mount has more free space."],
         roles=[
             {
                 **_REPORT["roles"][0],
@@ -435,6 +437,7 @@ def _at_commit(name: str, playbook: str, hosts: tuple[str, ...], **declared: Any
         playbook,
         {
             "effect": "infrastructure_change",
+            "privilege": "host_admin",
             "timeout_seconds": 900,
             "retry": "observe_first",
             **declared,
@@ -463,9 +466,9 @@ def _apply(hosts: tuple[str, ...]) -> dict[str, Any]:
         recovery=["Run it again; each app converges to its pins."],
         fixes=["container-image-update"],
         readings=["apps.pull", "apps.receipt"],
-        delegates_to=[] if EDGE in hosts else [EDGE],
+        privilege="app_admin",
         **_VARIABLES,
-        title="Apply the apps' pins",
+        title="Deploy app updates",
         verification=["Each app runs the image its Compose file pins."],
         words="Apply the apps at one commit",
     )
@@ -488,9 +491,10 @@ _RESTART = procedure(
     {
         "id": "homelab.restart",
         "effect": "infrastructure_change",
+        "privilege": "host_admin",
         "timeout_seconds": 900,
         "retry": "observe_first",
-        "recovery": ["Start the machine from its console if it does not answer again."],
+        "recovery": ["Start it from its console."],
         "fixes": ["reboot-pending"],
     },
     title="Restart for a waiting update",
@@ -514,6 +518,7 @@ _SCHEDULE_RESTART = procedure(
     {
         "id": "homelab.restart_schedule",
         "effect": "infrastructure_change",
+        "privilege": "host_admin",
         "timeout_seconds": 300,
         "retry": "safe",
         "recovery": ["Cancel it on the machine with shutdown -c."],
@@ -542,7 +547,7 @@ def _applying(person: Principal, host: str) -> None:
         host,
         person,
         timedelta(hours=2),
-        _reported(APPLIED),
+        _reported(released("forgejo", APPLY_REVISION, also=("immich",))),
         approver=person,
         parameters={"revision": APPLY_REVISION},
     )
@@ -554,7 +559,7 @@ def released_elsewhere(person: Principal, app: str) -> None:
     there, so the pull left every app it states as it ran."""
 
     revision = hexed("apps", app, length=40)
-    others = [{**release, "changed": False} for release in RELEASES if release["project"] != app]
+    others = [release for release in _running() if release["project"] != app]
     unmoved = Ended(
         Ending.SUCCEEDED,
         events=(("Fetch the commit", "ok", ""), ("Keep each app that runs as the commit says", "ok", "")),
@@ -605,7 +610,6 @@ PINNED_HEAD = hexed("playbooks", "pinned head", length=40)
 _SETUP_CHANGED = "Rotate the journal by size (#42)"
 _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
 _HELD_HEAD = uuid5(NAMESPACE_URL, "https://example.com/held-head")
-_UNTOLD_HEAD = uuid5(NAMESPACE_URL, "https://example.com/untold-head")
 _APPLYING_HEAD = uuid5(NAMESPACE_URL, "https://example.com/applying-head")
 _ASKED_HEAD = uuid5(NAMESPACE_URL, "https://example.com/asked-head")
 _SETTING_HEAD = uuid5(NAMESPACE_URL, "https://example.com/setting-head")
@@ -676,8 +680,8 @@ def _source_read() -> None:
 
     known = next(record for record in amend(REPOSITORY_KIND) if record["repository"] == "example/homelab")
     read = {**known, "repository": SOURCE_REPOSITORY, "url": f"https://github.com/{SOURCE_REPOSITORY}", "history": []}
-    # Its firewall is a list there, beside the playbook that sets it up.
-    amend(REPOSITORY_KIND, read, change={"firewalls": []}, repository=known["repository"])
+    # Its firewall is a list there, beside the playbook that sets it up, and its forms.
+    amend(REPOSITORY_KIND, read, change={"firewalls": [], "forms": []}, repository=known["repository"])
     _head_read(HOST_REVISION, "Preview host.yml at each head of main (#40)")
 
 
@@ -711,7 +715,7 @@ def _apps_beside(person: Principal, *unread: str) -> None:
 def _edge_released(person: Principal, revision: str, ago: timedelta, *unread: str) -> None:
     """The edge machine's apps released ``ago`` at ``revision``, and each of ``unread``, which HQ knows no release of, not."""
 
-    said = {**RELEASES[-1], "changed": False}
+    said = _running()[-1]
     apps = [{**said, "project": app, "service": app, "image": image} for app, _ports, image in EDGE_CONTAINERS]
     apps += [{**said, "project": app, "service": app, "result": "failed"} for app in unread]
     readings = {"apps.pull": apps, "apps.receipt": [_receipt(revision, apps)]}
@@ -727,12 +731,12 @@ def _release_ran(
     _asked(manifest, host, person, ago, ended, approver=person, parameters={"revision": revision})
 
 
-def _heads_previewed(
+def heads_previewed(
     person: Principal,
     ended: Ended,
     *,
     releases: bool = False,
-    unread: tuple[str, ...] = (),
+    unread: bool = False,
     composed: bool = False,
     settings: bool = False,
     adopts: bool = False,
@@ -741,7 +745,7 @@ def _heads_previewed(
     """The procedure HQ previews at each head adopted by ``person`` on the
     server, and HQ's own preview ended as ``ended`` at the head before the
     newest and again at the newest, which changed what its unit sets up and
-    asked for no adoption; given ``releases``, apps of both machines too (``CHANGED_APPS``), beside those ``unread``,
+    asked for no adoption; given ``releases``, apps of both machines too (``CHANGED_APPS``), beside, given ``unread``, one HQ knows no release of,
     and given ``composed``, by their Compose files; given ``settings``, the two change an app's setting and then its words instead (``SETTING``); given
     ``adopts``, the newest changes HQ's playbooks too: its own role, and what the cache flush escalates to; given
     ``varies``, a variables file every playbook reads."""
@@ -754,7 +758,7 @@ def _heads_previewed(
     # HQ previews a head by itself only from a commit a run of its playbook started at.
     _head_ran(person, HOST_REVISION, _reported(HOST_CHANGES), check=True, ago=timedelta(hours=22))
     if releases:
-        _apps_beside(person, *unread)
+        _apps_beside(person, *((UNREAD_APP,) if unread else ()))
     previews = OperationRequest.objects.filter(
         resource__key=resource_key(HOST_APPLY), state=OperationRequest.State.QUEUED
     )
@@ -777,7 +781,7 @@ def _heads_previewed(
         )
         found = _host_catalog(head, *also, **changed, **moved)
         if widens:
-            flush = {CACHE_FLUSH: {"privilege": "cache_admin"}}
+            flush = {CACHE_FLUSH: {"privilege": "host_admin"}}
             found["procedures"] = [
                 _moved(each, declared=flush.get(each["declaration"]["id"])) for each in found["procedures"]
             ]
@@ -789,12 +793,6 @@ def _heads_previewed(
             _carry_out(run, scan.created_at, _reported(ended))
         # While its records still tell of it, before the next head takes its place.
         date_instances()
-
-
-def heads_in_sync(person: Principal) -> None:
-    """The procedure HQ previews at each head adopted by ``person``, its machine as the newest head says."""
-
-    _heads_previewed(person, HOST_IN_SYNC)
 
 
 def previewed(wrote: str, *recaps: dict[str, Any]) -> Ended:
@@ -836,8 +834,8 @@ def scan_waits(owner, head: str, subject: str) -> None:
 
 
 def head_applying(person: Principal, stand: str) -> None:
-    """HQ's preview of the newest head passed with changes
-    (``_heads_previewed``), and the apply ``person`` pressed from it four
+    """From HQ's preview of the newest head passed with changes
+    (``heads_previewed``), the apply ``person`` pressed from it four
     minutes ago runs on the server while ``stand`` is "applying" or failed
     ("apply-failed"); else it is done, and the release of the apps that head
     changes stands as ``stand`` says: under way, done, failed, failed and
@@ -859,7 +857,6 @@ def head_applying(person: Principal, stand: str) -> None:
         "release-replaced": lambda: _releaser_moved(person),
     }
     with numbered(_APPLYING_HEAD):
-        _heads_previewed(person, HOST_CHANGES, releases=stand != "applying")
         run = _applied_from(_previews().latest("created_at"), person)
         at, began = run.created_at, _working(((HOST_TASK, "started", ""),))
         if stand == "release-unnamed":
@@ -947,14 +944,12 @@ def head_barred(person: Principal) -> None:
         _carry_out(run, run.created_at, _reported(HOST_APPLIED))
 
 
-def head_asked(person: Principal, *, composed: bool = False) -> None:
-    """HQ's preview of the newest head passed with changes
-    (``_heads_previewed``) since ``person`` last applied the playbook, and the
-    agent's apply of it, with the release of the apps it changes, is held."""
+def head_asked(person: Principal) -> None:
+    """``person`` last applied the playbook before HQ previewed the newest head
+    (``heads_previewed``), and the agent's apply of it, with the release of the apps it changes, is held."""
 
     agent = token_principal(CLAIMS, MCP_INTERFACE)
     with numbered(_ASKED_HEAD):
-        _heads_previewed(person, BOTH_CHANGE if composed else HOST_CHANGES, releases=True, composed=composed)
         manifest, ago, at = operation_registry()[HOST_APPLY], timedelta(hours=20), {"revision": HOST_REVISION}
         _asked(manifest, MACHINE, person, ago, _reported(DONE), approver=None, parameters=at)
         with doors.mcp():
@@ -967,50 +962,34 @@ def app_ahead_of_setup(person: Principal) -> None:
     """The newest head changes what sets both machines up and an app of each
     (``head_asked``), and a head since, which no playbook reads, a third app."""
 
-    head_asked(person, composed=True)
+    heads_previewed(person, BOTH_CHANGE, releases=True, composed=True)
+    head_asked(person)
     _head_read(PINNED_HEAD, "Mount Jellyfin's library read-only (#43)", SETTING_APP)
     found = _host_catalog(PINNED_HEAD, _apply((MACHINE, EDGE)), **_SETUP, **_COMPOSED, **SETTING)
     _scanned("example-scan-pinned", found, "Read the playbooks.", timedelta(minutes=30))
 
 
-def head_unread(person: Principal) -> None:
-    """HQ's preview of the newest head passed with changes, for ``person`` to
-    apply, the edge machine releasing an app HQ knows no release of."""
-
-    with numbered(_APPLYING_HEAD):
-        _heads_previewed(person, HOST_CHANGES, releases=True, unread=(UNREAD_APP,))
-
-
 def setting_changed(person: Principal) -> None:
     """An app's setting changed at the head before the newest and its words
-    at the newest (``_heads_previewed``), its image as it runs and its setup
+    at the newest (``heads_previewed``), its image as it runs and its setup
     in sync: its release waits for ``person``, and the agent's ask of it is held."""
 
     agent = token_principal(CLAIMS, MCP_INTERFACE)
     with numbered(_SETTING_HEAD):
-        _heads_previewed(person, HOST_IN_SYNC, releases=True, settings=True)
+        heads_previewed(person, HOST_IN_SYNC, releases=True, settings=True)
         asked = {"repository": SOURCE_REPOSITORY, "app": SETTING_APP, "head_sha": NEWEST_HEAD}
         with doors.mcp():
             observe(agent)
             doors.held(run_capability(APPLY_UPDATE, asked, principal=agent, idempotency_key="example-apply-setting"))
 
 
-def head_untold(person: Principal) -> None:
-    """HQ's preview of the newest head passed (``_heads_previewed``), its
-    recap left out of its worker's report, so nothing says what would change."""
-
-    with numbered(_UNTOLD_HEAD):
-        _heads_previewed(person, HOST_UNTOLD)
-
-
 def head_superseded(person: Principal) -> None:
-    """HQ's own preview failed at the newest head (``_heads_previewed``),
-    and ``person``'s preview at it passed since, saying nothing would change.
+    """``person``'s preview at the newest head passed since HQ's own failed
+    there (``heads_previewed``), saying nothing would change.
     A head since moves only an app's pin, which nothing HQ runs reads: it
     waits for no adoption and is previewed by nobody."""
 
     with numbered(_HEADS):
-        _heads_previewed(person, HOST_PREVIEW_FAILED)
         _asked(
             operation_registry()[HOST_APPLY],
             MACHINE,
@@ -1028,18 +1007,10 @@ def head_superseded(person: Principal) -> None:
         raise RuntimeError("A head that moves only a released app's pin was previewed, or waits to be adopted.")
 
 
-def head_preview_failed(person: Principal) -> None:
-    """HQ's own preview failed at the newest head (``_heads_previewed``), and nobody ran another."""
-
-    with numbered(_HEADS):
-        _heads_previewed(person, HOST_PREVIEW_FAILED)
-
-
-def head_previewing(person: Principal) -> None:
+def head_previewing() -> None:
     """HQ's preview of a head that landed two minutes ago is running, the one before it with nothing left to apply."""
 
     with numbered(_HEADS):
-        _heads_previewed(person, HOST_IN_SYNC)
         _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)")
         found = _host_catalog(PINNED_HEAD, **{SETUP_ROLE: "changed again"})
         scan = _scanned("example-scan-previewing", found, "Read the playbooks.", timedelta(minutes=2))
@@ -1059,12 +1030,11 @@ HELD: Mapping[str, Mapping[str, Any]] = {
 }
 
 
-def head_held(person: Principal, by: str = "") -> None:
+def head_held(by: str = "") -> None:
     """A head that landed two minutes ago as ``HELD`` says of ``by``: no
-    preview of it runs until ``person`` asks for one."""
+    preview of it runs until a person asks for one."""
 
     with numbered(_HELD_HEAD):
-        _heads_previewed(person, HOST_IN_SYNC)
         _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)", **HELD[by])
         if by == "-unread":
             amend(REPOSITORY_KIND, change={"moves": None}, repository=SOURCE_REPOSITORY)
@@ -1078,24 +1048,10 @@ def _previews() -> QuerySet[OperationRequest]:
     return OperationRequest.objects.filter(resource__key=resource_key(HOST_APPLY), input__check=True)
 
 
-def head_change_waits(person: Principal) -> None:
-    """The newest head changes the machines, their apps and HQ's own
-    playbooks, and HQ's preview of it passed (``_heads_previewed``): one
-    approval of ``person`` for all three."""
+def head_lands_unread() -> None:
+    """A head HQ has yet to preview, there since the newest it did."""
 
-    with numbered(_STALE):
-        _heads_previewed(person, HOST_CHANGES, releases=True, adopts=True)
-
-
-def head_changes_sites(person: Principal, *, lands: bool) -> None:
-    """The newest head changes the machines, their apps and the Caddyfile of
-    both, which the playbooks' repository holds (``site_steps.with_setup``);
-    given ``lands``, one HQ has yet to preview is there since."""
-
-    with numbered(_STALE):
-        _heads_previewed(person, HOST_CHANGES, releases=True)
-        if lands:
-            _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)")
+    _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)")
 
 
 def head_releases(person: Principal) -> None:
@@ -1110,21 +1066,6 @@ def head_releases(person: Principal) -> None:
     _carry_out(release, at, _working(((PULL_TASK, "started", f"{CHANGED_APPS[0]}: pull (1 of 2)"),)))
 
 
-def head_varies(person: Principal) -> None:
-    """The newest head changes the machines, their apps and a variables file
-    every playbook reads, and HQ's preview of it passed."""
-
-    with numbered(_STALE):
-        _heads_previewed(person, HOST_CHANGES, releases=True, varies=True)
-
-
-def head_rejected(person: Principal) -> None:
-    """That preview (``head_change_waits``) turned down by ``person``, who said why."""
-
-    head_change_waits(person)
-    reject_preview(person, "Restarts the resolver before its standby is up.")
-
-
 def reject_preview(person: Principal, reason: str) -> None:
     """HQ's newest preview turned down by ``person``, for ``reason``."""
 
@@ -1133,21 +1074,11 @@ def reject_preview(person: Principal, reason: str) -> None:
         _ran(REJECT_PREVIEW, asked, principal=person, key="example-reject-head")
 
 
-def head_adoption_waits(person: Principal) -> None:
-    """The newest head changes HQ's own playbooks and nothing on the
-    machines, so its adoption alone waits for ``person``."""
-
-    with numbered(_STALE):
-        _heads_previewed(person, HOST_IN_SYNC, adopts=True)
-
-
 def head_previewed_then_adopted(person: Principal) -> None:
-    """HQ's preview of a head that changes its playbook passed, and ``person``
-    adopted that change on its own: HQ previewed the head again at the
+    """``person`` adopted what a previewed head changes of its playbook on its own: HQ previewed the head again at the
     playbook as adopted now, and that preview passed with changes."""
 
     with numbered(_STALE):
-        _heads_previewed(person, HOST_CHANGES, adopts=True)
         scan = SourceProposal.objects.latest("pk").operation
         _adopt(scan, person)
         adopted_at = scan.created_at + timedelta(hours=1)
@@ -1159,7 +1090,7 @@ def head_previewed_then_adopted(person: Principal) -> None:
 def date_instances() -> None:
     """Each workflow instance opened and ended when its work says, which a set dates after HQ filed it."""
 
-    # One done ends again as its steps say, once they are dated too, as does
+    # One done or failed ends again as its steps say, once they are dated too, as does
     # one whose later steps are another's runs: each that its name says and its
     # records tell of now. One another took the place of keeps the steps it ended with.
     workflows, newest = {each.name: each for each in declared()}, {row.name: row for row in rows()}
@@ -1167,7 +1098,8 @@ def date_instances() -> None:
         again = [
             row.pk
             for row in newest.values()
-            if row.ended_as == WorkflowEnd.DONE or (row.ended_at and workflows[row.workflow].beside)
+            if row.ended_as in (WorkflowEnd.DONE, WorkflowEnd.FAILED)
+            or (row.ended_at and workflows[row.workflow].beside)
             if workflows[row.workflow].being(row) is not None
         ]
     WorkflowInstance.objects.filter(pk__in=again).update(ended_at=None, ended_as=None, steps=[])
@@ -1370,8 +1302,6 @@ class Ended:
     ending: Ending
     message: str = ""
     events: Events = ()
-    # The machine each task that was delegated acted on, by the task.
-    delegated: Mapping[str, str] = frozendict()
     # The readings its playbook stated on its machine, by kind (``RunStated``).
     readings: dict[str, list[dict[str, Any]]] | None = None
     # What its playbook wrote of what it changes on its machine (``RunPreview``).
@@ -1380,21 +1310,18 @@ class Ended:
     left_out: str = ""
 
 
-def _events(host: str, events: Events, delegated: Mapping[str, str] = frozendict()) -> list[RunEvent]:
-    found = []
-    for task, outcome, said, *warned in events:
-        event = RunEvent(
-            host=delegated.get(task, host),
+def _events(host: str, events: Events) -> list[RunEvent]:
+    return [
+        RunEvent(
+            host=host,
             task=task,
             outcome=TaskOutcome(outcome),
             message=said,
             warnings=[line for lines in warned for line in lines],
             data="",
         )
-        if task in delegated:
-            event["ran_for"] = host
-        found.append(event)
-    return found
+        for task, outcome, said, *warned in events
+    ]
 
 
 # How the server's past runs ended, as their worker reported it: a playbook
@@ -1402,9 +1329,9 @@ def _events(host: str, events: Events, delegated: Mapping[str, str] = frozendict
 DONE = Ended(
     Ending.SUCCEEDED,
     events=(
-        ("Read what the cache holds", "ok", ""),
-        ("Empty the cache", "changed", "Emptied."),
-        ("Check the cache is empty", "ok", ""),
+        ("Measure the cache", "ok", ""),
+        ("Delete what is older than a day", "changed", "Freed 6.2 GB."),
+        ("Measure it again", "ok", ""),
     ),
 )
 # A preview of it on the server, whose read warned that it could not examine
@@ -1413,7 +1340,7 @@ PREVIEWED = Ended(
     Ending.SUCCEEDED,
     events=(
         (
-            "Read what the cache holds",
+            "Measure the cache",
             "ok",
             "Not all paths examined, check warnings for details",
             (
@@ -1421,96 +1348,77 @@ PREVIEWED = Ended(
                 "Skipped '/srv/example/spool' path due to this access issue: '/srv/example/spool' is not a directory",
             ),
         ),
-        ("Empty the cache", "changed", ""),
-        ("Check the cache is empty", "skipped", ""),
+        ("Delete what is older than a day", "changed", ""),
+        ("Measure it again", "skipped", ""),
     ),
     preview=PREVIEW,
 )
 FAILED = Ended(
     Ending.TASK_FAILED,
-    events=(("Read what the cache holds", "ok", ""), ("Empty the cache", "failed", "The service did not answer.")),
+    events=(("Measure the cache", "ok", ""), ("Delete what is older than a day", "failed", "Docker did not answer.")),
 )
 # One whose machine could not be reached, one that refused its login's key,
 # and one cancelled in HQ while it ran.
 UNREACHABLE = Ended(
     Ending.UNREACHABLE,
-    events=(
-        ("Read what the cache holds", "unreachable", "Failed to connect to the host via ssh: Connection timed out"),
-    ),
+    events=(("Measure the cache", "unreachable", "Failed to connect to the host via ssh: Connection timed out"),),
 )
 KEY_REFUSED = Ended(
     Ending.KEY_REFUSED,
-    message="cache-admin",
+    message="hq-app-admin",
     events=(
         (
-            "Read what the cache holds",
+            "Measure the cache",
             "refused",
-            "Task failed: Failed to connect to the host via ssh: cache-admin@192.0.2.20: Permission denied (publickey).",
+            "Task failed: Failed to connect to the host via ssh: hq-app-admin@192.0.2.20: Permission denied (publickey).",
         ),
     ),
 )
 CANCELLED = Ended(
     Ending.CANCELLED,
-    events=(("Read what the cache holds", "ok", ""), ("Empty the cache", "changed", "Emptied.")),
+    events=(("Measure the cache", "ok", ""), ("Delete what is older than a day", "changed", "Freed 6.2 GB.")),
 )
 # How far the working run has got: two tasks done, the third under way.
 UNDER_WAY = (
-    ("Read what the cache holds", "ok", ""),
-    ("Empty the cache", "changed", "Emptied."),
-    ("Check the cache is empty", "started", ""),
+    ("Measure the cache", "ok", ""),
+    ("Delete what is older than a day", "changed", "Freed 6.2 GB."),
+    ("Measure it again", "started", ""),
 )
-# How the read ended on the machine it last ran on: the result its playbook stated.
+# How the read of the edge machine's disk ended: the result its playbook
+# stated, and that machine's health beside it.
+_FREE, _TOTAL = 29_500_000_000, 38_600_000_000
+_USED = _TOTAL - _FREE
 REPORTED = Ended(
     Ending.SUCCEEDED,
-    message="/: 120.5 GB of 460.4 GB used (27%)",
-    events=(("Read the mount's use", "ok", ""),),
+    message=f"/: {_USED / 1e9:.1f} GB of {_TOTAL / 1e9:.1f} GB used ({_USED / _TOTAL:.0%})",
+    events=(("Read the disk's use", "ok", ""), ("Read the failed units", "ok", "")),
     readings={
-        "host.filesystem": [
-            {"mount": "/", "free_bytes": 365226196992, "total_bytes": 494345830400, "read_at": "2026-11-13T12:00:00Z"}
-        ]
+        "host.filesystem": [{"mount": "/", "free_bytes": _FREE, "total_bytes": _TOTAL}],
+        HEALTH_KIND: [HEALTHY],
     },
 )
 
-# How it ended where it stated its machine's health, and no result of its own.
-FOUND_HEALTHY = Ended(
-    Ending.SUCCEEDED,
-    events=(("Read the mount's use", "ok", ""), ("Read the failed units", "ok", "")),
-    readings={HEALTH_KIND: [HEALTHY]},
-)
 
+def _running() -> list[dict[str, Any]]:
+    """What the applier states of each app it left alone (its
+    ``compose_project_outcomes``): the image its container was last read on.
+    A pull names every app its machine releases, which is every one but HQ."""
 
-# What the applier stated of each service it released (its ``compose_project_outcomes``),
-# one the commit did not change left as it ran, and of the pull, which applied it.
-RELEASES = [
-    {"project": app, "service": service, "image": image, "running_digest": f"sha256:{hexed('digest', service)}", **said}
-    for app, service, image, said in (
-        (
-            "forgejo",
-            "forgejo",
-            "codeberg.org/forgejo/forgejo:9.0.1",
-            {"health": "healthy", "result": "ok", "changed": True},
-        ),
-        (
-            "immich",
-            "immich",
-            "ghcr.io/immich-app/immich-server:v1.120.0",
-            {"health": "healthy", "result": "ok", "changed": True},
-        ),
-        (
-            "immich",
-            "machine-learning",
-            "ghcr.io/immich-app/immich-machine-learning:v1.120.0",
-            {"health": "healthy", "result": "ok", "changed": False},
-        ),
-        ("jellyfin", "jellyfin", "jellyfin/jellyfin:10.10.0", {"health": "healthy", "result": "ok", "changed": False}),
-        # A pull names every app its machine releases, so each other app is left as it ran.
-        *(
-            (app, app, image, {"health": "healthy", "result": "ok", "changed": False})
-            for app, _port, image in CONTAINERS
-            if app not in {"forgejo", "immich", "jellyfin", "hq"}
-        ),
-    )
-]
+    held: list[Any] = ProviderInventory.objects.get(kind=CONTAINER_KIND).records
+    images = {record["name"]: record["image"] for record in held if record["host"] == MACHINE}
+    return [
+        {
+            "project": app,
+            "service": app,
+            "image": images[app].partition("@")[0],
+            "running_digest": docker.running_digest(images[app]),
+            "health": "healthy",
+            "result": "ok",
+            "changed": False,
+        }
+        for app, _port, _image in CONTAINERS
+        if app != "hq"
+    ]
 
 
 def _receipt(revision: str, pulled: Iterable[dict[str, Any]], *, unit: str = "success") -> dict[str, Any]:
@@ -1527,19 +1435,6 @@ def _receipt(revision: str, pulled: Iterable[dict[str, Any]], *, unit: str = "su
     }
 
 
-APPLIED = Ended(
-    Ending.SUCCEEDED,
-    events=(
-        ("Fetch the commit", "ok", ""),
-        ("Release forgejo", "changed", "Released."),
-        ("Release immich", "changed", "Released."),
-        ("Release jellyfin", "ok", "Unchanged."),
-    ),
-    readings={
-        "apps.pull": RELEASES,
-        "apps.receipt": [_receipt(APPLY_REVISION, RELEASES)],
-    },
-)
 UPGRADED = Ended(
     Ending.SUCCEEDED,
     events=(
@@ -1570,7 +1465,6 @@ ENDS_WELL = {
     CACHE_FLUSH: DONE,
     DISK_REPORT: REPORTED,
     PACKAGE_UPGRADE: UPGRADED,
-    APPS_APPLY: APPLIED,
     "homelab.reboot_verify": _came_back(timedelta(days=40)),
 }
 HOST_TASK = "Start the host unit for the revision and wait for it to end"
@@ -1637,8 +1531,17 @@ BOTH_CHANGE = replace(
         ]
     },
 )
-# The apply of that head, which states what it changed as its preview did.
-HOST_APPLIED = replace(HOST_CHANGES, events=((HOST_TASK, "changed", ""),))
+# The apply of that head, which states what it changed as its preview did, and the parts alone it played.
+HOST_APPLIED = replace(
+    HOST_CHANGES,
+    events=((HOST_TASK, "changed", ""),),
+    readings={
+        "host.recap": [
+            {**each, "plays": ["Firewall", "Logs", "Metrics", "Reverse proxy"]}
+            for each in (HOST_CHANGES.readings or {})["host.recap"]
+        ]
+    },
+)
 # HQ's preview of the host playbook that passed, what it stated past the bridge's bounds.
 HOST_UNTOLD = Ended(
     Ending.SUCCEEDED,
@@ -1679,7 +1582,7 @@ _WEEKS = (
     (CACHE_FLUSH, MACHINE, 29, DONE, True),
     (PACKAGE_UPGRADE, MACHINE, 26, UPGRADED, False),
     (PACKAGE_UPGRADE, EDGE, 25, UPGRADED, False),
-    (DISK_REPORT, EDGE, 22, FOUND_HEALTHY, True),
+    (DISK_REPORT, EDGE, 22, REPORTED, True),
     (PACKAGE_UPGRADE, MACHINE, 19, UPGRADE_FAILED, False),
     (PACKAGE_UPGRADE, MACHINE, 18, UPGRADED, False),
     (PACKAGE_UPGRADE, EDGE, 17, UPGRADED, False),
@@ -1834,7 +1737,7 @@ def _carry_out(run: OperationRequest, queued: datetime, carried_out: Callable[[O
     own times dated as long after ``queued`` as a worker would take, and what
     its end asked for read since."""
 
-    claimed, completed = _times(run.pk, queued)
+    claimed, completed = _times(run, queued)
 
     def when(obj, *_: Any) -> dict[str, Any]:
         return {"created_at": completed if getattr(obj, "completed_at", None) else claimed}
@@ -1849,6 +1752,8 @@ def finished(run: OperationRequest, ended: Ended | None = None) -> None:
     """``run`` claimed, if no worker holds it yet, and reported as ``ended``,
     or as its procedure ends well (``ENDS_WELL``)."""
 
+    if ended is None and run.input["operation"] == APPS_APPLY:
+        ended = released("forgejo", run.input["parameters"]["revision"])
     _reported(ended or ENDS_WELL[run.input["operation"]])(run)
 
 
@@ -1859,13 +1764,22 @@ def started(run: OperationRequest, events: Events) -> None:
     run.refresh_from_db()
 
 
-# The task that pulls, delegated to the machine that plays the server's pull.
-PULL_TASK = "Start the pull unit and wait for it to end"
+# The task that pulls.
+PULL_TASK = "Pull the commit and start what changed"
 
 
-def released(app: str, revision: str, image: str = "", *, unit: str = "success", failed: str = "") -> Ended:
-    """The applier's pull of ``revision`` that released ``app`` alone, on
-    ``image`` where a registry publishes it, each other app left as it ran,
+def released(
+    app: str,
+    revision: str,
+    image: str = "",
+    *,
+    unit: str = "success",
+    failed: str = "",
+    also: tuple[str, ...] = (),
+) -> Ended:
+    """The applier's pull of ``revision`` that released ``app``, on
+    ``image`` where a registry publishes it, and each of ``also`` as it was
+    pinned, each other app left as it ran,
     its unit ended as ``unit``; one whose app ``failed`` did not start failed
     for that app, and its run with it."""
 
@@ -1877,17 +1791,17 @@ def released(app: str, revision: str, image: str = "", *, unit: str = "success",
         "running_digest": "",
     }
     pulled = [
-        {**each, "changed": False, **{app: moved, failed: fell}.get(str(each["project"]), {})} for each in RELEASES
+        {**each, **{**{key: {"changed": True} for key in also}, app: moved, failed: fell}.get(each["project"], {})}
+        for each in _running()
     ]
     unproven = (("Require the pull to have proven every app", "failed", f"{failed}: exited with code 1"),)
     return Ended(
         Ending.TASK_FAILED if failed else Ending.SUCCEEDED,
         events=(
             (PULL_TASK, "changed", ""),
-            (f"Release {app}", "changed", "Released."),
+            *((f"Release {each}", "changed", "Released.") for each in (app, *also)),
             *(unproven if failed else ()),
         ),
-        delegated={PULL_TASK: EDGE},
         readings={"apps.pull": pulled, "apps.receipt": [_receipt(revision, pulled, unit=unit)]},
     )
 
@@ -1926,14 +1840,15 @@ def _ran(
 
 
 @contextmanager
-def numbered(namespace: UUID = _RUNS) -> Iterator[None]:
+def numbered(namespace: UUID = _RUNS) -> Iterator[Counter[str]]:
     """Draw each UUID a record made in the block takes by default, every
     model's, from its field and its place among that field's, so every build
     of the estate gives a record the same address: a page one build found
     (dev:look's walk, each of its shares, a base) is the page another build
     answers. The default is swapped while the block lasts, so an id read
     before its row is saved, or written by ``bulk_create``, is the drawn one
-    too; an inner block draws its own until it ends."""
+    too; an inner block draws its own until it ends. Yields how many each
+    field has drawn, which a test that takes writes back sets back."""
 
     fields = [
         (field, field.default)
@@ -1941,18 +1856,22 @@ def numbered(namespace: UUID = _RUNS) -> Iterator[None]:
         for field in model._meta.concrete_fields
         if isinstance(field, UUIDField) and callable(field.default)
     ]
+    drawn = Counter[str]()
     try:
         for field, _ in fields:
-            _defaults_to(field, _drawn(namespace, f"{field.model._meta.label}.{field.name}"))
-        yield
+            _defaults_to(field, _drawn(namespace, f"{field.model._meta.label}.{field.name}", drawn))
+        yield drawn
     finally:
         for field, default in fields:
             _defaults_to(field, default)
 
 
-def _drawn(namespace: UUID, field: str) -> Callable[[], UUID]:
-    written = count()
-    return lambda: uuid5(namespace, f"{field}:{next(written)}")
+def _drawn(namespace: UUID, field: str, drawn: Counter[str]) -> Callable[[], UUID]:
+    def draw() -> UUID:
+        drawn[field] += 1
+        return uuid5(namespace, f"{field}:{drawn[field] - 1}")
+
+    return draw
 
 
 def _defaults_to(field: UUIDField, default: Callable[[], UUID]) -> None:
@@ -1979,7 +1898,7 @@ def _reported(ended: Ended) -> Callable[[OperationRequest], None]:
         _claimed(run)
         host = run.input["hosts"][0]
         with doors.controller("renew"):
-            renew_operation(str(run.pk), controller_id=WORKER, events=_events(host, ended.events, ended.delegated))
+            renew_operation(str(run.pk), controller_id=WORKER, events=_events(host, ended.events))
         failed = next((task for task, outcome, *_ in ended.events if outcome == "failed"), "")
         report = ControllerReport(
             success=ended.ending == Ending.SUCCEEDED,
@@ -2045,13 +1964,17 @@ def _lapse(run: OperationRequest) -> None:
     OperationLease.objects.filter(operation=run).update(expires_at=lapsed)
 
 
-def _times(pk, at) -> tuple[datetime, datetime]:
-    """When a worker claims a run queued ``at``, and when it ends."""
+def _times(run: OperationRequest, at: datetime) -> tuple[datetime, datetime]:
+    """When a worker claims ``run``, queued ``at``, and when it ends: well
+    within the time its playbook may take, or a scan's minute."""
+
+    playbook = operation_registry().get((run.input or {}).get("operation", ""))
+    within = min(timedelta(seconds=playbook.timeout_seconds if playbook else 60) / 5, timedelta(minutes=4))
 
     # A run queued a moment ago has not taken longer than the time since.
     now = timezone.now()
-    claimed = min(at + timedelta(seconds=5) + share(timedelta(seconds=40), pk, "claimed"), now)
-    return claimed, min(claimed + timedelta(seconds=30) + share(timedelta(minutes=4), pk, "took"), now)
+    claimed = min(at + timedelta(seconds=1) + share(timedelta(seconds=3), run.pk, "claimed"), now)
+    return claimed, min(claimed + within / 4 + share(within * 3 / 4, run.pk, "took"), now)
 
 
 def _dated(pk, at) -> None:
@@ -2059,7 +1982,7 @@ def _dated(pk, at) -> None:
     the moments its audit rows were dated to (``_times``)."""
 
     run = OperationRequest.objects.get(pk=pk)
-    claimed, completed = _times(pk, at)
+    claimed, completed = _times(run, at)
     dates: dict[str, Any] = {"claimed_at": claimed if run.claimed_at else None}
     if run.completed_at:
         dates["completed_at"] = completed if run.claimed_at else at + (completed - claimed)
@@ -2068,14 +1991,14 @@ def _dated(pk, at) -> None:
     )
 
 
-# The key of the example login a machine refused, as authorized_keys takes it.
-REFUSED_KEY = "ssh-ed25519 AAAAExampleRefusedLoginKey"
+# The key each example login offers, as authorized_keys takes it.
+LOGIN_KEY = "ssh-ed25519 AAAAExampleLoginKey"
 
 
 def logins(refused: str = "") -> None:
     """Each profile's logins tried as HQ asks on its clock, its own work's
     job asking, claimed by their workers and reported: the machine named
-    ``refused`` refused the read login's key; every other login let the
+    ``refused`` refused the key its app updates log in with; every other login let the
     worker in."""
 
     for profile in PROFILES:
@@ -2086,7 +2009,8 @@ def logins(refused: str = "") -> None:
             claimed = claim_next_operation(WORKER, capabilities=((OPERATION_KIND, "try-logins"),), profile=profile)
         operation = OperationRequest.objects.get(pk=claimed["operation"]["id"])
         tried = [
-            _tried(host, profile, refused=host == refused and profile == "read") for host in operation.input["hosts"]
+            _tried(host, profile, refused=host == refused and profile == "app_admin")
+            for host in operation.input["hosts"]
         ]
         report = ControllerReport(success=True, observed_generation=operation.input["generation"], logins=tried)
         with doors.controller("report"):
@@ -2104,7 +2028,7 @@ def _tried(host: str, profile: str, *, refused: bool) -> AutomationLoginRecord:
         machine=host,
         profile=profile,
         user=user,
-        key=REFUSED_KEY,
+        key=LOGIN_KEY,
         outcome="refused" if refused else "reached",
         said=f"{user}@192.0.2.10: Permission denied (publickey)." if refused else "",
     )

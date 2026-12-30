@@ -310,10 +310,14 @@ def _expenses_by_category(expenses) -> list[dict[str, Any]]:
     ]
 
 
-def _largest_expenses(expenses) -> list[dict[str, Any]]:
-    """The year's ten costliest expenses."""
+def largest(expenses: QuerySet[Expense]) -> QuerySet[Expense]:
+    """The ten costliest of ``expenses``; a refund cost nothing."""
 
-    rows = expenses.order_by("-total_cost").only("id", "date", "vendor", "item", "category", "total_cost")[:10]
+    return expenses.filter(total_cost__gt=0).order_by("-total_cost")[:10]
+
+
+def _largest_expenses(expenses) -> list[dict[str, Any]]:
+    rows = largest(expenses).only("id", "date", "vendor", "item", "category", "total_cost")
     return [
         {
             "id": row.pk,

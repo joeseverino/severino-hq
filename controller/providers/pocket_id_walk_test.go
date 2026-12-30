@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +54,7 @@ const (
 	walkWaiting  = "example-waiting-agent"
 	walkPublic   = "example-public-agent"
 	walkPhone    = "example-phone"
+	walkSites    = "example-sites"
 	builtInAPI   = "00000000-0000-0000-0000-000000000000"
 )
 
@@ -278,15 +280,18 @@ func TestPocketIDWalk(t *testing.T) {
 		permission := each.(map[string]any)
 		ids[permission["key"].(string)] = permission["id"].(string)
 	}
-	var scopes []string
-	for scope := range strings.FieldsSeq(string(runtime.PocketIDManagerScopes)) {
-		id, ok := ids[scope]
-		if !ok {
-			t.Fatalf("Pocket ID's own API lists no %s", scope)
+	permit := func(asked string) {
+		var scopes []string
+		for scope := range strings.FieldsSeq(asked) {
+			id, ok := ids[scope]
+			if !ok {
+				t.Fatalf("Pocket ID's own API lists no %s", scope)
+			}
+			scopes = append(scopes, id)
 		}
-		scopes = append(scopes, id)
+		admin.do("PUT", "/api/admin/apis/"+builtInAPI+"/clients/"+pocketIDManager, map[string]any{"clientAccess": true, "clientPermissionIds": scopes}, http.StatusOK)
 	}
-	admin.do("PUT", "/api/admin/apis/"+builtInAPI+"/clients/"+pocketIDManager, map[string]any{"clientAccess": true, "clientPermissionIds": scopes}, http.StatusOK)
+	permit(string(runtime.PocketIDManagerScopes))
 	// Two agents that sign in as themselves, registered as the Agents page's
 	// steps say: Public, then Confidential with a credential HQ's address
 	// issues, its Subject and Audience left empty. HQ grants one of them.
@@ -442,6 +447,8 @@ func TestPocketIDWalk(t *testing.T) {
 
 	walkReadings(t, admin, r, changed, again.Status.(runtime.PocketIDAPIStatus), credential(manager), signIn)
 
+	walkCallbacks(t, admin, r, changed, held, permit)
+
 	reserved := maps.Clone(spec)
 	reserved["permissions"] = map[string]any{"openid": map[string]any{"name": "Openid"}}
 	_, err = r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", reserved, held)
@@ -461,10 +468,10 @@ func TestPocketIDWalk(t *testing.T) {
 	}
 
 	minted := signer.Serve(sign.Manager, sign.Assertion).Assertion
-	if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer); err != nil {
+	if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer, runtime.PocketIDManagerScopes); err != nil {
 		t.Fatalf("the first use of an assertion: %v", err)
 	}
-	if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer); !errors.Is(err, errPocketIDUnregistered) {
+	if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer, runtime.PocketIDManagerScopes); !errors.Is(err, errPocketIDUnregistered) {
 		t.Fatalf("the same assertion again: %v", err)
 	}
 
@@ -479,7 +486,7 @@ func TestPocketIDWalk(t *testing.T) {
 		if minted == "" {
 			t.Fatalf("the signer minted nothing with a wrong %s", name)
 		}
-		if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer); !errors.Is(err, errPocketIDUnregistered) {
+		if _, err := r.pocketIDToken(ctx, fixedKey{key, minted}, pocketIDManager, issuer, runtime.PocketIDManagerScopes); !errors.Is(err, errPocketIDUnregistered) {
 			t.Errorf("an assertion with a wrong %s: %v", name, err)
 		}
 	}
@@ -704,4 +711,69 @@ func walkReadings(t *testing.T, admin walkAdmin, r *Registry, spec Object, read 
 
 	admin.do("PUT", "/api/admin/clients/"+pocketIDManager, map[string]any{"name": "Severino HQ manager", "isPublic": false, "credentials": registered}, http.StatusOK)
 	admin.do("PATCH", "/api/admin/application-configuration", map[string]any{"allowUserSignups": "disabled", "emailLoginCodes": "disabled", "smtpEnabled": "false", "webauthnAttestation": "none"}, http.StatusOK)
+}
+
+// walkCallbacks has a sign-in proxy's client hold the callback URLs of the
+// sites it guards: left as they are, and the rest applied, until the manager
+// may write clients, then exactly those, with nothing else of any client moved.
+func walkCallbacks(t *testing.T, admin walkAdmin, r *Registry, spec, held Object, permit func(string)) {
+	t.Helper()
+	const byHand, first, second = "https://old.example.com/oauth2/callback", "https://one.example.com/oauth2/callback", "https://two.example.com/oauth2/callback"
+	admin.do("POST", "/api/admin/clients", map[string]any{
+		"id": walkSites, "name": "Sites", "isPublic": false, "pkceEnabled": true, "callbackURLs": []any{byHand, first}, "logoutCallbackURLs": []any{"https://one.example.com/"},
+	}, http.StatusCreated)
+	clients := func() map[string]any {
+		found := map[string]any{}
+		for _, each := range admin.do("GET", "/api/admin/clients?pagination[limit]=100", nil, http.StatusOK)["data"].([]any) {
+			client := each.(map[string]any)
+			found[client["id"].(string)] = client
+		}
+		return found
+	}
+	apply := func(id string, urls ...string) (Result, error) {
+		ctx := runtime.WithPending(t.Context(), runtime.Pending{Callbacks: map[string][]string{id: urls}})
+		return r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, held)
+	}
+	unpermitted := func(applied Result) bool {
+		return applied.Conditions[0].Reason == string(runtime.PocketIDCallbacksUnpermitted)
+	}
+	stood := clients()
+	for _, test := range []struct {
+		urls    []string
+		missing bool
+	}{{[]string{first, second}, true}, {[]string{first}, false}} {
+		applied, err := apply(walkSites, test.urls...)
+		if err != nil {
+			t.Fatalf("a manager that may not write clients: %v", err)
+		}
+		status := applied.Status.(runtime.PocketIDAPIStatus)
+		if applied.Changed || !status.Registered || !status.Read || applied.Conditions[0].Type != runtime.ConditionReady || unpermitted(applied) != test.missing {
+			t.Errorf("a manager that may not write clients, asked for %v, answered %+v", test.urls, applied)
+		}
+	}
+	if after := clients(); !reflect.DeepEqual(after, stood) {
+		t.Errorf("without the permission the clients went from %v to %v", stood, after)
+	}
+
+	permit(string(runtime.PocketIDManagerScopes) + " " + string(runtime.PocketIDClientScope))
+	applied, err := apply(walkSites, second, first)
+	if err != nil || !applied.Changed || unpermitted(applied) {
+		t.Fatalf("the callback URLs written answered %+v, %v", applied, err)
+	}
+	stood[walkSites].(map[string]any)["callbackURLs"] = []any{first, second}
+	if after := clients(); !reflect.DeepEqual(after, stood) {
+		t.Errorf("the clients are %v, want %v", after, stood)
+	}
+	if again, err := apply(walkSites, first, second); err != nil || again.Changed {
+		t.Errorf("the same callback URLs again answered %+v, %v", again, err)
+	}
+	// A client that is no sign-in proxy's: HQ's sign-in, and one that signs nobody in.
+	for _, id := range []string{walkSignIn, pocketIDManager} {
+		if applied, err := apply(id, first); err != nil || applied.Changed {
+			t.Errorf("a callback URL declared for %s answered %+v, %v", id, applied, err)
+		}
+	}
+	if after := clients(); !reflect.DeepEqual(after, stood) {
+		t.Errorf("clients that are no sign-in proxy's are %v, want %v", after, stood)
+	}
 }

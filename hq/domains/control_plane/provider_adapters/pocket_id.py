@@ -35,7 +35,7 @@ lazy from hq.platform.application.routes import reverse
 
 from ..inbound_spec import InboundSpec, Sender, SignatureScheme
 from ..permissions import PocketID
-from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
+from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, adapter, applies
 from ..works_with import WorksWith
 
 API_KIND = "pocket_id.api"
@@ -55,6 +55,8 @@ MANAGER_SCOPES = (
     PocketID.CONFIG_READ,
     PocketID.GROUPS_READ,
 )
+# What the token that writes a sign-in proxy's callback URLs asks for, alone.
+CALLBACK_SCOPE = PocketID.CLIENTS_WRITE
 # What Pocket ID v3.0.0 takes for a permission (backend/internal/api/dto.go,
 # apiPermissionInputDto) and for an API's resource (apiCreateDto).
 KEY_LIMIT, NAME_LIMIT, DESCRIPTION_LIMIT, RESOURCE_LIMIT = 128, 50, 200, 350
@@ -110,6 +112,7 @@ API_NAME = "Severino HQ"
 # More than HQ's catalog holds, so a list Pocket ID would take whole is never cut.
 PERMISSIONS_LIMIT = 1000
 GRANTS_LIMIT = 200
+CALLBACKS_LIMIT = 1000
 # Every client Pocket ID lists, people's apps among them.
 NAMES_LIMIT = 2000
 _HELD = Reason("held_listed", "must grant a client only listed permissions")
@@ -141,8 +144,28 @@ PermissionKey = Annotated[
     Field(min_length=1, max_length=KEY_LIMIT, pattern=SCOPE_TOKEN, json_schema_extra={"not": {"pattern": _KEPT}}),
     Checked(_unkept, Reason("reserved", "must not be a scope Pocket ID keeps or the device permission")),
 ]
+# Where a sign-in proxy has Pocket ID send a person back to a site.
+CallbackURL = Annotated[str, Field(max_length=RESOURCE_LIMIT, pattern=r"^https://[^/\s]+/oauth2/callback$")]
 # An agent's client, by the id Pocket ID registered.
 ClientID = Annotated[str, Field(min_length=1, max_length=128, pattern=REGISTERED_CLIENT_ID)]
+# The callback URLs each sign-in proxy's client is to hold, one for each site,
+# by its client id. An empty list would refuse every sign-in through its
+# client, so none is one.
+type Callbacks = Annotated[
+    dict[ClientID, Annotated[list[CallbackURL], Field(min_length=1, max_length=CALLBACKS_LIMIT)]],
+    Field(max_length=GRANTS_LIMIT),
+]
+# The reason of an apply's condition where a site's callback URL is missing in
+# Pocket ID because the manager client may not write clients.
+CALLBACKS_UNPERMITTED = "CallbacksUnpermitted"
+
+
+def declared_callbacks(resource: Any) -> dict[str, list[str]]:
+    """``ManagedResource.callbacks`` of HQ's API, beside its spec, whose shape
+    the release before refuses with it."""
+
+    found: dict[str, list[str]] = adapter(Callbacks).validate_python(resource.callbacks or {})
+    return found
 
 
 class PocketIDPermission(ProviderModel):
@@ -482,9 +505,15 @@ DEFINITIONS = (API,)
 SHARED = (
     SharedValue(
         "PocketIDScope",
-        (" ".join(scope.api for scope in MANAGER_SCOPES),),
-        "The scope the manager client's token asks Pocket ID's own API for, and nothing else.",
-        varnames=("PocketIDManagerScopes",),
+        (" ".join(scope.api for scope in MANAGER_SCOPES), CALLBACK_SCOPE.api),
+        "The scope a token of the manager client's asks Pocket ID's own API for, and nothing else.",
+        varnames=("PocketIDManagerScopes", "PocketIDClientScope"),
+    ),
+    SharedValue(
+        "PocketIDReason",
+        (CALLBACKS_UNPERMITTED,),
+        "Why an apply of HQ's API left a site's callback URL out of Pocket ID.",
+        varnames=("PocketIDCallbacksUnpermitted",),
     ),
     SharedValue(
         "PocketIDDevice",
@@ -547,6 +576,7 @@ WORKS_WITH = {
         },
         changes={
             "HQ's own API": ("pocket_id.api",),
+            "sign-in addresses": ("pocket_id.api",),
         },
     ),
 }

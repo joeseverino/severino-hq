@@ -17,6 +17,7 @@ from .doors import NOBODY
 from .entity_links import EntityLink, entity_link
 from .head_rejection import rejection
 from .history import ENTRIES, asked_by, chain_url, chains_made
+from .host_recap import few_parts, plays
 from .instance_rows import handed, way
 from .labels import Listed
 from .linked import Linked
@@ -95,6 +96,8 @@ def run_sections(
             Quoted(record["title"]) if record["playbook"] else None,
             url=command_url(capability) if capability_spec(capability) else "",
         ),
+        # Each part it played, where its title only counts them.
+        Fact("Parts", Listed(*map(Quoted, () if few_parts(work) else plays(work) or ()))),
         Fact("Started", moment(record["started_at"])),
         _declared_reading(record),
         *(each for each in shown if each.label not in _SAID_OUTRIGHT),

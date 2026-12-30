@@ -270,6 +270,7 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		MadeAs:             madeAs,
 		Renewal:            renewal,
 		Limited:            refusal != nil && refusal.Limited,
+		Unreachable:        refusal != nil && refusal.Failure == FailureClassNetwork,
 	}
 	if err := q.report(func() error { return w.report(ctx, pending.Operation.ID, report) }); err != nil {
 		if _, refused := errors.AsType[*BridgeRefusal](err); !refused {

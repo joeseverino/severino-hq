@@ -32,6 +32,7 @@ from hq.domains.control_plane.models import (
     WorkflowInstance,
 )
 from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
+from hq.domains.control_plane.observations.host import UNIT_KIND
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.playbook_models import SourceProposal
 from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND
@@ -41,7 +42,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.domains.projects.models import Project
 from hq.platform.core.example_estate import site_steps
-from hq.platform.core.example_estate.names import FIREWALL, MACHINE
+from hq.platform.core.example_estate.names import FIREWALL, FORMS, MACHINE
 from hq.platform.core.models import AgentIdentity, LinkedAccount, UpstreamReading
 from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
@@ -60,9 +61,11 @@ from ..head_moves_testing import branch_read, move, ran_at
 from ..infrastructure import DECLARABLE
 from ..inventory_testing import store
 from ..report_testing import certificate_served
+from ..repository_forms import SEND
 from ..resource_operations import ACTION_CAPABILITY
 from ..security import Capability, Principal, agent_subject, mcp_principal, web_principal
-from ..site_publish import APPROVE, LOAD, PUBLISH, REMOVE
+from ..site_loads import APPROVE, LOAD
+from ..site_publish import PUBLISH, REMOVE
 from ..tailnet import POLICY_KIND
 from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .finding_examples.connections.findings import TAILNET
@@ -465,7 +468,7 @@ def site_served() -> dict[str, str]:
 
 
 # The commit that changed it brings a setup, which waits to be applied (``setup_of``).
-a_setup_waits = partial(mock.patch, "hq.platform.application.site_publish.setup_of")
+a_setup_waits = partial(mock.patch, "hq.platform.application.site_loads.setup_of")
 
 
 def caddyfile_waits() -> dict[str, str]:
@@ -474,6 +477,12 @@ def caddyfile_waits() -> dict[str, str]:
     site_server()
     site_steps.publishing(operator(username="publisher"), site_steps.WAITS)
     return {"repository": REPOSITORY, "caddyfiles": site_steps.CADDYFILE}
+
+
+def files_refused() -> None:
+    """The server refused what git holds, naming the file that is why."""
+
+    site_steps.stands(operator(username="loader"), site_steps.LOAD_REFUSED)
 
 
 def firewall_listed() -> dict[str, Any]:
@@ -492,6 +501,16 @@ def path_listed() -> dict[str, str]:
 
     said = firewall_listed()
     return {"server": said["server"], "name": said["name"]}
+
+
+def form_offered() -> dict[str, str]:
+    """The form a repository HQ may change offers, by what names it."""
+
+    managing_everything()
+    url = "https://github.com/example/alpha"
+    Project.objects.create(name="Example", slug="example", repository_url=url, dependency_updates=True)
+    github(forms=FORMS)
+    return {"repository": "example/alpha", "form": "new-app"}
 
 
 def update_open(**changed: Any) -> dict[str, Any]:
@@ -582,7 +601,15 @@ EXAMPLES = (
     CommandExample(
         command="infrastructure.resource.remove",
         kept=partial(record, DNS_RECORD_KIND, DNS),
-        breaks={"takes-verb": changed(ManagedResource, kind=CERTIFICATE_KIND)},
+        breaks={
+            "takes-verb": changed(ManagedResource, kind=CERTIFICATE_KIND),
+            "hqs-to-write": changed(ManagedResource, kind=UNIT_KIND),
+        },
+    ),
+    CommandExample(
+        command="infrastructure.resource.stop",
+        kept=partial(record, CONTAINER_KIND, {"connection_ref": "example-portainer", "host": "edge", "name": "app"}),
+        breaks={},
     ),
     CommandExample(
         command="infrastructure.resource.accept_observed",
@@ -714,7 +741,7 @@ EXAMPLES = (
         command="agent.remove",
         kept=example_agent,
         alone=lambda: web_principal(operator()),
-        breaks={"agent-unlimited": changed(AgentIdentity, blocked_at=timezone.now())},
+        breaks={},
     ),
     CommandExample(
         command="infrastructure.connection.remove",
@@ -753,7 +780,24 @@ EXAMPLES = (
         breaks={},
         never=({"server": MACHINE, "name": "web"},),
     ),
-    CommandExample(command=LOAD, kept=site_server, breaks={MISSING: gone(Project)}),
+    CommandExample(
+        command=SEND,
+        kept=form_offered,
+        payload={
+            "values": [
+                {"name": "name", "value": "notes"},
+                {"name": "image", "value": "ghcr.io/example/notes:1.4.0"},
+                {"name": "port", "value": "8090"},
+                {"name": "size", "value": "small"},
+            ]
+        },
+        breaks={MISSING: gone(Project)},
+    ),
+    CommandExample(
+        command=LOAD,
+        kept=site_server,
+        breaks={MISSING: gone(Project), "site-files-loadable": files_refused},
+    ),
     CommandExample(
         command=APPROVE,
         kept=caddyfile_waits,

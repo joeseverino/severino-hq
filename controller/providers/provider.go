@@ -85,6 +85,8 @@ type Transport interface {
 	// Download reads the body behind a signed link address hands out, cut at
 	// limit bytes, with none of headers sent past the link.
 	Download(ctx context.Context, address string, headers map[string]string, limit int64, read func(io.Reader) error) (runtime.Answer, error)
+	// Fetch reads one document from outside the estate.
+	Fetch(ctx context.Context, document runtime.Document) ([]byte, error)
 }
 
 // Action is a registered handler as the controller dispatches it: the
@@ -169,27 +171,11 @@ type Registry struct {
 	ControllerID string
 	// Extensions is each extension the running image composes, from HQ's registry.
 	Extensions []runtime.AdmittedExtension
-	// Profiles is whose public GitHub profile to read and whether it is due, from HQ's registry.
-	Profiles runtime.GitHubProfilePlan
-	// Repositories is each GitHub repository HQ holds, its fingerprint and
-	// whether its full read is due, from HQ's registry.
-	Repositories runtime.GitHubRepositoriesPlan
-	// Updates is which repositories a dependency update run covers and whether
-	// one is due, from HQ's registry.
-	Updates runtime.DependencyUpdatesPlan
-	// Feeds is each subscribed calendar, its address sealed, and whether
-	// their read is due, from HQ's registry.
-	Feeds runtime.CalendarFeedsPlan
 	// Opener opens what HQ sealed to this controller; nil opens nothing.
 	Opener runtime.Unsealer
-	// FeedFetch GETs a calendar feed of at most limit bytes; nil reaches
-	// public addresses alone (fetchFeed).
-	FeedFetch func(ctx context.Context, address string, limit int64) ([]byte, error)
 	// subjects is what of a kind was asked for by itself
 	// (runtime.SweepRead), handed to Inventory.
 	subjects map[string][]string
-	// Picture GETs an image of at most limit bytes: its kind and its bytes. Nil fetches over HTTPS.
-	Picture func(ctx context.Context, address string, limit int) (string, []byte, error)
 	// ACMEHTTP reaches the certificate authority; nil trusts the controller's roots.
 	ACMEHTTP *http.Client
 	actions  map[actionKey]Action
@@ -302,7 +288,7 @@ func (r *Registry) tally(kind runtime.ResourceKind) { r.turns[string(kind)] = re
 // heldSource is a kind read from something this controller was given, not
 // only through a connection: a file mounted for it, a plan HQ sent.
 type heldSource struct {
-	has func() bool
+	has func(context.Context) bool
 	// only is a kind no connection reads: what is held is its whole source.
 	only bool
 }
@@ -310,13 +296,20 @@ type heldSource struct {
 // readsHeld declares, beside the kind's reader, that it can also be read
 // from what root read on the machine when no connection reads it.
 func (r *Registry) readsHeld(kind runtime.ResourceKind) {
-	r.declareHeld(kind, heldSource{has: func() bool { return host.Holds(r.Env.Held, string(kind)) }})
+	r.declareHeld(kind, heldSource{has: func(context.Context) bool { return host.Holds(r.Env.Held, string(kind)) }})
 }
 
 // readsOnlyHeld declares that the kind is read from what this controller
 // holds and from nothing else, whatever connections exist.
-func (r *Registry) readsOnlyHeld(kind runtime.ResourceKind, has func() bool) {
+func (r *Registry) readsOnlyHeld(kind runtime.ResourceKind, has func(context.Context) bool) {
 	r.declareHeld(kind, heldSource{has: has, only: true})
+}
+
+// readNamed registers the reader of a kind whose whole source is what HQ
+// names in a pass's plan, read whatever connections exist.
+func readNamed[T, N any](r *Registry, kind runtime.ResourceKind, records func(context.Context) ([]T, error), named func(runtime.SweepPlan) []N) {
+	read(r, kind, records)
+	r.readsOnlyHeld(kind, func(ctx context.Context) bool { return len(named(planOf(ctx))) > 0 })
 }
 
 func (r *Registry) declareHeld(kind runtime.ResourceKind, source heldSource) {
@@ -333,17 +326,17 @@ func (r *Registry) probe(provider runtime.ConnectionProvider, handler Probe) {
 	r.probes[provider] = handler
 }
 
-// BeginSnapshot starts a sweep: what is read through the context it returns
+// BeginSnapshot starts a sweep by HQ's plan: what is read through the context it returns
 // is read once for the sweep (cached), and the sweep's ledgers start empty.
 // The snapshot rides that context alone, so an operation applied while the
 // sweep reads, on a context of its own, neither reads what the sweep cached
 // nor leaves its own reads there.
-func (r *Registry) BeginSnapshot(ctx context.Context) (context.Context, func()) {
+func (r *Registry) BeginSnapshot(ctx context.Context, plan runtime.SweepPlan) (context.Context, func()) {
 	r.snapshotMu.Lock()
 	r.refusedCredentials = map[string]error{}
 	r.githubLedger = nil
 	r.snapshotMu.Unlock()
-	return context.WithValue(ctx, snapshotKey{}, &snapshot{reads: map[string]*cachedRead{}}), func() {
+	return context.WithValue(ctx, snapshotKey{}, &snapshot{plan: plan, reads: map[string]*cachedRead{}}), func() {
 		r.snapshotMu.Lock()
 		r.refusedCredentials = nil
 		r.snapshotMu.Unlock()
@@ -356,8 +349,17 @@ type snapshotKey struct{}
 // an operation's.
 func sweeping(ctx context.Context) bool { return ctx.Value(snapshotKey{}) != nil }
 
-// snapshot is one sweep's reads, by key.
+// planOf is what HQ says the sweep that ctx is of reads by; nothing outside one.
+func planOf(ctx context.Context) runtime.SweepPlan {
+	if sweep, _ := ctx.Value(snapshotKey{}).(*snapshot); sweep != nil {
+		return sweep.plan
+	}
+	return runtime.SweepPlan{}
+}
+
+// snapshot is one sweep's plan, and its reads, by key.
 type snapshot struct {
+	plan  runtime.SweepPlan
 	mu    sync.Mutex
 	reads map[string]*cachedRead
 }
@@ -615,6 +617,12 @@ func condition(kind runtime.ConditionType, reason, message string) Condition {
 }
 func result(changed bool, status any, reason, detail, message string) Result {
 	return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionReady, reason, detail)}, Message: message}
+}
+
+// degraded is work that ended and left something wrong. Its one line is its
+// condition too, so HQ never says it is done.
+func degraded(changed bool, status any, reason, said string) Result {
+	return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, reason, said)}, Message: said}
 }
 
 // refs is every connection of provider, or one that names none, whose read

@@ -114,11 +114,12 @@
 .data-table > tbody > tr[data-whole]:has(> * > .row-expand) { cursor: pointer; }
 .data-table > tbody > tr[data-whole] :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { content: ""; position: absolute; inset: 0; }
 /* Each row of a short list (`short_lists.short_list`) lays out its own line: its name takes the room its end leaves, and an end that leaves it too little drops beneath it, so one long end squeezes no other row's name. The row keeps the gutter a last cell keeps elsewhere, so one with nothing to press ends where the others do. */
-.data-table[data-records] > tbody > tr { border-bottom: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; padding-inline-end: var(--row-gutter); }
-.data-table[data-records] > tbody > tr > :nth-child(n) { min-inline-size: 0; padding-inline-end: 0; }
-.data-table[data-records] > tbody > tr > :first-child { flex: 1 1 9rem; max-inline-size: max-content; margin-inline-end: auto; }
+.data-table[data-records] > tbody > tr { border-bottom: 0; }
+.data-table[data-records] > tbody > tr:not(.row-detail) { display: flex; flex-wrap: wrap; justify-content: flex-end; padding-inline-end: var(--row-gutter); }
+.data-table[data-records] > tbody > tr:not(.row-detail) > :nth-child(n) { min-inline-size: 0; padding-inline-end: 0; }
+.data-table[data-records] > tbody > tr:not(.row-detail) > :first-child { flex: 1 1 9rem; max-inline-size: max-content; margin-inline-end: auto; }
 .data-table[data-records] > tbody > tr:has(> .row-actions > *) { align-items: center; }
-.data-table[data-records] > tbody > tr + tr { --rules: inset 0 1px 0 var(--line-2); }
+.data-table[data-records] > tbody > tr + tr:not(.row-detail) { --rules: inset 0 1px 0 var(--line-2); }
 /* A horizon (`short_lists.horizon`), each row headed by its day: the day over its month, the year only when it is another. Its rows stand in as many columns as the region holds, soonest first across, so sixteen dates are no page of one rail. Each draws the rule above it and the table clips the first line's, so the rules are right in any count of columns. */
 .data-table[data-horizon] {
   /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the rows of one list, in reading order across and down */
@@ -172,7 +173,7 @@
 .table-selection { position: sticky; top: 8px; z-index: 15; display: flex; align-items: center; gap: var(--space-4); margin: 0 0 var(--space-4); padding: var(--space-4) var(--space-5); background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .table-selection[hidden] { display: none; }
 .table-selection strong { margin-right: auto; font-size: var(--text-sm); }
-:is([data-table-results], [data-search-results], [data-notification-title])[aria-busy="true"] { opacity: .55; transition: opacity 100ms ease; }
+:is([data-table-results], [data-notification-title])[aria-busy="true"] { opacity: .55; transition: opacity 100ms ease; }
 
 .scope-chip { display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-5); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink-2); font-size: var(--text-xs); text-decoration: none; }
 a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-decoration: none; }
@@ -229,10 +230,10 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table > tbody:last-of-type > tr:nth-last-child(1 of :not([data-row-detail])):has(> [data-kind="name"] > .row-line .row-actions > *) > [data-kind="name"] { padding-block-end: calc(var(--row-pad) + var(--control-rise)); }
 /* What a row means (`row-gist`) wraps, to two lines until its row is opened (cuts.css): it asks a readable run of words, or its own length where that is less, and takes the room its line leaves up to that length. It stands at the line's top, never on its baseline: a name in it that wraps is an inline block, whose baseline is its last line in an engine without `baseline-source` (WebKit). */
 .data-table .row-said > .row-gist { flex: 1 1 var(--row-words); max-inline-size: max-content; align-self: start; }
-/* In a narrow box the rest of a row is one box that asks its whole length, so it stands beside the title only where all of it fits there, and otherwise under it, from the title's edge. Its words are one run of text there, spaced as the line's boxes are, so a long phrase starts beside its mark and wraps back to that edge, and a short run shares its line with the presses; a phrase that is cut stays a box of the line. */
+/* In a narrow box the rest of a row is one box that asks its whole length, so it stands beside the title only where all of it fits there, and otherwise under it, from the title's edge. Its words are one run of text there, spaced as the line's boxes are, so a long phrase starts beside its mark and wraps back to that edge, and a short run shares its line with the presses. */
 @container table-region (width < 36rem) {
   .data-table .row-rest { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: baseline; gap: inherit; }
-  .data-table .row-said:not(:has(> [data-phrase])) { display: block; word-spacing: calc(var(--space-3) - 0.28em); }
+  .data-table .row-said { display: block; word-spacing: calc(var(--space-3) - 0.28em); }
   .data-table .row-said > * { word-spacing: normal; }
   /* Its presses rise into the row's pad, so it keeps a wide box's. */
   .data-table[data-controls-per-row] > tbody { --row-pad: var(--space-4); }
@@ -325,7 +326,9 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .table-scroll:has(> .data-table[data-narrow-below="64"]) { --narrow-below: 64; }
 .table-scroll:has(> .data-table[data-narrow-below="72"]) { --narrow-below: 72; }
 .table-scroll:has(> .data-table[data-narrow-below="80"]) { --narrow-below: 80; }
-@container table-region (width < 36rem) or ((width < 40rem) and style(--narrow-below: 40)) or ((width < 48rem) and style(--narrow-below: 48)) or ((width < 56rem) and style(--narrow-below: 56)) or ((width < 64rem) and style(--narrow-below: 64)) or ((width < 72rem) and style(--narrow-below: 72)) or ((width < 80rem) and style(--narrow-below: 80)) {
+.table-scroll:has(> .data-table[data-narrow-below="88"]) { --narrow-below: 88; }
+.table-scroll:has(> .data-table[data-narrow-below="100"]) { --narrow-below: 100; }
+@container table-region (width < 36rem) or ((width < 40rem) and style(--narrow-below: 40)) or ((width < 48rem) and style(--narrow-below: 48)) or ((width < 56rem) and style(--narrow-below: 56)) or ((width < 64rem) and style(--narrow-below: 64)) or ((width < 72rem) and style(--narrow-below: 72)) or ((width < 80rem) and style(--narrow-below: 80)) or ((width < 88rem) and style(--narrow-below: 88)) or ((width < 100rem) and style(--narrow-below: 100)) {
   .data-table { --cell-pad: var(--space-4); }
   .data-table > tbody { --row-pad: var(--space-3); }
   .data-table .row-columns { gap: var(--space-3) var(--space-4); padding: var(--panel-rise) 0 0; background: none; }
@@ -341,7 +344,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   /* A value flows as words, beside its column's name and beneath it once it wraps, whatever boxes it is drawn in. */
   .data-table > tbody > tr > [data-lined] { display: flow-root; text-align: start; }
   /* A link's target stands past its line, so the line that opens on one keeps that room above it, clear of the name's. */
-  .data-table > tbody > tr > [data-lined]:has(a[href]:not(.btn)) { padding-block-start: calc((var(--target-min) - 1lh) / 2); }
+  .data-table > tbody > tr > [data-lined]:has(a[href]:not(.btn), span[data-tip][tabindex]) { padding-block-start: calc((var(--target-min) - 1lh) / 2); }
   .data-table > tbody > tr > [data-lined]::before { float: inline-start; margin-inline-end: var(--space-4); }
   .data-table[data-apart] > tbody > tr > :is([data-field], [data-lined]) > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
   .data-table > tbody > tr > :is([data-field], [data-lined])::before { content: attr(data-label) / ""; color: var(--muted); white-space: normal; }
@@ -394,6 +397,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 }
 /* What a row shows only on its open line is never drawn on the row. */
 .data-table [data-kind] :is(.row-more, .line-rest) { display: none; }
+/* How many more a run holds is the row's to say; its open line holds them all. */
+.row-detail .line-count { display: none; }
 /* The gutter the toggle stands in is kept in every row and the heading of a table where any row can open, so names share one edge. */
 .data-table > tbody > tr > .row-gutter { position: relative; --row-first-line: calc(var(--row-content-start, var(--row-pad)) + 0.5lh); }
 /* Every table's first column, past the tick-boxes, starts past the gutter whether or not a row of it can open, so tables in one region share one left edge. */

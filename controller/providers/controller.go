@@ -38,10 +38,6 @@ var (
 
 func NewController(r *Registry, declared runtime.ControllerRegistry) *Controller {
 	r.Extensions = declared.Extensions
-	r.Profiles = declared.GithubProfiles
-	r.Repositories = declared.GithubRepositories
-	r.Updates = declared.DependencyUpdates
-	r.Feeds = declared.CalendarFeeds
 	return &Controller{Registry: r, Declared: declared}
 }
 
@@ -280,10 +276,10 @@ func (c *Controller) providerOf(kind string) string {
 }
 
 // hasSource is whether anything this controller holds can read the kind.
-func (c *Controller) hasSource(kind string, connected map[runtime.ConnectionProvider]bool) bool {
+func (c *Controller) hasSource(ctx context.Context, kind string, connected map[runtime.ConnectionProvider]bool) bool {
 	held, local := c.held[kind]
 	if local && held.only {
-		return held.has()
+		return held.has(ctx)
 	}
 	var needs []runtime.ConnectionProvider
 	if provider, ok := c.Declared.Observations[kind]; ok {
@@ -299,7 +295,7 @@ func (c *Controller) hasSource(kind string, connected map[runtime.ConnectionProv
 	}
 	return slices.ContainsFunc(needs, func(provider runtime.ConnectionProvider) bool {
 		return credentials[provider] && connected[provider]
-	}) || local && held.has()
+	}) || local && held.has(ctx)
 }
 
 // readKind is one kind's report: its records and any parts refused while they
@@ -356,7 +352,7 @@ func (c *Controller) Inventory(ctx context.Context, read runtime.SweepRead) (run
 		if !wanted[kind] {
 			continue
 		}
-		if !c.hasSource(kind, connected) {
+		if !c.hasSource(ctx, kind, connected) {
 			found[kind] = runtime.KindReport{OK: true, Records: []any{}, Unconnected: true}
 			continue
 		}

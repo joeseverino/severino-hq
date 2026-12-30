@@ -24,7 +24,7 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.adguard import QUERY_KIND
 from hq.platform.application.action_links import Press
-from hq.platform.application.asks import APPLIES_SHORTLY
+from hq.platform.application.asks import APPLIES_ONCE_SAVED
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink, entity_link, page_url
@@ -133,7 +133,7 @@ def _insight_facts(domain, principal) -> tuple[Fact, ...]:
             Listed(group["label"], Listed(*(EntityLink(**link) for link in group["links"])), join="spaced")
             for group in insight["links"]
         )
-        beneath = (insight["detail"], *served, Cell(insight["note"], title=insight["note_title"]))
+        beneath = (insight["detail"], *served, insight["note"])
         shown.append(Fact(insight["label"], said, beneath, url=insight["url"]))
     return tuple(shown)
 
@@ -320,7 +320,7 @@ class ZoneMailView(PageMixin, CapabilityCommandMixin, FormView):
 
     def _form(self, policy: type[MailPolicyForm]) -> Form:
         form = self.policies[policy.SECTION].form
-        return Form(form, form.verb, note=APPLIES_SHORTLY)
+        return Form(form, form.verb, note=APPLIES_ONCE_SAVED)
 
     def _records(self, heading: str, records: tuple[ZoneRecord, ...], *, typed: bool = False) -> DataTable:
         """The records themselves, each its name and what it says, edited from its row."""
@@ -530,9 +530,7 @@ def _records_read() -> Said:
 
     for swept in inventory_state():
         if swept["kind"] == RECORD_KIND:
-            return (
-                Cell.reading(reading=swept["age"]) if swept["read"] else Cell(swept["state_label"], title=swept["tip"])
-            )
+            return Cell.reading(reading=swept["age"]) if swept["read"] else Cell(swept["state_label"], tip=swept["tip"])
     return None
 
 

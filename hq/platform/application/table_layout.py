@@ -53,10 +53,10 @@ NARROW = 36
 # narrow box while its region is narrower than this for each of them and two
 # more, the row's name and what stands beside it (the first of
 # `NARROW_BELOW` that holds them, one rule each in tables.css, else the
-# widest), so its choices stand on lines of their own however many columns
+# widest, as wide as a page's content gets), so its choices stand on lines of their own however many columns
 # there are.
 FIELD_ROOM = 8.5
-NARROW_BELOW = (40, 48, 56, 64, 72, 80)
+NARROW_BELOW = (40, 48, 56, 64, 72, 80, 88, 100)
 # How many columns at most a table draws, its row's controls among them: the
 # tracks of its grid (tables.css) after a row's tick-box, which leads.
 TRACKS = 16

@@ -17,9 +17,9 @@ lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE
 
 from .automation_manifest import ProcedureTerms
 from .projection import projected
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import PolicyError, RecordNotFound, naming
 lazy from .automation_adoption import scan_result
-lazy from .automation_logins import LOGIN_REFUSED, refused_details, refused_logins
+lazy from .automation_logins import refused_details, refused_logins
 lazy from .machines import machine_catalog
 
 if TYPE_CHECKING:
@@ -128,15 +128,12 @@ def resolved_hosts(terms: ProcedureTerms, hosts: tuple[str, ...]) -> tuple[str, 
     known = _known()
     unknown = [host for host in hosts if host not in known]
     if unknown:
-        raise RecordNotFound(
-            "A host this names is no machine HQ knows; details.unknown lists them.", details={"unknown": unknown}
-        )
+        raise RecordNotFound(f"HQ knows no machine named {naming(unknown, 'that')}.", details={"unknown": unknown})
     resolved = tuple(sorted({known[host] for host in hosts}))
     refused = [host for host in resolved if not terms.admits(MACHINE_KIND, host)]
     if refused:
         raise PolicyError(
-            "This playbook is not written for a machine this names; details.refused lists them, and "
-            "details.admits what it is written for.",
+            f"This playbook can't run on {naming(refused, 'one of those machines')}.",
             details={
                 "refused": refused,
                 "admits": {"target_kinds": list(terms.target_kinds), "hosts": list(terms.hosts)},
@@ -170,13 +167,16 @@ def reached(terms: ProcedureTerms, hosts: tuple[str, ...]) -> None:
     refused = refused_logins(profile)
     named = dict.fromkeys(name for host in (*hosts, *terms.delegates_to) for name in machines.get(host, (host,)))
     if rows := tuple(refused[name] for name in named if name in refused):
-        raise LoginRefused(LOGIN_REFUSED, details={"refused": refused_details(rows)})
+        machine = naming(dict.fromkeys(row.machine for row in rows), "one of its machines")
+        raise LoginRefused(
+            f"This playbook's login is rejected by {machine}. Authorize its key there first.",
+            details={"refused": refused_details(rows)},
+        )
     missing: list[MissingConnection] = [
         {"machine": host, "profile": profile} for host in _unreached(terms, (*hosts, *terms.delegates_to))
     ]
     if missing:
         raise PolicyError(
-            "HQ has no runner connection to a machine this names, as this playbook's profile; "
-            "details.missing lists each. A connection added since the last scan shows once a scan reads it.",
+            f"HQ has no login to {naming((each['machine'] for each in missing), 'one of its machines')} for this playbook.",
             details={"missing": missing},
         )

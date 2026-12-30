@@ -38,7 +38,7 @@ class Capability(StrEnum):
     # about, so an agent holds it only where its grant names it.
     LOOK_UP_PUBLIC_RECORDS = "look_up_public_records"
     # A record domain's write_<resource> and delete_<resource> are not listed
-    # here: they derive from its ``Records`` declaration (``record_permissions``).
+    # here: they derive from its ``Records`` declaration.
     # The operator's own calendar: appointments, visits, plans. Personal, so
     # an agent reads and writes it only where its grant names it.
     READ_CALENDAR = "read_calendar"
@@ -257,12 +257,6 @@ class PolicyDenied(AuthorizationError):
     """Refused by operator policy rather than a missing grant."""
 
     code = Code.DENIED_BY_POLICY
-
-
-def record_permissions(kind: str) -> frozenset[str]:
-    """Every record domain's ``write`` or ``delete`` permission, by declaration."""
-
-    return _permissions(host_records(), kind)
 
 
 def _permissions(declared: Iterable[Records], *kinds: str) -> frozenset[str]:

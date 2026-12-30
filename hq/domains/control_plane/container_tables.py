@@ -21,7 +21,7 @@ from hq.platform.application.labels import Listed, capfirst, say
 from hq.platform.application.moments import when_day
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Row, quiet
 from hq.platform.application.tone import Phrase, Severity, Tone
-from hq.platform.application.ui import counted, ended, measured
+from hq.platform.application.ui import counted, cut_after, ended, measured
 from hq.platform.application.web_addresses import web_url
 
 from .cells import change
@@ -77,7 +77,7 @@ def status_cell(container: Any, up: str) -> Cell:
         )
     check = container.check
     up = up or container.status
-    checked = Listed(Cell(str(check), muted=True, title=capfirst(check.said)) if check else None, join="spaced")
+    checked = Listed(Cell(str(check), muted=True) if check else None, join="spaced")
     said = Cell(up, after="," if check else "", parts=checked)
     return replace(Cell.state(container.state), lines=(said,)) if not container.state.running else said
 
@@ -196,9 +196,10 @@ def _hardening(hardening: Any) -> Cell:
         return Cell.toned("Can control its machine", "serious", tip=hardening.serious_unmet)
     if hardening.measured:
         passing = measured(hardening.measured, "pass")
-        said = f"All {passing}" if hardening.met == hardening.measured else f"{hardening.met} of {passing}"
+        every = hardening.met == hardening.measured
+        said = f"All {passing}" if every else f"{hardening.met} of {passing}"
         if hardening.unread:
-            said = f"{said}, {hardening.unread} not read"
+            said = f"{passing if every else said}, {hardening.unread} not read"
         tip = "\n".join(result.check.unmet for result in hardening.unmet)
         return Cell(said, muted=True, tip=tip, sort=str(hardening.met))
     return Cell()
@@ -290,6 +291,7 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
         )
         for advisory in standing.advisories
     )
+    shown, rest = cut_after(standing.urgent, _URGENT_SHOWN)
     urgent = tuple(
         replace(
             Cell.toned(Severity.of(finding.severity), "serious"),
@@ -300,6 +302,7 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
                 join="spaced",
             ),
         )
-        for finding in standing.urgent[:_URGENT_SHOWN]
+        for finding in shown
     )
-    return (*((Cell(said, role="prose"),) if said else ()), *moved, *advisories, *urgent)
+    more = quiet(measured(len(rest), "more") if rest else "")
+    return (*((Cell(said, role="prose"),) if said else ()), *moved, *advisories, *urgent, *more)

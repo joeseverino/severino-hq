@@ -77,7 +77,10 @@ class Registration:
         if (last := self.last) is None:
             return ()
         state = OperationRequest.State(last.state)
-        return (Fact("Last check", str(state.label), when(last.updated_at), run_url(str(last.pk))),)
+        # A check that ended before Pocket ID has the client is done with nothing found.
+        waits = state == OperationRequest.State.SUCCEEDED and not self.registered
+        said = "Not registered yet" if waits else str(state.label)
+        return (Fact("Last check", said, when(last.updated_at), run_url(str(last.pk))),)
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,9 +138,13 @@ def _keyed_client(origin: str, *, name: str, client_id: str = "", then: str = ""
     )
 
 
-# An agent's key pair, made on its own machine as JWKs, the form Pocket ID
-# takes a public key in, with the key id it asks for.
-AGENT_KEY = "step crypto jwk create agent-public.jwk agent-private.jwk --no-password --insecure"
+# An agent's key pair, made on its own machine: the private half as PEM, which
+# programs sign with, and the public half as the JWK with a key id that Pocket
+# ID takes.
+AGENT_KEY = (
+    "step crypto keypair agent-public.pem agent-private.pem --kty EC --no-password --insecure && "
+    "step crypto jwk create agent-public.jwk /dev/null --from-pem agent-public.pem"
+)
 
 
 def agent_steps() -> tuple[Step | Press, ...]:
@@ -160,18 +167,19 @@ def agent_steps() -> tuple[Step | Press, ...]:
         Press(ACTION_CAPABILITY[OperationRequest.Action.RECONCILE], reading.resource.key),
         Do("Press Grant on its row in Agents.", label="Grant"),
         Do(
-            "Give the agent the values in its row."
+            "Give the agent agent-private.pem and the values in its row."
             + (" After its first call, approve its device." if placement_socket() else ""),
             label="Connect",
         ),
     )
 
 
-def agent_values(client_id: str, mcp_address: str) -> tuple[tuple[str, str], ...]:
+def agent_values(client_id: str, mcp_address: str, holds: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
     """What an agent that signs in as itself is set up with, each by its
     label: where it calls, and what its token request says (RFC 7523). Its
     authentication is set by hand, since Pocket ID's metadata lists no
-    ``private_key_jwt``."""
+    ``private_key_jwt``, and its scope too, since HQ's metadata offers every
+    permission and Pocket ID refuses a request for one it does not hold."""
 
     if (reading := pocket_id_reading()) is None:
         return ()
@@ -182,6 +190,7 @@ def agent_values(client_id: str, mcp_address: str) -> tuple[tuple[str, str], ...
         ("Client ID", client_id),
         ("Assertion issuer", str(spec.get("origin") or "")),
         ("Authentication", "private_key_jwt"),
+        ("Scope", " ".join(holds)),
     )
     return tuple((label, value) for label, value in values if value)
 
@@ -199,7 +208,8 @@ class PersonAgent:
         """What adds HQ to it, in order; its document first where Pocket ID has yet to allow it."""
 
         allow = Do(
-            "In Pocket ID, under Administration, Configuration, OIDC, add this to Allowed metadata document URLs.",
+            "In Pocket ID, under Administration, Configuration, enable Client ID metadata documents in Features. "
+            "Then add this to Allowed metadata document URLs in OIDC.",
             value=self.document,
             label="Allow document",
         )
@@ -337,6 +347,14 @@ class Card:
     raw: str
 
 
+def _signs_in(client: PocketIDClient) -> str:
+    """Who may sign in through ``client``."""
+
+    if not client.restricted:
+        return "Any user"
+    return f"Groups {get_text_list(list(client.groups), 'and')}" if client.groups else "No users"
+
+
 def _client(client: PocketIDClient, called: str) -> Fact:
     """A client by its role or its name, its id beneath."""
 
@@ -349,7 +367,7 @@ def _client(client: PocketIDClient, called: str) -> Fact:
             ("Replay protection on" if client.replay else "Replay protection off") if credential else None,
             counted(len(client.secrets), "secret") if client.secrets else "No secret",
             "Device code on" if client.device_code else "Device code off",
-            f"Groups {get_text_list(list(client.groups), 'and')}" if client.restricted else "Any user",
+            _signs_in(client),
             f"Policy {client.policy.name}" if client.policy.name else None,
             "Own device" if client.own_device else None,
         ),
@@ -372,9 +390,7 @@ def card(reading: PocketIDReading) -> Card | None:
             Fact(
                 "Default policy",
                 Quoted(status.policy.name),
-                f"Left out: {get_text_list(list(status.policy.missing), 'and')}"
-                if status.policy.missing
-                else "In access tokens",
+                () if status.policy.missing else "In access tokens",
             ),
             *(_client(client, role) for role, client in pocket_id_roles(status) if client.found),
             *(_client(client, status.names.get(client.client, "")) for client in status.agents),

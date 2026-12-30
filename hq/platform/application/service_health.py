@@ -1,10 +1,8 @@
 """One health rule for every service: the list's State, the page's Health, the API.
 
 A declared service is as healthy as its parts. HQ's own name is up while it
-answers the request asking, and stands at the worst of every open problem
-about HQ, whoever may read each, saying only how many there are
-(``hq_context.open_tones``). A name nothing declares stands as what its path
-leads to does.
+answers the request asking, and a problem of HQ or its machine is that one's
+page's to say. A name nothing declares stands as what its path leads to does.
 """
 
 from dataclasses import dataclass
@@ -18,9 +16,8 @@ from .freshness import NOT_READ, OUT_OF_DATE
 from .labels import say
 from .tone import Phrase, Tone
 from .ui import counted, ended
-lazy from . import hq_context
 lazy from .moments import when
-lazy from .paths import reads_every_route, unserved
+lazy from .paths import reads_every_route, site_answered, unserved
 lazy from .whereabouts import nothing_on
 
 
@@ -30,9 +27,6 @@ class Health:
     state: Tone | None
     label: str
     detail: str | Listed[str] = ""
-    # Each part of a label that counts several kinds, in its own tone, so a
-    # row says them as separate states that wrap between them.
-    counts: tuple[tuple[Tone, str], ...] = ()
 
     @property
     def tone(self) -> Tone:
@@ -40,29 +34,24 @@ class Health:
 
         return self.state or Tone.NEUTRAL
 
-    @property
-    def parts(self) -> tuple[tuple[Tone, str], ...]:
-        """The states a row draws: each count, or the label alone."""
 
-        return self.counts or ((self.tone, self.label),)
+# One word for what works, whether its site answered, its health check passes
+# or its container runs with none to ask.
+UP = "Up"
+# What a site said when its server's routes were last read. One that is silent
+# is told, and raises nothing.
+_ANSWERED = Health(Tone.GOOD, UP)
+_SILENT = Health(None, "Did not answer")
 
 
-def service_health(service: Any, *, own_findings: bool = True) -> Health:
-    """The health of one listed service.
-
-    ``own_findings=False`` leaves HQ's findings out, for the topology the
-    findings are derived from.
-    """
+def service_health(service: Any) -> Health:
+    """The health of one listed service."""
 
     if not service.is_hq and (down := _down(service.container)) is not None:
-        found = _as_last_read(down, service)
-    elif service.declared_claims:
-        found = _as_last_read(_declared(service), service)
-    elif service.is_hq:
-        found = Health(Tone.GOOD, "Up")
-    else:
-        return _as_routed(service)
-    return _with_own_findings(found) if service.is_hq and own_findings else found
+        return _as_last_read(down, service)
+    if service.is_hq and not service.declared_claims:
+        return Health(Tone.GOOD, UP)
+    return _as_last_read(_declared(service) if service.declared_claims else _as_read(service), service)
 
 
 def _down(running: Any) -> Health | None:
@@ -90,54 +79,65 @@ def _declared(service: Any) -> Health:
         # Which parts, so the word comes with the thing to go and look at.
         waiting = [facet.label for facet in service.facets if facet.state == Tone.ATTENTION]
         return Health(Tone.ATTENTION, "Not checked yet", ", ".join(waiting))
-    return _as_routed(service)
+    return _as_read(service)
 
 
-def _as_routed(service: Any) -> Health:
+def _as_read(service: Any) -> Health:
     """What the name's path leads to, as HQ last read it.
 
-    HQ reads records, never a request, so green is only for something read
-    running, and what HQ reads nothing of is not checked.
+    Green is only for something read running or a site that answered, and what
+    HQ reads nothing of is not checked.
     """
 
     route = service.path.primary
     if route is None:
         if reads_every_route("dns", name=service.hostname):
             return Health(None, "No DNS record")
-        return Health(None, NOT_READ, " ".join(map(ended, service.path.gaps[-1:])))
+        return _answered(service) or Health(None, NOT_READ, " ".join(map(ended, service.path.gaps[-1:])))
     if machine := unserved(service.hostname, route):
         return Health(Tone.ATTENTION, "No proxy host", f"On {machine}")
     end = route.forwards[-1] if route.forwards else None
     if end is not None and end.container:
-        return _running(service.container)
+        return _running(service)
     if end is not None and end.machine and nothing_on(end.machine, end.address):
         return Health(Tone.ATTENTION, "No container", f"{end.address} on {end.machine}")
-    return Health(None, NOT_CHECKED.head)
+    return _answered(service) or Health(None, NOT_CHECKED.head)
 
 
-def _running(running: Any) -> Health:
+def _answered(service: Any) -> Health | None:
+    """Whether the site answered as its server's routes were last read, None where that is not known."""
+
+    found = site_answered(service.hostname)
+    return found and (_ANSWERED if found[0] else _SILENT)
+
+
+def _running(service: Any) -> Health:
     """What the container behind the proxy was last read doing: its own health
-    check where it has one, else whether it runs."""
+    check where it has one, else whether it runs and its site answers."""
 
+    running = service.container
     if running is not None and running.state is ContainerState.NOT_READ:
         return Health(None, NOT_READ, ended(running.status))
     check = running.check if running is not None else None
     if check is not None:
-        return Health(check.tone, capfirst(check.said))
-    return (
-        Health(Tone.GOOD, "Running")
-        if running is not None and running.state.running
-        else Health(None, NOT_CHECKED.head)
-    )
+        return Health(check.tone, UP if check.tone is Tone.GOOD else capfirst(check.said))
+    answered = _answered(service)
+    if running is None or not running.state.running:
+        return answered or Health(None, NOT_CHECKED.head)
+    return _SILENT if answered is _SILENT else Health(Tone.GOOD, UP)
 
 
 def _as_last_read(found: Health, service: Any) -> Health:
-    """A health whose route was read from an out-of-date reading
-    (``freshness``) is what it was when last read, never a live state."""
+    """A health read from an out-of-date reading (``freshness``) is what it
+    was when last read, never a live state: a site's answer is as old as the
+    reading it came in, and any other as the oldest its route was read from."""
 
-    route = service.path.primary
-    stale = route.stale_reading if route is not None else None
-    if stale is None or found.state is None:
+    if (found is _ANSWERED or found is _SILENT) and (asked := site_answered(service.hostname)) is not None:
+        stale = asked[1] if asked[1].stale else None
+    else:
+        route = service.path.primary
+        stale = route.stale_reading if route is not None and found.state is not None else None
+    if stale is None:
         return found
     said = say(t"{Phrase(found.label)} when last read, {when(stale.observed_at)}.")
     return Health(
@@ -145,20 +145,3 @@ def _as_last_read(found: Health, service: Any) -> Health:
         OUT_OF_DATE,
         prose(said, found.detail),
     )
-
-
-def _with_own_findings(found: Health) -> Health:
-    """HQ's health, worsened by the problems about HQ itself, in the words the
-    ``hq`` record says them.
-
-    A word that is not already a problem gives way to that count: "Health
-    check passing" drawn in the attention tone would contradict itself.
-    """
-
-    tones = hq_context.open_tones()
-    tone, said = hq_context.status(tones)
-    if not tone.acted_on:
-        return found
-    if found.state in (Tone.ATTENTION, Tone.SERIOUS):
-        return Health(Tone.worst((found.state, tone)), found.label, prose(found.detail, ended(said)))
-    return Health(tone, said, found.detail, counts=hq_context.counts(tones))

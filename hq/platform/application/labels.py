@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .absence import Absent
     from .record_errors import Sentence
 
-_ACRONYMS = frozenset({"acl", "api", "dns", "hq", "id", "mcp", "npm", "nws", "ssh", "tls", "url", "vin", "vm"})
+_ACRONYMS = frozenset({"acl", "api", "dns", "hq", "id", "mcp", "npm", "nws", "ssh", "sso", "tls", "url", "vin", "vm"})
 
 
 def human_label(name: str) -> str:
@@ -208,6 +208,12 @@ def as_opening[W: str | Absent](words: W) -> W | Phrase:
     return Phrase(said, getattr(words, "tone", ""), figure=figure, ours=ours)
 
 
+def system_name(system: str) -> str:
+    """An operating system as a person writes it: Tailscale says "linux" beside "macOS"."""
+
+    return capfirst(system) if system.islower() else system
+
+
 def restates(said: str, word: str, *, opening: bool = False, inside: bool = False) -> bool:
     """Whether ``said`` is only ``word``'s words, case, stops and separators
     aside ("Waiting…", ``get_resource`` and "Get resource"), with
@@ -231,7 +237,7 @@ def short_commit(sha: object) -> Code:
 
 class Commit(Linked):
     """A commit by its whole hash, as a record holds it: a value drawn in its
-    short form wherever it is said (``tables.Cell.saying``), whole on a hover,
+    short form wherever it is said (``tables.Cell.saying``),
     a link where it has a page."""
 
 

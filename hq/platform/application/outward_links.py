@@ -6,7 +6,6 @@ lazy from urllib.parse import urlsplit
 
 lazy from hq.config.networks import is_loopback
 lazy from hq.domains.control_plane.providers import PROVIDERS
-lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.core.network import host_of, split_endpoint
 
 from .derivations import derivation
@@ -19,15 +18,11 @@ lazy from .service_list import listed_service, listed_services
 lazy from .services import Service
 lazy from .web_addresses import web_url
 
-# Where an offered link leads: a page HQ serves, or a web address elsewhere.
-HQ_OWN = "hq"
-OUTSIDE = "outside"
-
 
 def consoles() -> tuple[tuple[str, str], ...]:
     """Connections that are a thing you can open, as (label, url).
 
-    A console is reached at the host itself and an API at a path, so a proxy's
+    A console is reached at the host itself and an API at a path or a host named for it, so a proxy's
     web interface is offered and a DNS API is not, without a list naming either.
     A loopback address opens the reader's own machine, never the console.
     """
@@ -35,7 +30,8 @@ def consoles() -> tuple[tuple[str, str], ...]:
     found = []
     for connection in connection_rows():
         endpoint = web_url(connection.endpoint)
-        if not endpoint or urlsplit(endpoint).path.strip("/") or is_loopback(host_of(endpoint)):
+        host = host_of(endpoint)
+        if not endpoint or urlsplit(endpoint).path.strip("/") or is_loopback(host) or host.startswith("api."):
             continue
         found.append((provider_label(connection.provider) or connection.connection_ref, endpoint))
     return tuple(sorted(found))
@@ -93,14 +89,9 @@ def offered_links() -> list[dict[str, str]]:
     """Every link HQ can offer, derived once per change of what it is read from.
 
     The same for every reader: which of them a person chose is applied after.
-    Each says whether it leads to a page of HQ's own (``where``), which opens
-    in place, or outside, which only a web address can.
     """
 
     outside: dict[tuple[str, str], dict[str, str]] = {}
     for label, href in (*consoles(), *served_sites()):
-        outside.setdefault(_site(href), {"label": label, "href": href, "where": OUTSIDE})
-    return [
-        {"label": "Health endpoint", "href": reverse("health_ready"), "where": HQ_OWN},
-        *outside.values(),
-    ]
+        outside.setdefault(_site(href), {"label": label, "href": href})
+    return [*outside.values()]

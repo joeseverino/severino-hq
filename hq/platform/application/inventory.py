@@ -282,11 +282,11 @@ def _from_last(kind: str, last: ProviderInventory | None, records: list[Any]) ->
     """The records with what their reading takes from the last stored ones
     (``ObservationSpec.from_last``)."""
 
-    observation = OBSERVATIONS.get(kind)
-    if observation is None or observation.from_last is None:
+    spec = OBSERVATIONS.get(kind) or PROVIDERS.get(kind)
+    if spec is None or spec.from_last is None:
         return records
     before: list[Any] = last.records if last is not None else []
-    return observation.from_last(before, records)
+    return spec.from_last(before, records)
 
 
 def _with_held(
@@ -584,7 +584,7 @@ def retire_departed(payload: dict[str, Any]) -> list[str]:
     # declarations go with the adapter that retired it.
     retired = [
         resource.key
-        for resource in ManagedResource.objects.exclude(kind__in=tuple(PROVIDERS))
+        for resource in ManagedResource._base_manager.exclude(kind__in=tuple(PROVIDERS))
         if _forget(resource, f"no admitted provider declares {resource.kind}")
     ]
     for kind, provider in PROVIDERS.items():
@@ -608,7 +608,27 @@ def retire_departed(payload: dict[str, Any]) -> list[str]:
                 continue
             if _forget(resource, "no longer on its machine"):
                 retired.append(resource.key)
-    return [*retired, *_retire_twins(payload)]
+    return [*retired, *_retire_within(payload), *_retire_twins(payload)]
+
+
+def _retire_within(payload: dict[str, Any]) -> Iterator[str]:
+    """Forget what stands in a record this sweep's whole read of its kind no
+    longer lists (``ProviderSpec.stands_in``)."""
+
+    for kind, provider in PROVIDERS.items():
+        if provider.stands_in is None:
+            continue
+        within, field = provider.stands_in
+        report, held = payload.get(within), stored_snapshot(within)
+        if report is None or held is None or not report["ok"] or not held.reachable or held.misfits:
+            continue
+        listed = {str(getattr(record, field)).casefold() for record in held.loaded}
+        if not listed or any(part.part.name == WHOLE for part in refused_parts(held)):
+            continue
+        for resource in ManagedResource.objects.filter(kind=kind):
+            named = str(resource.spec.get(field, ""))
+            if named.casefold() not in listed and _forget(resource, f"{named} is no longer there"):
+                yield resource.key
 
 
 def _retire_twins(payload: dict[str, Any]) -> Iterator[str]:

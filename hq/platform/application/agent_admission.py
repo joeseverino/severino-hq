@@ -93,7 +93,7 @@ def admitted(principal: Principal, *, source: str) -> Principal | Stopped:
     limited = agent_limits.limits().take(agent_subject(principal))
     if limited is not None:
         return Stopped(principal, limited)
-    settle(principal.actor)
+    settle(agent_subject(principal))
     placed = agent_devices.place(source)
     principal = replace(principal, device=placed.node_id)
     observe(principal, placed.device)
@@ -130,7 +130,7 @@ def refused(caller: Principal | Stopped, *, source: str = "") -> Refused | None:
     if applies is None:
         return None
     if applies.code.waits:
-        _count(principal, applies, source)
+        record_limited(principal, applies.code, source=source, said=applies.said)
     else:
         record_denial(
             interface=principal.interface,
@@ -150,7 +150,7 @@ def at_once(principal: Principal, *, source: str = "") -> Iterator[Refused | Non
 
     held = agent_limits.limits().occupy(agent_subject(principal))
     if isinstance(held, Refused):
-        _count(principal, held, source)
+        record_limited(principal, held.code, source=source, said=held.said)
         yield held
         return
     with held:
@@ -164,7 +164,7 @@ def stream_opened(principal: Principal, *, source: str = "", watching: tuple[str
 
     held = agent_limits.limits().listen(agent_subject(principal), watching)
     if isinstance(held, Refused):
-        _count(principal, held, source)
+        record_limited(principal, held.code, source=source, said=held.said)
     return held
 
 
@@ -175,20 +175,8 @@ def spend(principal: Principal, *, source: str = "") -> Refused | None:
 
     limited = agent_limits.limits().take(agent_subject(principal))
     if limited is not None:
-        _count(principal, limited, source)
+        record_limited(principal, limited.code, source=source, said=limited.said)
     return limited
-
-
-def _count(principal: Principal, limited: Refused, source: str) -> None:
-    """``limited`` counted against ``principal``, as the Agents page reads its refusals for asking too much."""
-
-    record_limited(
-        interface=principal.interface,
-        reason=limited.code,
-        actor=principal.actor,
-        source=source,
-        device=principal.device,
-    )
 
 
 def challenge(*params: tuple[str, str]) -> str:

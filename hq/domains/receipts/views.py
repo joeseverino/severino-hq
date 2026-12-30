@@ -96,7 +96,7 @@ class ReceiptListView(ListPageMixin, TemplateView):
             value=lambda row: Cell(moment=moment(row["uploaded_at"]), muted=True),
         ),
     )
-    table_search_placeholder = "Search vendors, filenames, and notes…"
+    table_search_placeholder = "Search vendors and filenames…"
 
     @override
     def get_page_actions(self):

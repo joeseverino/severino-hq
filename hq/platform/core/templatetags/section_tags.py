@@ -184,7 +184,7 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
             return Drawing(context).included(
                 "partials/_form.html",
                 form=body.of,
-                verb=body.verb,
+                verb=_verb(body),
                 cancel_url=body.cancel,
                 note=body.note,
                 method=body.method,
@@ -231,14 +231,34 @@ def _withheld(form: Form, context: Context) -> PageAction | None:
     return PageAction(form.verb, "", refusal=refused.said, fix_url=refused.fix_url) if refused is not None else None
 
 
+def _verb(form: Form) -> str | SafeString:
+    """What a form's button says. One whose words turn with what its fields hold (one that says what
+    changing it does is edited, its box asks for a preview) holds each, and the stylesheet shows the
+    one that is so in the width of the widest (forms.css)."""
+
+    marks = [vars(field) for field in form.of.fields.values()]
+    words = {"drawn": form.verb}
+    if any("change_effect" in each for each in marks):
+        words["changed"] = "Save and apply"
+    for each in marks:
+        if "previews" in each:
+            words["drawn"], words["preview"] = each["previews"]
+    if len(words) == 1:
+        return form.verb
+    drawn = (format_html('<span data-says="{}">{}</span>', when, said) for when, said in words.items())
+    return safe(format_html('<span class="form-verb" data-words="{}">', "\n".join(words.values())), *drawn, "</span>")
+
+
 def _asked(asked: Asked, heading: str, context: Context) -> SafeString:
     """What a fold holds, or, until it is opened, the region that asks for it:
     a link to the page with it open where no script runs."""
 
-    region = format_html('<div id="{0}" data-fragment data-fragment-name="{0}"', asked.name)
+    # A page a dialog shows too is asked by its own address, wherever it stands.
+    here = context["request"].path if getattr(context.get("view"), "panel", "") else ""
+    region = format_html('<div id="{0}" data-fragment="{1}" data-fragment-name="{0}"', asked.name, here)
     if asked.body is not None:
         return safe(region, ">", *(_body(each, heading, context) for each in asked.bodies), "</div>")
-    opened = with_query("", {"open": asked.name}, fragment=asked.name)
+    opened = with_query(here, {"open": asked.name}, fragment=asked.name)
     waits = format_html(
         ' data-fragment-load data-fragment-failure="{}" data-fragment-fallback="{}"', asked.failure, opened
     )
@@ -327,24 +347,9 @@ def _filters(bar: Filters, context: Context) -> SafeString:
     """What narrows a page's list: its selects fold beside its search, and stand where it has none."""
 
     selects = (
-        placed(
-            SELECT,
-            context,
-            each.name,
-            each.options,
-            chosen=each.chosen,
-            label=each.label,
-            every=each.every,
-            submit_on_change=each.at_once,
-        )
+        placed(SELECT, context, each.name, each.options, chosen=each.chosen, label=each.label, every=each.every)
         for each in bar.selects
     )
-    asking: dict[str, Any] = {
-        "autofocus": True,
-        "verb": "Search",
-        "data_table_toolbar": True,
-        "data_fragment_entries": True,
-    }
     return placed(
         FILTER_BAR,
         context,
@@ -352,7 +357,8 @@ def _filters(bar: Filters, context: Context) -> SafeString:
         summary=_line(bar.says, context),
         search=bar.search,
         query=bar.query,
-        **(asking if bar.asks else {}),
+        autofocus=bar.asks,
+        verb="Search" if bar.asks else "",
         filtered=bar.filtered,
         clear=bar.clear,
         shown=bar.shown,
@@ -447,19 +453,25 @@ def page_sections(
         # What sums the thing up stands over what is wrong with it.
         held.insert(headed is held[0] and isinstance(headed.body, Band) if headed else 0, Problems())
     drawn: list[SafeString] = []
-    for run in arranged(held):
+    runs = tuple(arranged(held))
+    for run in runs:
         members = safe(*(_part(each, context, problems, headed) for each in run))
         # A section alone in its row is a card of the flow as one of several is.
         framed_run = isinstance(run[0], Section) or shares(run[0])
         drawn.append(placed(LAYOUT, context, content=members) if framed_run else members)
-    if any(isinstance(each, Filters) and each.asks for each in held):
-        drawn[1:] = [
+    bar = next((at for at, run in enumerate(runs) if isinstance(run[0], Filters)), None)
+    if bar is not None:
+        # Drawn again as the bar asks: what it narrows, and a switch over it, whose links and counts carry what it asks.
+        drawn[bar + 1 :] = [
             safe(
-                '<div data-search-results data-fragment-entries data-fragment-failure="Couldn\'t load results.">',
-                *drawn[1:],
+                '<div data-table-results data-fragment-entries data-fragment-failure="Couldn\'t load results.">',
+                *drawn[bar + 1 :],
                 "</div>",
             )
         ]
+        for at, run in enumerate(runs[:bar]):
+            if isinstance(run[0], Switch):
+                drawn[at] = safe("<div data-fragment-entries>", drawn[at], "</div>")
     # Each dialog a section's press opens, as the head's own are drawn by page.html.
     for dialog in dict.fromkeys(filter(None, map(_dialog, _pressed(held)))):
         with context.push(dialog=dialog):

@@ -198,11 +198,11 @@ def state_word(spec: SequenceSpec[Any], way: Sequence, row: WorkflowInstance | N
         return ACTION_NEEDED if any(step.standing.mark is ACTION_NEEDED for step in way.steps) else WorkflowEnd.DONE
     if (mark := at.standing.mark) is not None:
         return mark
-    step = spec.declared(yours) if yours is not None else None
-    # A person's step no press takes is an approval given on another page.
-    approves = step is not None and (command_spec(step.takes).approves if step.takes else step.by == PERSON)
     if yours is None:
         return JobState.QUEUED
+    step = spec.declared(yours)
+    # A person's step no press takes is an approval given on another page.
+    approves = step is not None and (command_spec(step.takes).approves if step.takes else yours.by == PERSON)
     return ApprovalState.PENDING if yours.held or approves else NOT_STARTED
 
 

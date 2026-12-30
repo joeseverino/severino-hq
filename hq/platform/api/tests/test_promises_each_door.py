@@ -18,7 +18,7 @@ from unittest.mock import patch
 from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.db import connection
-from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from pydantic import Field
 
@@ -29,7 +29,7 @@ from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects.models import Project
 from hq.domains.receipts.services import ReceiptFile
 from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
-from hq.platform.application import agent_limits
+from hq.platform.application import agent_activity, agent_limits
 from hq.platform.application.approvals import APPROVE
 from hq.platform.application.capabilities import command_spec, run_capability
 from hq.platform.application.command_fields import NonEmpty, RequiredText, Upload
@@ -41,6 +41,7 @@ from hq.platform.application.integration_testing import commands_registered, ove
 from hq.platform.application.integrations import compile_integration_graph
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.plugin_testing import offering
+from hq.platform.application.request import context as request_context
 from hq.platform.application.resources import list_resource
 from hq.platform.application.role_choices import Role
 from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY
@@ -411,7 +412,9 @@ class AutomationLoopTests(TestCase):
 class ApprovedTests(TestCase):
     def setUp(self):
         at_the_door(self)
-        self.person = web_principal(operator())
+        self.browser = RequestFactory().post("/")
+        self.browser.user = operator()
+        self.person = web_principal(self.browser.user)
         CapabilityRule.objects.create(subject=WRITER.client, capability="project.create", rule="approve")
 
     def test_a_change_an_operator_holds_is_one_request_until_it_is_approved_then_answers_as_it_ran(self):
@@ -425,7 +428,12 @@ class ApprovedTests(TestCase):
                 self.assertTrue(again["repeated"])
                 self.assertFalse(Project.objects.exists())
 
-                pressed(APPROVE, approval_id=first["approval"]["id"], principal=self.person)
+                before = audit_rows.mark()
+                with request_context.bind(self.browser):
+                    pressed(APPROVE, approval_id=first["approval"]["id"], principal=self.person)
+                # The approver's session is no part of who did it: the agent signed in as itself.
+                rows = audit_rows.since(before).filter(metadata__actor=WRITER.client)
+                self.assertEqual({row.user for row in rows}, {None})
                 ran = door.capability("project.create", PROJECT | {"idempotency_key": "example-held"})
 
                 self.assertEqual(ran["project"]["slug"], "once", ran)
@@ -531,6 +539,29 @@ class StoppedTests(TestCase):
         refused = [Client().get("/api/v2/", headers=READER.bearer()) for _ in range(5)][-1]
         self.assertEqual(refused.status_code, 429)
         self.assertGreaterEqual(int(refused["Retry-After"]), 1)
+
+    @override_settings(SEVERINO_AGENT_CALLS_AT_ONCE=1)
+    def test_what_a_client_did_for_one_person_is_counted_on_no_other_persons_row(self):
+        callers = {sign_in_subject(ISSUER, sub): replace(WRITER, claims={"sub": sub, **resolving()}) for sub in "ab"}
+        for name, key in enumerate(callers):
+            bind_sign_in(person(username=f"example-{name}"), key)
+        for door in each_door(self, WRITER, doors=(API, MCP)):
+            with door:
+                for key, caller in {"": WRITER, **callers}.items():
+                    its = door.as_(caller)
+                    made = its.capability(
+                        "project.create", PROJECT | {"slug": f"by-{key}"[:20], "idempotency_key": "a"}
+                    )
+                    self.assertTrue(made["ok"], made)
+                    with self.limits.occupy(subject_of(WRITER.client, key)):
+                        its.capability("project.create", PROJECT | {"idempotency_key": "b"})
+
+                rows = agent_activity.standings()
+                self.assertEqual({each.identity.person_key for each in rows}, {"", *callers})
+                for each in rows:
+                    did = each.activity
+                    self.assertEqual({entry.user for entry in did.latest}, {each.identity.person})
+                    self.assertEqual((did.refused, did.limited, did.changes), (1, 1, len(did.latest) - 1))
 
     @override_settings(SEVERINO_AGENT_CALLS_AT_ONCE=1, SEVERINO_AGENT_CALLS_AT_ONCE_OVERALL=2)
     def test_a_call_past_the_agents_calls_at_once_or_everyones_runs_nothing(self):

@@ -28,16 +28,20 @@ from .asks import DONE, LIVE
 from .command_fields import Describe, RequiredText
 from .derivations import derivation
 from .derived_inputs import MARK_READS
+from .labels import say
 from .moments import moment
 from .projection import projection_scope
+from .quoted import Quoted
 from .routes import reverse
 from .security import Principal, has_a_person, person, person_of
-from .tone import Tone
+from .tone import Phrase, Tone
+from .ui import counted
 from .url_query import with_query
 lazy from . import dashboard
 lazy from .action_links import pressing_each
 lazy from .decisions import Doing, decision, doing
-lazy from .findings.model import Finding
+lazy from .findings.model import Finding, rule_of
+lazy from .findings.rules import rule_for
 lazy from .findings.told import Told, of_those_left, standing_rows
 lazy from .workflow_contracts import ActionLink
 
@@ -207,15 +211,30 @@ def asking(items: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return [item for item in split_waiting(items)[0] if _asks(item)]
 
 
+def moves(items: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether that count may move while its page is open: work is under way,
+    whose end can change it, or an item waits that a press there answers."""
+
+    return any(item.get("under_way") or _asks(item) for item in items if not item["dismissed"])
+
+
 def _asks(item: Mapping[str, Any]) -> bool:
     """Whether ``item`` waits on its reader: a request held for their decision,
     or anything else but work that waits its turn, runs or ended well, which
-    its row follows and asks nothing of them (a failed run is theirs)."""
+    its row follows and asks nothing of them (a run that failed, or left
+    something to do, is theirs)."""
 
     if item.get("held"):
         return True
+    state = (item.get("standing") or {}).get("state")
+    return not item.get("under_way") and state not in LIVE and not _ended_well(item)
+
+
+def _ended_well(item: Mapping[str, Any]) -> bool:
+    """Whether the work ``item`` follows is done and left nobody anything to do."""
+
     standing = item.get("standing") or {}
-    return not item.get("under_way") and standing.get("state") not in (*LIVE, DONE)
+    return not item.get("held") and standing.get("state") == DONE and not Tone(standing["tone"]).acted_on
 
 
 def split_waiting[Item: Mapping[str, Any]](items: Iterable[Item]) -> tuple[list[Item], list[Item]]:
@@ -254,15 +273,20 @@ def set_dismissed(user, keys, *, dismissed: bool, current: Iterable[Mapping[str,
         old.exclude(key__in=live).delete()
 
 
+# What heads the work that ended well, which asks nothing of its reader.
+ENDED = "Done"
+
+
 def by_doing(items: list[Told]) -> list[dict[str, Any]]:
     """Notifications under what each item asks of its reader (``decisions.doing``),
-    the urgent first whatever they ask, families folded, their order in Notifications
-    kept within each."""
+    the urgent first whatever they ask and work that ended well last, families
+    folded, their order in Notifications kept within each."""
 
     urgent = str(Tone.SERIOUS.urgency)
-    groups: dict[str, list[Told]] = {urgent: [], **{each.label: [] for each in Doing}}
+    groups: dict[str, list[Told]] = {urgent: [], **{each.label: [] for each in Doing}, ENDED: []}
     for item in items:
-        groups[urgent if item["severity"] == Tone.SERIOUS else doing(item).label].append(item)
+        asks = ENDED if _ended_well(item) else doing(item).label
+        groups[urgent if item["severity"] == Tone.SERIOUS else asks].append(item)
     return [whole(found, label)[0] for label, found in groups.items() if found]
 
 
@@ -466,8 +490,16 @@ def _about(item: Mapping[str, Any], *, quiet: bool = False) -> dict[str, str]:
     return {subject["url"]: subject["label"] for subject in subjects if subject and subject.get("url")}
 
 
-def _audit(user, message: str, count: int) -> None:
-    record_operation(AUDIT_LABEL, message, metadata={"count": count}, user=user)
+def _audit(did: str, keys: Iterable[str], principal: Principal) -> None:
+    """The row saying ``principal`` ``did`` this to the notifications ``keys``
+    names: one by its title, several by how many, each title in the detail. One
+    whose title is no longer kept is said by the rule its key names."""
+
+    told = dashboard.titles(principal)
+    titles = [told.get(key) or getattr(rule_for(rule_of(key)), "title", key) for key in dict.fromkeys(keys)]
+    one = len(titles) == 1
+    said = say(t"{Phrase(did)}: {Quoted(titles[0])}") if one else f"{did} {counted(len(titles), 'notification')}"
+    record_operation(AUDIT_LABEL, said, metadata={} if one else {"titles": titles}, user=person(principal))
 
 
 def dismiss(command: DismissCommand, *, principal: Principal) -> NotificationsActedOn:
@@ -485,7 +517,7 @@ def dismiss(command: DismissCommand, *, principal: Principal) -> NotificationsAc
             with projection_scope():
                 set_dismissed(user, command.keys, dismissed=True, current=dashboard.readable_notifications(principal))
         count = len(command.rows) + len(command.keys)
-        _audit(user, "Dismissed notifications.", count)
+        _audit("Dismissed", (*command.rows, *command.keys), principal)
     return {"ok": True, "count": count}
 
 
@@ -505,5 +537,5 @@ def restore(command: RestoreCommand, *, principal: Principal) -> NotificationsAc
             # A row that says several holds no mark of its own, so Notifications says which it names.
             with projection_scope():
                 set_dismissed(user, command.keys, dismissed=False, current=dashboard.readable_notifications(principal))
-        _audit(user, "Restored notifications.", len(command.keys))
+        _audit("Restored", command.keys, principal)
     return {"ok": True, "count": len(command.keys)}

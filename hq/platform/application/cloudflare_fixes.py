@@ -87,7 +87,7 @@ def _named(sent: str | int) -> str | None:
     return name if _naming(name) else None
 
 
-ACCESS_NAME = Target(noun="Access name", find=_named, sent_as="slug", named_by="hostname")
+ACCESS_NAME = Target(noun="Access hostname", find=_named, sent_as="slug", named_by="name")
 
 
 def _without_name(name: str) -> Change:

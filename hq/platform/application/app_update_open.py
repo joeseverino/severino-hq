@@ -94,7 +94,7 @@ lazy from .dependency_updates import Branch, asked_at, last_run, opted_in, reque
 lazy from .findings.model import matter_key
 lazy from .infrastructure import save_carried
 lazy from .instance_rows import REFUSED, WAITS, Carried, Move, go_on, named_by, refusal, waits
-lazy from .labels import dotted
+lazy from .labels import dotted, lower_first
 lazy from .landings import Landing
 lazy from .resource_operations import (
     OperationAsked,
@@ -201,9 +201,11 @@ class ProposeFixCommand:
     """The container and the hardening check whose fix to propose."""
 
     address: Annotated[
-        str, Field(pattern=r"^[^:\s]+:[^:\s]+$", max_length=200), Describe("The container, as `machine:container`.")
+        str,
+        Field(pattern=r"^[^:\s]+:[^:\s]+$", max_length=200),
+        Describe("Such as docker-host-01:immich."),
     ]
-    check: Annotated[str, Field(pattern=r"^[a-z][a-z-]*$", max_length=60), Describe("The check it fails, by its id.")]
+    check: Annotated[str, Field(pattern=r"^[a-z][a-z-]*$", max_length=60), Describe("Such as not-privileged.")]
 
 
 def fix_press(item: Any, check_id: str) -> Press | None:
@@ -280,7 +282,7 @@ def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
         "set": edit.set,
         "remove": list(edit.remove),
         "read_only": list(edit.read_only),
-        "title": f"{check.label}: {fix.service}"[:200],
+        "title": f"Fix {fix.service}: {lower_first(str(check.unmet))}"[:200],
         "body": "\n".join(f"- {caution}" for caution in edit.cautions)[:4000],
     }
 
@@ -417,7 +419,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                     f"{WAITS_FOR_SETUP}"
                 ),
             ),
-            label="Fix hardening check",
+            label="Fix a hardening check",
             verb="Fix",
             wants="fix a container's hardening check through a pull request",
             tools=("portainer",),

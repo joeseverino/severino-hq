@@ -16,7 +16,7 @@ stands until each reading it asked for is in.
 from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict, cast
 
 from django.db import transaction
 from django.db.models import Q
@@ -26,12 +26,13 @@ from pydantic import Field
 from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations import read_together
-from hq.platform.application.json_schemas import MESSAGE
+from hq.platform.application.json_schemas import MESSAGE, POINTER
 from hq.platform.core.attribution import queued_in
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN, connection_kinds
 lazy from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, FULL_READ_EVERY, REPOSITORY_KIND
 lazy from hq.domains.control_plane.observations.glance import GLANCE_EVERY, PANEL_KINDS
+lazy from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
 lazy from hq.domains.control_plane.providers import PROVIDERS, STORED_KINDS
 lazy from hq.domains.control_plane.reading_parts import WHOLE
 
@@ -43,10 +44,20 @@ from .read_requests import ASKED_OF, asked_reads, forced_kinds
 from .reading_due import Clock, Reach, Row, of, own, taken_by
 from .ui import counted, ended
 lazy from . import release_snapshots
-lazy from .dependency_updates import oldest_started, waiting as dependency_waits
+lazy from .dependency_updates import (
+    DependencyUpdatesPlan,
+    covered,
+    oldest_started,
+    plan as dependency_updates,
+    waiting as dependency_waits,
+)
 lazy from .facts import kinds_tried
+lazy from .github_profile import GitHubProfilePlan, plan as github_profiles
+lazy from .github_repositories import GitHubRepositoriesPlan, plan as github_repositories
 lazy from .inbound_events import covers, events_worker
 lazy from .inventory import begin_pass
+lazy from .plugins import composition
+lazy from .section_declarations import load
 
 
 class SweepStep(StrEnum):
@@ -78,10 +89,12 @@ def begin(controller_id: str) -> SweepVerdict:
     step it runs is over as it begins, so one that fails is tried again with
     the next sweep, never on every pass."""
 
-    began = timezone.now()
     with transaction.atomic():
+        began, reads = timezone.now(), reach()
         begin_pass(controller_id, began)
-        rows = reading_due.take_pass(reach(), began)
+        # Before the take, which moves what the plan names as due.
+        plan = _plan() if reading_due.due(reads, began) else None
+        rows = reading_due.take_pass(reads, began)
         taken = {row.kind for row in rows}
         if DEPENDENCY_RUN_KIND in taken:
             reading_due.give_back(of(DEPENDENCY_RUN_KIND, dependency_waits()), began)
@@ -89,7 +102,7 @@ def begin(controller_id: str) -> SweepVerdict:
         settle_steps(began, steps)
     asked = [row for row in rows if row.asked_at]
     named = [row.subject for row in asked if row.kind == REPOSITORY_KIND and row.subject]
-    return {
+    verdict: SweepVerdict = {
         "ok": True,
         "due": bool(rows),
         "reason": _why(rows) or NOTHING_DUE,
@@ -101,6 +114,22 @@ def begin(controller_id: str) -> SweepVerdict:
         "steps": steps,
         "carry": _carried(controller_id, rows) if SweepStep.CONNECTIONS in taken else [],
     }
+    if plan is not None:
+        verdict["plan"] = plan
+    return verdict
+
+
+def _plan() -> SweepPlan:
+    """What a pass that begins now reads by, each optional section's part under its own key."""
+
+    plan = {
+        "opted_in": covered(),
+        "github_profiles": github_profiles(),
+        "github_repositories": github_repositories(),
+        "dependency_updates": dependency_updates(),
+        **{key: load(answer)() for descriptor in composition().sections for key, answer in descriptor.planned},
+    }
+    return cast(SweepPlan, plan)
 
 
 NOTHING_DUE = "Nothing is due."
@@ -151,6 +180,18 @@ class SweepRead(TypedDict):
 
 
 @MESSAGE
+class SweepPlan(TypedDict):
+    """What a pass reads by, as HQ held it when the pass began."""
+
+    opted_in: list[str]
+    """Each repository a project opts in to dependency updates, as owner/name."""
+    github_profiles: GitHubProfilePlan
+    github_repositories: GitHubRepositoriesPlan
+    dependency_updates: DependencyUpdatesPlan
+    calendar_feeds: CalendarFeedsPlan
+
+
+@MESSAGE
 class SweepVerdict(TypedDict):
     ok: bool
     carry: list[str]
@@ -159,6 +200,8 @@ class SweepVerdict(TypedDict):
     """What the pass does beside reading kinds."""
     due: bool
     reason: str
+    plan: NotRequired[Annotated[SweepPlan, POINTER]]
+    """What the pass reads by; absent where nothing is due."""
 
 
 # ----- The next read of each thing a pass reads, as stored rows -----
@@ -348,18 +391,19 @@ def _repositories(report: Mapping[str, Any], began: datetime) -> None:
 def probed(payload: Iterable[Mapping[str, Any]], began: datetime) -> None:
     """The connections the pass that ``began`` then probed are stored. One
     that logs in to a machine and answered is left alone for its
-    interval, and one that did not is tried again as any read is."""
+    interval, and any that did not is tried again as any read is."""
 
     logs_in = ProviderConnection.objects.filter(provider__in=LOGS_IN, probed=True, unreported_at=None)
     refs = set(logs_in.values_list("connection_ref", flat=True))
-    reading_due.sync(SweepStep.CONNECTIONS, refs)
     answers = {
         each["connection_ref"].strip(): each["ok"] for each in payload if each["probed"] and not each.get("carried")
     }
+    down = [ref for ref, ok in answers.items() if not ok]
+    reading_due.sync(SweepStep.CONNECTIONS, refs.union(down))
     clock = subject_clocks()[SweepStep.CONNECTIONS]
     if well := [ref for ref, ok in answers.items() if ref in refs and ok]:
         _settle(of(SweepStep.CONNECTIONS, well), began, clock)
-    if down := [ref for ref, ok in answers.items() if ref in refs and not ok]:
+    if down:
         reading_due.failed(of(SweepStep.CONNECTIONS, down), began, clock)
 
 

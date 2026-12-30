@@ -11,15 +11,17 @@ from functools import cached_property
 from typing import Any, Final, Self
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.contracts import GitMerge
 
 from .asks import DONE, FAILED, IDLE, RUNNING, Standing
-from .instance_rows import carried, did_again, handed
+from .instance_rows import carried, did_again, handed, named_by
 from .moments import moment
 from .sequence_steps import PERSON
 from .sequences import Example, Filed, HeldBack, Read, SequenceSpec, StepSpec
 lazy from .approval_review import title, titled
+lazy from .cadence import ask
 lazy from .capabilities import Consented, consent
 lazy from .run_cancel import CancelRunCommand, cancel_run
 lazy from .work_runs import standing
@@ -37,12 +39,23 @@ def approval(work: OperationRequest | None, held: ApprovalRequest | None) -> Rea
     return Read.asked_of(asked) if asked is not None else None
 
 
+def head_made(work: OperationRequest) -> dict[str, Any]:
+    """Once ``work``, a merge, ended, read its repository again: the head it made is
+    scanned, and previewed as any other (``automation_heads.preview_heads``)."""
+
+    if work.completed_at is not None:
+        ask(reads=(REPOSITORY_KIND,), subject=named_by(work).get("repository", ""))
+    return {}
+
+
 def never_started(work: OperationRequest) -> bool:
     return work.completed_at is not None and work.claimed_at is None
 
 
-def takes_back(work: OperationRequest) -> bool:
-    return _TAKES_BACK in handed(work)
+def takes_back(work: OperationRequest) -> str:
+    """The work ``work`` takes back, by its id, "" for none."""
+
+    return str(handed(work).get(_TAKES_BACK, ""))
 
 
 def hands(back: HeldBack) -> dict[str, str]:
@@ -93,7 +106,7 @@ class Landed:
 
 
 def merged_said(merged: GitMerge) -> str:
-    return f"Merged #{merged.number}"
+    return f"Merged pull request {merged.number}"
 
 
 def merged_by(work: OperationRequest) -> Standing:

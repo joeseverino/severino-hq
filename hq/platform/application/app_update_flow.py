@@ -47,7 +47,7 @@ from .containers.state import ContainerState, HealthCheck
 from .facts import snapshots_of
 from .failure_causes import NO_CAUSE
 from .freshness import Freshness, freshness
-from .github_estate import check_state, check_step, repository_for
+from .github_estate import CommitChecks, PullChecks, check_state, check_step, repository_for
 from .instance_rows import Carried, Move, Place, Said, Weighed, beside, carried, handed, refusal, released_by
 from .labels import capfirst, dotted, lower_first
 from .projection import projected, read_once
@@ -196,9 +196,15 @@ def _checks(state: UpdateState) -> Read:
         # HQ merges only a head whose checks passed.
         merged = Read(Standing(DONE, word=check_state("success")[0]))
         return _kept(state, CHECKS.title) or (merged if _asked(state).merge is not None else WAITING)
-    word, at = check_state(said) if (said := update.checks.state) else ("None reported", IDLE)
-    parts = tuple(map(check_step, update.checks.runs))
-    if (checks := update.checks_said).why:
+    return checks_read(update.checks, update.checks_said)
+
+
+def checks_read(on: CommitChecks, checks: PullChecks) -> Read:
+    """How the checks ``on`` a pull request's head stand, each a part, as ``checks`` says them."""
+
+    word, at = check_state(said) if (said := on.state) else ("None reported", IDLE)
+    parts = tuple(map(check_step, on.runs))
+    if checks.why:
         # A failure leads to the page that shows it, unless a part already
         # does: the failing check's run among them. A refusal HQ knows says
         # what is wrong in its words; any other names the failing checks
@@ -206,11 +212,11 @@ def _checks(state: UpdateState) -> Read:
         url = "" if any(part.standing.url == checks.run for part in parts) else checks.run
         if (known := checks.refused) is not None:
             return Read(Standing(at, note=known.said, word=word, url=url), parts)
-        failing = get_text_list(update.checks.failing, "and")
+        failing = get_text_list(on.failing, "and")
         stated = Quoted(checks.why) if checks.why != NO_CAUSE else UNSTATED
         return Read(Standing(at, word=f"{word} at {failing}" if failing else word, url=url, stated=stated), parts)
     passed = f"{sum(part.done for part in parts)} of {len(parts)} passed" if parts else ""
-    ended = max((run.completed_at for run in update.checks.runs if run.completed_at), default=None)
+    ended = max((run.completed_at for run in on.runs if run.completed_at), default=None)
     return Read(Standing(at, note=passed, word=word, ended=ended), parts)
 
 

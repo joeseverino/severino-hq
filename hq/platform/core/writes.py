@@ -15,6 +15,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any, override
 from urllib.parse import urlsplit
 
+from django.contrib import messages
 from django.core.exceptions import ImproperlyConfigured
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect
@@ -33,7 +34,7 @@ from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.records.commands import records_for
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell
-from hq.platform.application.web_writes import form_payload, posted_answer, run_posted, said, scripted
+from hq.platform.application.web_writes import form_payload, in_one, posted_answer, run_posted, said, scripted
 from hq.platform.core.web_refusals import form_refusal, say_refused
 lazy from hq.platform.application.capabilities import Ran, capability_words, command_spec, refusal
 lazy from hq.platform.application.command_fields import for_agents
@@ -326,7 +327,7 @@ class CapabilityDeleteMixin(RecordWrite, PageMixin):
 
     def form_valid(self, form: BaseForm) -> HttpResponse:
         identity = self.stored_identity()
-        ran = run_posted(self.request, self.deletes, {"confirm": str(identity)}, target=identity)
+        ran = run_posted(self.request, self.deletes, {}, target=identity)
         return self._answered(form, ran)
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
@@ -346,14 +347,12 @@ class CommandForm(CapabilityFormMixin, PageMixin):
 
     For ``CreateView`` and ``UpdateView``.
     ``field_order`` orders the fields where the command's order is not a
-    person's, ``form_fields`` names the template of ones that are more than the
-    form's own loop, and ``form_note`` says what saving does. It closes with
+    person's, and ``form_note`` says what saving does. It closes with
     its create's words and Cancel to where its records are ``listed`` for a new
     one, Save changes and Cancel to the record for an edit.
     """
 
     field_order: tuple[str, ...] = ()
-    form_fields = ""
     form_note = ""
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -378,7 +377,7 @@ class CommandForm(CapabilityFormMixin, PageMixin):
             if self.object is None
             else (SAVE_CHANGES, self.object.get_absolute_url())
         )
-        return (Form(self.form, verb, cancel=back, fields=self.form_fields, note=self.form_note),)
+        return (Form(self.form, verb, cancel=back, note=self.form_note),)
 
     def get_form_class(self) -> Any:
         return _command_form(self.request, self.creates, self.field_order)
@@ -674,7 +673,8 @@ class PressEach(View):
     was drawn with (a family's items in Notifications, ``notifications.PRESS_EACH``),
     run as that press alone would run: through the capability runner as the
     signed-in person, so each is authorized, audited and refused on its own
-    (an update whose head moved since it was drawn says so), under the
+    (an update whose head moved since it was drawn says so), and all of them
+    said together, under the
     post's retry key in its place, so a resend acts once. An address that
     runs another command than the one its route names is passed over."""
 
@@ -683,6 +683,7 @@ class PressEach(View):
     success_url_name = "notifications"
 
     def post(self, request: HttpRequest, name: str) -> HttpResponse:
+        answers, refusals = [], []
         for url in dict.fromkeys(request.GET.getlist("press")):
             pressed = press_at(url)
             if pressed is None or pressed[0] != name:
@@ -690,9 +691,12 @@ class PressEach(View):
             name, payload, target = pressed
             ran = run_posted(request, name, payload, target=target)
             if isinstance(ran, Refused):
-                say_refused(request, ran)
+                refusals.append(ran.said)
             else:
-                said(request, ran.answer)
+                answers.append(ran.answer)
+        said(request, *answers)
+        if refusals:
+            messages.error(request, in_one(refusals))
         return redirect(safe_next(request, fallback=reverse(self.success_url_name)))
 
 

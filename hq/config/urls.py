@@ -43,7 +43,6 @@ from hq.platform.core.passkey_views import PasskeyView
 from hq.platform.core.speculation import rules_document
 from hq.platform.core.static import root_icon
 from hq.platform.core.views import (
-    AddressFragmentLookUpView,
     AddressLookUpView,
     AgentGrantView,
     AgentPolicyView,
@@ -52,7 +51,6 @@ from hq.platform.core.views import (
     DemoModeView,
     DesignView,
     HQView,
-    PublicAddressView,
     SearchView,
     ThrottledLoginView,
 )
@@ -164,13 +162,7 @@ urlpatterns = [
     path("hq/sections/", CommandPress.as_view(submits=SET_SECTION, success_url_name="hq_self"), name="hq_sections"),
     path("design/", DesignView.as_view(), name="design"),
     path("design/<path:shelf>/", DesignView.as_view(), name="design"),
-    path(
-        "connection/address/",
-        PublicAddressView.as_view(),
-        name="tool_public_address",
-    ),
-    path("connection/address/look-up/", AddressFragmentLookUpView.as_view(), name="address_look_up"),
-    path("connection/address/look-up/again/", AddressLookUpView.as_view(), name="address_look_up_again"),
+    path("connection/address/look-up/", AddressLookUpView.as_view(), name="address_look_up"),
     path(
         "dashboard/links/",
         DashboardLinkChoiceView.as_view(),

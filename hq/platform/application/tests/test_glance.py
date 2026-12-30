@@ -181,8 +181,11 @@ class PanelTests(GlanceCase):
     def test_with_no_machine_chosen_no_panel_is_drawn(self):
         # Get started's "Choose a machine" step asks instead.
         DashboardMachine.objects.all().delete()
+        settings = DashboardConfiguration(infrastructure_label="Homelab")
+        self.assertEqual([panel["id"] for panel in dashboard_panels(settings)], [self.panel_id], "the only machine")
+        declare("db-server", "machine", {"name": "db"})
 
-        self.assertEqual(dashboard_panels(DashboardConfiguration(infrastructure_label="Homelab")), ())
+        self.assertEqual(dashboard_panels(settings), ())
 
     def test_weather_waits_on_a_machine_a_controller_reaches(self):
         ProviderConnection.objects.all().delete()

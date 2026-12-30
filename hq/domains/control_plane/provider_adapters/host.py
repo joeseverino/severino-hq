@@ -44,7 +44,12 @@ class HostUnitAsked(ProviderModel):
     unit: str
 
 
-def _unit_from_record(record: readings.HostUnitRecord) -> dict[str, Any]:
+def _unit_from_record(record: readings.HostUnitRecord) -> dict[str, Any] | None:
+    """The unit as declared; None for a service of the machine's own, read only
+    while it fails or restarts, so its coming and going is no change."""
+
+    if record.foreign:
+        return None
     return {"unit": record.unit, "failure": _failure(record)}
 
 
@@ -67,7 +72,7 @@ def _unit_identity(spec: dict[str, Any]) -> tuple[str, ...]:
 
 UNIT = ProviderSpec(
     readings.UNIT_KIND,
-    "A systemd unit HQ's release installs on HQ's machine, which HQ can start, restart, enable or clear.",
+    "One of HQ's own systemd units.",
     HostUnitSpec,
     actions={
         # Nothing converges and nothing runs unasked: a deploy stops some of
@@ -84,16 +89,14 @@ UNIT = ProviderSpec(
     readout=lambda spec, status: (ReadoutRow("Unit", _said(spec), _said(status), ("unit",)),),
     name=_said,
     _from_record=_unit_from_record,
-    # A service of the machine's own, read because systemd restarted it, is
-    # not HQ's to act on.
-    adopts=lambda record: not record.foreign,
     # A failed unit is its own report, which nobody changed and no apply mends.
     reported_fields=("failure",),
     controller_machine=True,
     listed_whole=lambda spec: "",
     identity=_unit_identity,
     key_hint=lambda spec: key_from(spec.get("unit", "")),
-    removal_note=lambda _spec: "It comes back on the next read.",
+    # Every read declares the units the release installed.
+    sourced=lambda _resource: True,
     declaration_only=True,
 )
 

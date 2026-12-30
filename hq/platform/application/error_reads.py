@@ -5,16 +5,17 @@ A traceback can carry configuration and data, so the read is the audit log's
 an agent granted only READ hold.
 """
 
-from collections.abc import Mapping
+import re
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Annotated, Any, TypedDict
 
-from django.db.models import Max
+from django.db.models import QuerySet
 
 from hq.platform.core.models import ServerError, exception_class
 
 from . import releases
-from .alike import alike
+from .alike import Alike, alike
 from .answer_fields import DateTime, PageUrl
 from .describe import Describe
 from .display_words import Code
@@ -55,7 +56,7 @@ class ServerErrorItem(TypedDict):
 
 
 class RaisedWhileLive(ServerErrorItem):
-    """An error once for the requests that raised it alike, and the release that fixed it."""
+    """A cause once for the requests it failed, and the release that fixed it."""
 
     repeated: str
     fixed_by: releases.ReleaseLink | None
@@ -107,33 +108,36 @@ def _item(error: ServerError) -> ServerErrorItem:
     }
 
 
-def while_live(release: Mapping[str, Any], *, limit: int = 50) -> list[RaisedWhileLive]:
-    """Each error raised while ``release`` was live, once (``alike``): its
-    newest request, how often and since when, and the release that went live
-    after it was last raised anywhere, where none has raised it since."""
+# Where an object stood in memory, which a message may quote and no two failures share.
+_ADDRESS = re.compile(r"\b0x[0-9a-f]+", re.IGNORECASE)
 
+
+def _cause(error: ServerErrorItem) -> tuple[str, str]:
+    """What raised ``error``: its exception and what that said, but for the request it names and any address."""
+
+    return error["exception"], _ADDRESS.sub("", error["message"].replace(f"{error['method']} {error['path']}", ""))
+
+
+def causes(errors: Iterable[ServerErrorItem]) -> list[Alike[ServerErrorItem]]:
+    """``errors``, newest first, each cause once with every request it failed."""
+
+    return alike(errors, said=_cause, at=lambda error: moment(error["occurred_at"]))
+
+
+def while_live(release: Mapping[str, Any]) -> list[RaisedWhileLive]:
+    """Each cause of the errors raised while ``release`` was live: its newest
+    request, how often and since when, and the release that went live after it
+    was last raised anywhere, where none has raised it since."""
+
+    def read(errors: QuerySet[ServerError]) -> list[Alike[ServerErrorItem]]:
+        return causes(map(_item, errors.select_related("user").defer("traceback")))
+
+    if not (found := read(releases.errors_while_live(release))):
+        return []
     line = releases.timeline()
-    runs = alike(
-        releases.errors_while_live(release).select_related("user"),
-        said=lambda error: (error.exception, error.message, error.path),
-        at=lambda error: error.occurred_at,
-    )[:limit]
-    raised = {
-        (exception, message, path): at
-        for exception, message, path, at in ServerError.objects.filter(
-            exception__in={run.item.exception for run in runs}, path__in={run.item.path for run in runs}
-        )
-        .values("exception", "message", "path")
-        .annotate(at=Max("occurred_at"))
-        .values_list("exception", "message", "path", "at")
-    }
+    last = {_cause(run.item): moment(run.item["occurred_at"]) for run in read(ServerError.objects.all())}
     return [
-        {
-            **_item(run.item),
-            "repeated": run.repeated,
-            "fixed_by": _fixed_by(line, raised.get((run.item.exception, run.item.message, run.item.path))),
-        }
-        for run in runs
+        {**run.item, "repeated": run.repeated, "fixed_by": _fixed_by(line, last.get(_cause(run.item)))} for run in found
     ]
 
 

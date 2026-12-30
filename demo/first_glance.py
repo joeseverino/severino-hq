@@ -22,8 +22,9 @@ from hq.platform.application.projection import projection_scope
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.report_testing import bridged
 from hq.platform.application.security import cli_principal, web_principal
-from hq.platform.core.example_estate import automation, docker, fix_steps, update_steps, work
+from hq.platform.core.example_estate import agents, automation, docker, fix_steps, history, update_steps, work
 from hq.platform.core.example_estate.names import MACHINE, stamp
+from hq.platform.core.example_estate.network import SITE_WORKER
 from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID, amend, read_again
 
 # The sets that are the example estate at rest; the empty one has nothing to settle.
@@ -38,8 +39,12 @@ def settle(owner) -> list[str]:
 
     _changes_applied(owner)
     # The site answers at its own domain alone.
-    amend(WORKER_KIND, change={"on_workers_dev": False, "previews": False}, name="site")
-    _swept()
+    amend(WORKER_KIND, change={"on_workers_dev": False, "previews": False}, name=SITE_WORKER)
+    # What the sweep adopts, HQ has held since the machine's first months.
+    with history.dated(owner):
+        _swept()
+    # The adopted playbook's command joined HQ's API, which the controller applied.
+    agents.pocket_id_manager("registered")
     return _left_on_purpose(web_principal(owner))
 
 
@@ -58,6 +63,9 @@ def _changes_applied(owner) -> None:
         for app in (work.HELD_APP, work.UPDATED_APP):
             update_steps.opened(app)
             update_steps.approval(owner, update_steps.APPLIED, app=app)
+            # HQ's next pass reads the container healthy and ends the update.
+            read_again()
+            close_ended()
             clock.shift(_BETWEEN)
         clock.shift(_THEN)
         _workers_arrive()
@@ -70,7 +78,6 @@ def _changes_applied(owner) -> None:
             for release in readings[PULLED]:
                 if release["changed"]:
                     docker.started(release["service"], run.completed_at)
-    automation.date_instances()
     _workers_arrive()
 
 
@@ -86,7 +93,11 @@ def _swept() -> None:
 
     now = stamp()
     payload = {
-        held.kind: {"ok": True, "records": [{**record.stored(), "read_at": now} for record in held.loaded]}
+        held.kind: {
+            "ok": True,
+            "records": [{**record.stored(), "read_at": now} for record in held.loaded],
+            "refused_parts": held.refused_parts,
+        }
         for held in ProviderInventory.objects.all()
     }
     bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)

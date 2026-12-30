@@ -36,23 +36,26 @@ class TopologyPageTests(TestCase):
         declare("internal-name", "adguard.rewrite", {"domain": "app.example.test", "answer": "192.0.2.10"})
 
     def test_only_a_node_the_projection_holds_is_opened_or_focused(self):
-        self.assertEqual(self.body("resource:not-declared").status_code, 404)
+        self.assertEqual(self.details("resource:not-declared").status_code, 404)
         self.assertEqual(self.page(focus="not-a-node").context["focus_node"], "")
 
     def page(self, **params):
         with host_only():
             return self.client.get(reverse("control_plane:topology"), params)
 
-    def body(self, node_id):
+    def details(self, node_id):
         with host_only():
-            return self.client.get(reverse("control_plane:topology_node", args=[node_id]))
+            return self.client.get(
+                reverse("control_plane:topology"), {"focus": node_id}, headers={"X-Fragment": "details"}
+            )
 
     def test_a_node_states_each_edge_from_where_it_stands(self):
         """Which end depends on which is the half of an edge a neighbor list throws away."""
 
         ability_id = "ability:infrastructure.controllers:adguard.rewrite"
         relations = {
-            node: self.body(node).context["item"]["relations"] for node in ("resource:internal-name", ability_id)
+            node: self.details(node).context["topology_detail"]["relations"]
+            for node in ("resource:internal-name", ability_id)
         }
         self.assertEqual(
             [(row["direction"], row["other"].id) for row in relations["resource:internal-name"]],
@@ -237,9 +240,9 @@ class TopologyLensTests(TestCase):
         self.assertNotIn("resource:observed-zone", selected)
 
     def test_a_lens_selects_resources_no_ability_governs(self):
-        declare("unclaimed-kind", "example.unclaimed")
+        declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.10"]})
         selected = {n.id for n in self.narrowed("ungoverned-resources").nodes}
-        self.assertIn("resource:unclaimed-kind", selected)
+        self.assertIn("machine:example-host", selected)
         self.assertNotIn("resource:observed-zone", selected)
 
     def test_a_lens_finds_what_a_sweep_skipped_while_confirming_siblings(self):

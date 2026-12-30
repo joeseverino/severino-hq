@@ -118,7 +118,7 @@ func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed 
 		return nil
 	}
 	// The damaged one fails the run, which wrote the archive all the same.
-	if err := f.backup(t, settings); err == nil || !strings.Contains(err.Error(), "/damaged does not open on this machine") || strings.Contains(err.Error(), "/portainer") {
+	if err := f.backup(t, settings); err == nil || !strings.Contains(err.Error(), "/damaged is unreadable on this server") || strings.Contains(err.Error(), "/portainer") {
 		t.Fatalf("a connection that does not open ended the backup with %v", err)
 	}
 	made := archives(t, f.machine.Backups)
@@ -255,7 +255,7 @@ func TestARestoreOverAUsedHostIsExactlyTheArchive(t *testing.T) {
 		if extracted {
 			connection, token = "connections/later", "token-later"
 		}
-		if left := strings.Contains(f.out.String(), "The archive's connections (1) are left out"); left != extracted {
+		if left := strings.Contains(f.out.String(), "The archive's connections (1) are skipped"); left != extracted {
 			t.Errorf("the connections left out are said: %v", left)
 		}
 		if held, want := f.holds(t), map[string]string{
@@ -281,8 +281,8 @@ func TestARestoreOverAUsedHostIsExactlyTheArchive(t *testing.T) {
 // was, its log with it, and says why.
 func TestARestoreThatCannotBeWholeChangesNothingAndSaysWhy(t *testing.T) {
 	for says, arrange := range map[string]func(f *fakeHost, archive string){
-		"decrypted archive": func(_ *fakeHost, archive string) { _ = os.Truncate(archive, 600) },
-		"holds a " + Database: func(f *fakeHost, archive string) {
+		"complete and decrypted": func(_ *fakeHost, archive string) { _ = os.Truncate(archive, 600) },
+		"has a " + Database: func(f *fakeHost, archive string) {
 			linked := filepath.Join(filepath.Dir(archive), "linked")
 			err := errors.Join(os.Mkdir(linked, 0o700), os.Symlink("/dev/null", filepath.Join(linked, Database)),
 				exec.CommandContext(f.t.Context(), "tar", "-czf", archive, "-C", linked, Database).Run())
@@ -290,10 +290,10 @@ func TestARestoreThatCannotBeWholeChangesNothingAndSaysWhy(t *testing.T) {
 				f.t.Fatal(err)
 			}
 		},
-		"not confirmed":                func(*fakeHost, string) {},
-		"neither its sealing seed nor": func(f *fakeHost, _ string) { f.readies(f.t, "0a1b2c3d") },
-		AutomationUnit:                 func(f *fakeHost, _ string) { f.active = append(f.active, AutomationUnit) },
-		"did not serve":                func(f *fakeHost, _ string) { f.fail = []string{"systemctl start " + hostcore.WebUnit} },
+		"not confirmed":                     func(*fakeHost, string) {},
+		"neither its own key nor":           func(f *fakeHost, _ string) { f.readies(f.t, "0a1b2c3d") },
+		AutomationUnit:                      func(f *fakeHost, _ string) { f.active = append(f.active, AutomationUnit) },
+		"couldn't run on the restored data": func(f *fakeHost, _ string) { f.fail = []string{"systemctl start " + hostcore.WebUnit} },
 	} {
 		t.Run(says, func(t *testing.T) {
 			f, d, archive, _ := used(t)

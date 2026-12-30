@@ -367,8 +367,8 @@ func TestAnHQThatCannotServeFailsItsUnit(t *testing.T) {
 		{"its host's configuration does not read", "example refusal", func(h *webHost) {
 			h.runner.Config = func() (Config, error) { return Config{}, errors.New("example refusal") }
 		}, false, false},
-		{"it fails to migrate", "did not migrate: failed", func(h *webHost) { h.release = func(c hosttest.Call) error { return c.Fails("") } }, false, false},
-		{"it is still migrating at its bound", "did not migrate: timeout", func(h *webHost) { h.release = func(c hosttest.Call) error { <-h.gone; return c.Fails("") } }, false, false},
+		{"it fails to migrate", "couldn't update the database: failed", func(h *webHost) { h.release = func(c hosttest.Call) error { return c.Fails("") } }, false, false},
+		{"it is still migrating at its bound", "couldn't update the database: timeout", func(h *webHost) { h.release = func(c hosttest.Call) error { <-h.gone; return c.Fails("") } }, false, false},
 		{"it never becomes healthy", "did not become healthy", func(h *webHost) { h.health = []string{"starting", "unhealthy"} }, true, false},
 		{"it does not serve on its port", "example refusal", func(h *webHost) { h.refuses = errors.New("example refusal") }, true, false},
 		{"it turns unhealthy", "turned unhealthy", func(h *webHost) { h.health = []string{"healthy", "unhealthy"} }, true, true},

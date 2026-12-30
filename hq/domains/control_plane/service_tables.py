@@ -5,12 +5,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label
 from hq.platform.application.freshness import never_read
-from hq.platform.application.labels import Listed
+from hq.platform.application.labels import Listed, lower_first
 from hq.platform.application.machines import Running
 from hq.platform.application.pages import PageAction, RowMark, RowOrder
 from hq.platform.application.quoted import Quoted
@@ -65,14 +67,13 @@ def services_table(
 def _service_cells(service: Any, facets: list[str], *, projects: bool) -> tuple[Cell, ...]:
     exposure = service.exposure
     by_id = {facet.id: facet for facet in service.facets}
-    health = [Cell.toned(words, tone, title=str(service.health.detail)) for tone, words in service.health.parts]
     return (
         Cell.of(entity_link("service", service.hostname)),
-        Cell.toned(exposure.short, exposure.tone, title=exposure.sentence, data={"exposure": exposure.level}),
+        Cell.toned(exposure.short, exposure.tone, data={"exposure": exposure.level}),
         *(_facet(service, by_id[facet_id]) if facet_id in by_id else Cell() for facet_id in facets),
         _runs_on(service),
         *((_project(service),) if projects else ()),
-        Cell.saying(Listed(*health)),
+        Cell.toned(service.health.label, service.tone, tip=str(service.health.detail)),
     )
 
 
@@ -82,8 +83,8 @@ def _facet(service: Any, facet: Any) -> Cell:
     a route HQ only reads forwards to, or a line per kind of reading."""
 
     lines = [replace(Cell.of(claim.within_service), readout=not claim.in_front) for claim in facet.claims]
-    if facet.id == "proxy" and not lines and service.forwards_to:
-        lines.append(Cell(service.forwards_to, readout=True))
+    if facet.id == "proxy" and not lines and (does := service.path.proxied):
+        lines.append(Cell(does, readout=bool(service.forwards_to)))
     if facet.id == CERTIFICATE_FACET:
         certificate = service.path.certificate
         if certificate:
@@ -95,13 +96,12 @@ def _facet(service: Any, facet: Any) -> Cell:
             lines.append(
                 Cell(
                     certificate.role,
-                    title=certificate.statement,
                     parts=Listed(Cell(note, muted=True) if note else None),
                 )
             )
     else:
         lines += [
-            Cell(line.label, title=line.hint, parts=Listed(Cell(line.detail, muted=True) if line.detail else None))
+            Cell(line.label, parts=Listed(Cell(line.detail, muted=True) if line.detail else None))
             for line in facet.reading_lines
         ]
         if not facet.claims and not facet.readings and service.is_observed and facet.id == DNS_FACET:
@@ -121,6 +121,9 @@ def _runs_on(service: Any) -> Cell:
     if path.ends_at is not None and path.ends_at.step == "origin":
         unread = Cell("redirect not read", muted=True) if path.ends_at.unread else None
         return Cell(path.ends_at.label, parts=Listed(unread))
+    if path.shared:
+        apps = Cell(get_text_list(list(path.shared), "and"))
+        return replace(Cell.of(entity_link("machine", path.machine)), parts=Listed(apps))
     if service.origin:
         runtime = next((facet for facet in service.facets if facet.id == RUNTIME_FACET), None)
         machine = service.origin.host
@@ -208,7 +211,7 @@ def missing_part(facet: ServiceFacet) -> Fact:
         return _found_running(facet, facet.observed)
     if facet.not_visible:
         return Fact(facet.label, "Not visible", facet.not_visible, press=facet.additions)
-    unavailable = tuple(f"{kind} {reason}" for kind, reason in facet.unavailable)
+    unavailable = tuple(f"{kind}: {lower_first(reason)}" for kind, reason in facet.unavailable)
     return Fact(facet.label, facet.absent, unavailable, press=facet.additions)
 
 

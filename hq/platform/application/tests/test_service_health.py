@@ -12,8 +12,9 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare
 
+from .. import readings
 from ..projection import projection_scope
-from ..service_context import walked
+from ..service_context import missing_facets, walked
 from ..service_declarations import _aliases
 from ..services import find_service
 
@@ -90,9 +91,7 @@ class ServiceHealthTests(TestCase):
         running("other", 9000)
         says("No container", "attention")
         running("app", 8080)
-        says("Running", "good")
-        running("app", 8080, status="Up 2 hours (healthy)")
-        says("Health check passing", "good")
+        says("Up", "good")
 
     def test_a_name_only_a_route_hq_reads_serves_is_a_service_on_its_container(self):
         """Its route is in a server's own files, so no declaration of HQ's names it."""
@@ -103,6 +102,61 @@ class ServiceHealthTests(TestCase):
         with projection_scope():
             service = find_service("git.example.com")
         self.assertEqual((service.origin.container, service.container.name), ("app", "app"))
+
+    def test_a_site_stands_as_it_answered_when_its_route_was_read(self):
+        """Never as its server's last publish found it, however its name is led to it."""
+
+        site = {"name": "app.example.com", "answers": True}
+        readings.record(f"{readings.SITES_ANSWERED}lab-1", {"at": timezone.now().isoformat(), "sites": [site]})
+        container = {"host": "lab-1", "name": "app", "ports": [8080], "state": "running"}
+        checked = {**container, "status": "Up 2 hours (healthy)"}
+        now, old = timezone.now(), timezone.now() - timedelta(days=30)
+        for answers, at, behind, label, state in (
+            (None, now, None, "Not checked", None),
+            (True, now, None, "Up", "good"),
+            (False, now, None, "Did not answer", None),
+            (True, old, None, "Out of date", "attention"),
+            (False, old, None, "Out of date", "attention"),
+            (True, now, container, "Up", "good"),
+            (False, now, container, "Did not answer", None),
+            (False, now, checked, "Up", "good"),
+        ):
+            route = {"connection_ref": "lab-1", "domain": "app.example.com", "upstream": "198.51.100.10:8080"}
+            store("caddy.route", {**route, "answers": answers}, observed_at=at)
+            if behind:
+                store("portainer.container", behind)
+            with self.subTest(answers=answers, at=at, behind=behind), projection_scope():
+                health = find_service("app.example.com").health
+                self.assertEqual((health.label, health.state), (label, state))
+
+    def test_a_sites_answer_is_as_old_as_its_own_reading(self):
+        """Where only a server's last publish says where the name led, that publish may be long ago."""
+
+        ManagedResource.objects.filter(key="app-dns").delete()
+        route = {"connection_ref": "lab-1", "domain": "app.example.com", "upstream": "198.51.100.10:8080"}
+        store("caddy.route", {**route, "answers": True})
+        old = timezone.now() - timedelta(days=30)
+        site = {"name": "app.example.com", "answers": True, "address": "198.51.100.10"}
+        readings.record(f"{readings.SITES_ANSWERED}lab-1", {"at": old.isoformat(), "sites": [site]}, observed_at=old)
+        with projection_scope():
+            health = find_service("app.example.com").health
+        self.assertEqual((health.label, health.state), ("Up", "good"))
+
+    def test_a_site_no_dns_record_hq_reads_names_is_reached_where_its_server_found_it_led(self):
+        ManagedResource.objects.filter(key="app-dns").delete()
+        self.proxy()
+        declare("example-app", "caddy.route", {"connection_ref": "lab-1", "domain": "app.example.com"})
+        site = {"name": "app.example.com", "answers": True, "address": "198.51.100.10"}
+        with projection_scope():
+            self.assertIn("dns", [facet.id for facet in missing_facets(find_service("app.example.com"))])
+        readings.record(f"{readings.SITES_ANSWERED}lab-1", {"at": timezone.now().isoformat(), "sites": [site]})
+        with projection_scope():
+            service = find_service("app.example.com")
+            self.assertEqual(
+                [hop.step for hop in service.path.primary.hops][:4], ["dns", "network", "machine", "ingress"]
+            )
+            self.assertEqual(service.path.machine, "lab-1")
+            self.assertNotIn("dns", [facet.id for facet in missing_facets(service)])
 
     def test_a_health_read_from_an_out_of_date_reading_says_so_and_asserts_nothing_live(self):
         self.proxy(8080)

@@ -23,7 +23,7 @@ from hq.platform.core.tests.browser.catalog.common import part_page
 # A live region that names its parts, a disclosure and a menu, a
 # placeholder behind a closed disclosure, and one whose address answers a
 # whole page.
-_FRAGMENT_PROBE = """<section data-fragment="/probe-strip/" data-fragment-live="notifications">
+_FRAGMENT_PROBE = """<section id="strip" data-fragment="/probe-strip/" data-fragment-live="notifications">
 <details data-fragment-part="first"><summary>First</summary>as drawn</details>
 <div data-fragment-part="second" data-menu><button popovertarget="second-panel">Second</button><div id="second-panel" popover>as drawn</div></div>
 </section>
@@ -32,7 +32,7 @@ _FRAGMENT_PROBE = """<section data-fragment="/probe-strip/" data-fragment-live="
 </details>
 <div data-fragment="/probe-page/" data-fragment-load data-fragment-failure="Could not be read.">waiting</div>"""
 
-_PROBE_STRIP = """<section data-fragment="/probe-strip/">
+_PROBE_STRIP = """<section id="strip" data-fragment="/probe-strip/">
 <details data-fragment-part="first"><summary>First</summary>as drawn</details>
 <div data-fragment-part="second" data-menu><button popovertarget="second-panel">Second</button><div id="second-panel" popover>read again</div></div>
 </section>"""
@@ -67,6 +67,14 @@ def _keyed_probe():
 _PUSH_PROBE = """<div id="pushed" data-fragment data-fragment-links data-fragment-history="push">
 <a data-probe="push" href="/probe-push/?turn=2">Next</a>
 </div>"""
+
+
+def _burst_page(read):
+    """Two live parts of one page, one of them asked for by its name, as HQ draws them after ``read``."""
+
+    parts = f"""<p id="item" data-fragment-live="notifications">{read}</p>
+<p id="runs" data-fragment-live="run" data-fragment-name="runs">{read}</p>"""
+    return part_page("Probe", parts, live="/live/")
 
 
 def _turns_page(turn, read):
@@ -160,7 +168,7 @@ def _dialog_probe():
 # A dialog's panel, fetched from its own address when the dialog opens: first
 # as last read, with the ask a page about one thing draws; then, once that
 # read has landed, as it is now and with nothing left to ask.
-_PANEL = '<div data-probe="panel" data-fragment="/probe-panel/">{ask}<p>{said}</p></div>'
+_PANEL = '<div id="panel" data-probe="panel" data-fragment="/probe-panel/">{ask}<p>{said}</p></div>'
 
 
 def _asking_dialog_probe():
@@ -168,9 +176,9 @@ def _asking_dialog_probe():
         '{% include "partials/_visit_refresh.html" with subject="page" name="example" refresh="[data-probe=panel]" %}'
     ).render(RequestContext(RequestFactory().get("/probe/")))
     slot = Template('<div data-fragment="/probe-panel/" data-fragment-load>waiting</div>')
-    dialog = Template('{% include "partials/_modal.html" with id="probe" title="Probe" body_template=slot %}').render(
-        RequestContext(RequestFactory().get("/probe/"), {"slot": slot})
-    )
+    dialog = Template(
+        '{% include "partials/_modal.html" with id="probe" title="Probe" body_template=slot visits=True %}'
+    ).render(RequestContext(RequestFactory().get("/probe/"), {"slot": slot}))
     return (
         part_page("Probe", _OPENER + dialog, live="/live/"),
         _PANEL.format(ask=ask, said="as last read"),

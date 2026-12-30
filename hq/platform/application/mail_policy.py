@@ -9,7 +9,7 @@ is the DNS record's own use case, which knows how to reconcile a change.
 
 import re
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -85,20 +85,26 @@ class PolicyTag:
     def describe(self, tags: Mapping[str, str]) -> str:
         if self.choices:
             return choice.sentence if (choice := self.chosen(tags)) else ""
-        return self.sentence(value) if (value := self.read(tags)) else ""
+        return self.sentence(value) if self.sentence and (value := self.read(tags)) else ""
 
 
-def _reports_sentence(value: str) -> str:
-    count = len(_addresses(value))
-    if not count:
-        return ""
-    return agreed(count, "Aggregate reports are sent.", f"Aggregate reports go to {count} addresses.")
+def _reports_sentence(value: str, refusing: Collection[str]) -> str:
+    """Where aggregate reports go, or that none arrive at a domain in ``refusing``, which takes no mail."""
+
+    sent = _addresses(value)
+    if not sent:
+        return "No reports are collected, so nothing shows who sends as this domain."
+    # An address may end in the largest report it takes (RFC 7489 §6.2).
+    hosts = [normalized_hostname(address.rpartition("@")[2].partition("!")[0]) for address in sent]
+    if lost := sorted({host for host in hosts if host in refusing}):
+        return f"Aggregate reports sent to {get_text_list(lost, 'and')} do not arrive: {agreed(len(lost), 'it takes', 'they take')} no mail."
+    return agreed(len(sent), "Aggregate reports are sent.", f"Aggregate reports go to {len(sent)} addresses.")
 
 
 def _percent_sentence(value: str) -> str:
     if value in ("", "100"):
         return ""
-    return f"The policy is applied to {measured(value, '%')} of failing mail; the rest is only reported."
+    return f"The policy applies to {measured(value, '%')} of failing mail; the rest gets the next milder one."
 
 
 # Adding a tag is an entry here, not an edit to a parser, a form and a template
@@ -122,7 +128,7 @@ DMARC_TAGS: tuple[PolicyTag, ...] = (
             Choice(
                 "quarantine",
                 "Send it to spam",
-                "A real sender you forgot goes to junk too.",
+                "A real sender you forgot goes to spam too.",
                 "Mail that fails checks is sent to spam.",
                 "Sent to spam",
                 "quarantines forgeries",
@@ -166,14 +172,14 @@ DMARC_TAGS: tuple[PolicyTag, ...] = (
         label="Send aggregate reports to",
         kind="addresses",
         help="Read them before tightening the policy.",
-        sentence=_reports_sentence,
     ),
     PolicyTag(
         id="pct",
         label="Apply the policy to",
         kind="percent",
         default="100",
-        help="Below 100%, the rest is reported but still delivered.",
+        # RFC 7489 §6.6.4, and RFC 9989 Appendix A.6, which removed the tag.
+        help="Newer receivers ignore this setting, so leave it at 100%.",
         sentence=_percent_sentence,
     ),
 )
@@ -234,8 +240,9 @@ def compose_dmarc(tags: dict[str, str]) -> str:
     return "; ".join(f"{name}={value}" for name, value in ordered)
 
 
-def describe_dmarc(value: str) -> tuple[str, ...]:
-    """The policy as sentences, in the order they matter."""
+def describe_dmarc(value: str, refusing: Collection[str] = ()) -> tuple[str, ...]:
+    """The policy as sentences, in the order they matter, ``refusing`` the
+    domains known to take no mail."""
 
     tags = parse_dmarc(value)
     if tags.get("v", "").upper() != DMARC_VERSION:
@@ -247,8 +254,7 @@ def describe_dmarc(value: str) -> tuple[str, ...]:
             said.append(sentence)
     if "sp" not in tags and tags.get("p"):
         said.append("Subdomains follow the same rule.")
-    if not tags.get("rua"):
-        said.append("No reports are collected, so nothing shows who sends as this domain.")
+    said.append(_reports_sentence(tags.get("rua", ""), refusing))
     return tuple(said)
 
 
@@ -325,11 +331,9 @@ class SpfPolicy:
         """The qualifier that decides a sender it does not list, as published:
         its last ``all`` term's; "" where another domain's record decides;
         neutral for a record with neither, which is what a receiver concludes
-        when nothing matches (RFC 7208, 4.7); a pass for no record, which stops
-        nobody."""
+        when nothing matches (RFC 7208, 4.7), and for no record, which a
+        receiver treats exactly as neutral (8.2)."""
 
-        if not self.valid:
-            return "+"
         return self._all or ("" if self.redirect else "?")
 
     @property
@@ -340,10 +344,10 @@ class SpfPolicy:
         who = "Mail from a sender not listed" if self.senders else "Mail from any sender"
         if self._all:
             return {
-                "-": f"{who} is rejected.",
+                "-": f"{who} fails SPF, and some receivers refuse it.",
                 "~": f"{who} is marked as a soft failure.",
-                "?": f"{who} is treated as neutral, so forgeries get through.",
-                "+": f"{who} passes, so forgeries get through.",
+                "?": f"{who} is treated as if there were no SPF record.",
+                "+": f"{who} passes SPF, forgeries included.",
             }[self._all]
         if self.redirect:
             return ended(f"{who} is judged by the SPF record of {self.redirect}")
@@ -366,7 +370,8 @@ SPF_DEFAULTS: tuple[Choice, ...] = (
     Choice(
         "-",
         "Reject it",
-        "DMARC needs this to work.",
+        # RFC 9989 §7.1.
+        "Some receivers refuse this mail at once, even if it carries a good DKIM signature.",
     ),
     Choice(
         "~",
@@ -376,12 +381,13 @@ SPF_DEFAULTS: tuple[Choice, ...] = (
     Choice(
         "?",
         "Say nothing",
-        "Forgeries get through.",
+        # RFC 7208 §8.2.
+        "The same as no SPF record.",
     ),
     Choice(
         "+",
         "Allow it",
-        "The same as no SPF at all.",
+        "Anyone can send as this domain and pass SPF. Do not use this.",
     ),
 )
 
@@ -635,7 +641,7 @@ def mail_overview(zone) -> MailOverview:
             label="Enforcing",
             answer=policy.answer if policy else "Nothing",
             detail=(
-                prose(*describe_dmarc(dmarc_value))
+                prose(*describe_dmarc(dmarc_value, [name.name for name in names if is_null_mx(name.mx)]))
                 if dmarc_record
                 else _several(own.dmarc, "DMARC")
                 if own.dmarc

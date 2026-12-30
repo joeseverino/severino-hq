@@ -21,16 +21,6 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    words' width, up to the line's. */
 .fact-cut { display: block; contain: inline-size; padding-block: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .facts-inline .fact-cut { display: inline-block; contain: none; max-inline-size: 100%; vertical-align: top; }
-/* A row of work's latest word (`data-phrase`, notification_table): one line, cut to
-   the room its line leaves and whole in its title and on the work's page its
-   row's title links. It asks for a few words, or its own length where that is
-   less, so where they do not fit beside it the presses take the next line and
-   it is never cut to nothing. Its one track asks its column for nothing at its
-   narrowest, so a long word never widens the row past its frame. */
-.data-table .row-said > .row-gist[data-phrase] {
-  display: grid; grid-template-columns: minmax(0, max-content); flex-basis: 16ch; align-self: baseline;
-}
-.data-table .row-said > .row-gist[data-phrase] > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Page furniture: a label, a name or a note held to its line. */
 /* A head is one short line, and stays so: what one of its controls says is
    said over the head's reading line (ask.js, partials/_ask.html), in the room the words the
@@ -51,13 +41,14 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 .ask-in-head:not(.is-refused) > .ask-said > .ask-note { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A step of a page's trail is one line, cut where the line leaves it no more room (page.css). */
 .page-trail > span { display: inline-block; max-inline-size: 100%; white-space: nowrap; overflow: clip; text-overflow: ellipsis; vertical-align: top; }
-/* A page's note ends the head's first line (page.css), and a script fills it
-   once the page is drawn. It asks the line for no size (`contain: size`), so
-   what it says moves nothing: it takes the room the trail leaves and the
-   trail's height, and says one line at its end, cut where that room ends. The
-   space before its words is their indent, so a trail as long as the line has
+/* A page's note ends the head's first line (page.css), the trail's or the
+   title's, and a dialog's its title's line; a script fills it once the page
+   is drawn. It asks the line for no size (`contain: size`), so
+   what it says moves nothing: it takes the room the line's words leave and
+   their height, and says one line at its end, cut where that room ends. The
+   space before its words is their indent, so words as long as the line have
    all of it. */
-.page-trail-row > .visit-status {
+.visit-status {
   flex: 1 1 0;
   contain: size;
   align-self: stretch;
@@ -168,9 +159,6 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 /* A row's name is a target wide too, however few letters it has: the area opens on the name's first letter and runs past its last, clear of the row's toggle before it. A longer name covers it whole. */
 .data-table > tbody > tr:not([data-whole]) :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a) { position: relative; }
 .data-table > tbody > tr:not([data-whole]) :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: var(--target-min); block-size: var(--target-min); }
-/* A box a reader tabs to is a target tall. A link is one by its padding, so its words stay on its row's line. */
-.data-table > tbody > tr > [data-kind="identifier"] > [tabindex]:not(a, .btn),
-.data-table > tbody > tr > [data-kind="identifier"] > .cell-clamp > [tabindex]:not(a, .btn) { line-height: var(--target-min); }
 /* A fact on one line of its own (`{% cell_line text=... lines=1 %}`). */
 .data-table > tbody > tr > :is(td, th) .cell-line[data-lines="1"] { display: block; }
 /* Where a search found a record (`quoted.Found`): two lines at most, its match part of the word it is found in, in the ink of what it names. WebKit lays a value's parts out past its clamp, so the box holds two lines too. */

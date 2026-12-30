@@ -28,20 +28,53 @@ import (
 //     that site as whoever asked saw it;
 //   - only a site edge.Site.Holds admits, in a file edge.ReadSites accepts,
 //     which is what the server judges it by again;
-//   - only from a branch under sitesBranch, onto the head it read.
+//   - only from a branch under SitesBranch, onto the head it read.
 //
 // The server reads the repository for itself (edge's sites:apply), so nothing
 // this action tells it can put another text there.
 
-// sitesBranch begins every branch a site's change is merged from.
-const sitesBranch = "hq/sites/"
+// SitesBranch begins every branch a site's change is merged from.
+const SitesBranch = "hq/sites/"
 
 // sitesFile is a server's file of sites.
 func sitesFile(server string) string { return edge.ReverseProxy + "/" + server + "/" + edge.SitesName }
 
-// blobs is what git names each of the two files.
+// caddy is a server's folder, with the shared file of the folder above where
+// its Caddyfile imports that.
+func (f serverFolders) caddy(server string) serverFolder {
+	files := f.folder(server)
+	delete(files, edge.SharedName)
+	shared, kept := f.files()[edge.SharedName]
+	if text := files[edge.CaddyfileName].Text; kept && text != nil && edge.Shares(*text) {
+		files[edge.SharedName] = shared
+	}
+	return files
+}
+
+// blobs is what git names each of the files.
 func (f serverFolder) blobs() runtime.CaddyFiles {
-	return runtime.CaddyFiles{Caddyfile: f[edge.CaddyfileName].Oid, Sites: f[edge.SitesName].Oid}
+	return runtime.CaddyFiles{Caddyfile: f[edge.CaddyfileName].Oid, Shared: f[edge.SharedName].Oid, Sites: f[edge.SitesName].Oid}
+}
+
+// texts is the text of each file, and why one that has to be there is not.
+func (f serverFolder) texts() (texts runtime.CaddyFiles, err error) {
+	var unshared error
+	var shared []byte
+	texts.Caddyfile, err = f.text(edge.CaddyfileName)
+	if _, kept := f[edge.SharedName]; kept {
+		texts.Shared, unshared = f.text(edge.SharedName)
+		shared = []byte(texts.Shared)
+	}
+	_, missing := edge.Whole(texts.Caddyfile, shared)
+	sites, unread := f.text(edge.SitesName)
+	texts.Sites = sites
+	return texts, cmp.Or(err, unshared, missing, unread)
+}
+
+// wholeOf is the whole Caddyfile of a server's texts.
+func wholeOf(texts runtime.CaddyFiles) string {
+	whole, _ := edge.Whole(texts.Caddyfile, []byte(texts.Shared))
+	return whole
 }
 
 func (f serverFolder) text(name string) (string, error) {
@@ -74,12 +107,13 @@ func faultOf(err error) *runtime.CaddyFault {
 func (f serverFolders) servers() []runtime.CaddyFolder {
 	found := []runtime.CaddyFolder{}
 	for _, server := range f.Object.Entries {
-		files := f.folder(server.Name)
+		files := f.caddy(server.Name)
 		if files.blobs() == (runtime.CaddyFiles{}) {
 			continue
 		}
 		sites, _, err := files.sites()
-		text, unread := files.text(edge.CaddyfileName)
+		texts, unread := files.texts()
+		text := wholeOf(texts)
 		folder := runtime.CaddyFolder{Server: server.Name, Files: files.blobs(), Snippets: edge.Snippets(text), Sites: mapped(sites, func(site edge.Site) runtime.CaddySite {
 			return runtime.CaddySite{Name: site.Name, Snippet: site.Snippet, Upstream: site.Upstream, Note: site.Note}
 		})}
@@ -267,7 +301,7 @@ func (p *publishing) run(ctx context.Context, asked runtime.PublishInput) (chang
 	default:
 		title = "Serve " + now.Name + " on " + p.server
 	}
-	merged, at, err := p.landing(sitesBranch, title, asked.Body, was, now).land(ctx)
+	merged, at, err := p.landing(SitesBranch, title, asked.Body, was, now).land(ctx)
 	if err != nil {
 		return false, "", err
 	}
@@ -362,7 +396,7 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 		if err != nil {
 			return answer, err
 		}
-		files = now.Files.folder(p.server)
+		files = now.Files.caddy(p.server)
 		p.status.Judged = new(files.blobs())
 		said, err := p.r.Commands.SSH(ctx, p.through, edge.OperationSitesApply, request)
 		if err != nil {
@@ -371,6 +405,9 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 		answer = edge.SitesAnswer{}
 		if err := json.Unmarshal(said, &answer); err != nil {
 			return answer, &ProviderError{Message: p.server + "'s answer did not decode", Err: err}
+		}
+		if update := outdated(answer.Version, edge.NeededToShare); p.status.Judged.Shared != "" && update != "" {
+			return answer, refusedChange("%s cannot load %s yet: %s.", p.server, edge.SharedName, update)
 		}
 		if answer.Fault == nil {
 			answer.Fault = &edge.Fault{Said: "it did not say why"}
@@ -390,8 +427,14 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 		}
 	}
 	if answer.AnsweredAt != "" {
+		asking, done := context.WithTimeout(ctx, 3*time.Second)
+		defer done()
 		p.status.Answered = &runtime.CaddyAnswered{At: answer.AnsweredAt, Sites: mapped(answer.Sites, func(site edge.SiteAnswer) runtime.CaddySiteAnswer {
-			return runtime.CaddySiteAnswer{Name: site.Name, Answers: site.Answers, Untrusted: site.Untrusted}
+			said := runtime.CaddySiteAnswer{Name: site.Name, Answers: site.Answers, Untrusted: site.Untrusted}
+			if at := p.r.anAddress(asking, site.Name); at != site.Name {
+				said.Address = at
+			}
+			return said
 		})}
 	}
 	if answer.Outcome == edge.SitesRefused {
@@ -407,7 +450,7 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 		if err != nil {
 			return answer, err
 		}
-		if !p.named && answer.Judged.Caddyfile == answer.Stood.Caddyfile && ownLoss(asked, changes) {
+		if !p.named && answer.Judged.Reviewed() == answer.Stood.Reviewed() && ownLoss(asked, changes) {
 			p.named, asked.Approved = true, answer.WaitsFor
 			return p.serve(ctx, asked, at)
 		}
@@ -431,7 +474,7 @@ func ownLoss(asked runtime.PublishInput, changes *runtime.CaddyFilesChange) bool
 	if err != nil || (stands == nil) != (was == nil) || was != nil && stands.String() != was.String() {
 		return false
 	}
-	return len(edge.Loses(changes.Was.Caddyfile, withSite(changes.Was.Sites, stands, now), changes.Now.Sites)) == 0
+	return len(edge.Loses(wholeOf(*changes.Was), withSite(changes.Was.Sites, stands, now), changes.Now.Sites)) == 0
 }
 
 // compared is whether the server's files differ from git's, told as a load that
@@ -446,7 +489,7 @@ func (p *publishing) compared(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	files := now.Files.folder(p.server)
+	files := now.Files.caddy(p.server)
 	judged := files.blobs()
 	if config.Installed == nil || *config.Installed == judged {
 		return false, nil
@@ -457,7 +500,7 @@ func (p *publishing) compared(ctx context.Context) (bool, error) {
 	}
 	p.status.Judged, p.status.Changes, p.status.WaitsFor = &judged, changes, judged.Caddyfile
 	if changes.Was != nil && outdated(config.Version, edge.NeededToWeigh) == "" {
-		p.status.WaitsFor = edge.Approval(judged.Caddyfile, edge.Loses(changes.Was.Caddyfile, changes.Was.Sites, changes.Now.Sites))
+		p.status.WaitsFor = edge.Approval(edge.Files(judged), edge.Loses(wholeOf(*changes.Was), changes.Was.Sites, changes.Now.Sites))
 	}
 	return true, nil
 }
@@ -465,17 +508,18 @@ func (p *publishing) compared(ctx context.Context) (bool, error) {
 // changes is the text of the server's files as it holds them, by what git
 // names those, and as git holds them now.
 func (p *publishing) changes(ctx context.Context, files serverFolder, stood edge.Files) (*runtime.CaddyFilesChange, error) {
-	found := &runtime.CaddyFilesChange{}
-	var err, unread error
-	found.Now.Caddyfile, err = files.text(edge.CaddyfileName)
-	found.Now.Sites, unread = files.text(edge.SitesName)
-	if err = cmp.Or(err, unread); err != nil || stood.Caddyfile == "" || stood.Sites == "" {
+	texts, err := files.texts()
+	found := &runtime.CaddyFilesChange{Now: texts}
+	if err != nil || stood.Caddyfile == "" || stood.Sites == "" {
 		return found, err
 	}
-	was, err := p.git.texts(ctx, stood.Caddyfile, stood.Sites)
-	caddyfile, held := was[stood.Caddyfile]
-	if sites, both := was[stood.Sites]; held && both {
-		found.Was = &runtime.CaddyFiles{Caddyfile: caddyfile, Sites: sites}
+	blobs := []string{stood.Caddyfile, stood.Sites}
+	if stood.Shared != "" {
+		blobs = append(blobs, stood.Shared)
+	}
+	was, err := p.git.texts(ctx, blobs...)
+	if !slices.ContainsFunc(blobs, func(blob string) bool { _, held := was[blob]; return !held }) {
+		found.Was = &runtime.CaddyFiles{Caddyfile: was[stood.Caddyfile], Shared: was[stood.Shared], Sites: was[stood.Sites]}
 	}
 	return found, err
 }
@@ -498,7 +542,7 @@ func (p *publishing) putBack(ctx context.Context, asked runtime.PublishInput, co
 		if held.Changed != commit {
 			err = &ProviderError{Message: sitesFile(p.server) + " changed again since"}
 		} else {
-			merged, _, err = p.landing(sitesBranch+"back/", "Put back: "+title, asked.Body, now, was).land(ctx)
+			merged, _, err = p.landing(SitesBranch+"back/", "Put back: "+title, asked.Body, now, was).land(ctx)
 		}
 	}
 	if err != nil {

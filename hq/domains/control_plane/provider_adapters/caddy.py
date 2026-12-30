@@ -8,16 +8,19 @@ from pydantic import Field
 from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import MESSAGE
+from hq.platform.application.ui import counted
 
 from ..connection_shapes import BlankOrConnectionRef
 from ..names import HOSTNAME_PATTERN, SITE_NAME_PATTERN, normalized_hostname
 from ..observations import caddy as readings
 from ..observations.caddy import (
+    ANOTHERS_NAME,
     CaddyFault,
     CaddyFiles,
     CaddyRouteRecord,
     CaddySite,
     decided_per_request,
+    unread_again,
 )
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
 from .contracts import GitMerge, Landed, ServedCertificate
@@ -36,7 +39,7 @@ def _hands_off_to(upstream: str) -> str:
     """Where a route sends requests, as a sentence fragment for its readout."""
 
     if not upstream:
-        return "nothing, Caddy answers"
+        return "no one address"
     matched = _REQUESTED_HOST.fullmatch(upstream)
     if matched:
         port = matched.group(1)
@@ -46,15 +49,24 @@ def _hands_off_to(upstream: str) -> str:
     return upstream
 
 
+def _handles(record: CaddyRouteRecord) -> str:
+    """What a route with no one address does with a request."""
+
+    if record.several:
+        return f"Splits between {counted(len(record.several), 'app')}"
+    return "Forwards to the host asked for" if record.upstream else "Answers itself"
+
+
 def served_certificate(record: CaddyRouteRecord) -> ServedCertificate | None:
     """The certificate a route record serves its name with, or why it cannot say."""
 
     names, held = (record.domain,), record.certificate
     if held is not None and held.name:
         life = held.expires_on - held.not_before if held.expires_on and held.not_before else None
-        return ServedCertificate(names, held.name, held.expires_on, issuer=held.provider, life=life)
-    unread = record.certificate_unread
-    return ServedCertificate(names, unread=unread) if unread else None
+        return ServedCertificate(names, held.name, held.expires_on, issuer=held.provider, life=life, renewed_by="Caddy")
+    if not (unread := record.certificate_unread):
+        return None
+    return ServedCertificate(names, unread=unread, anothers=unread == ANOTHERS_NAME, again=record.unread_again)
 
 
 # Each is one token: a hostname (a wildcard allowed), and an upstream as
@@ -150,11 +162,13 @@ class CaddyApplied(ProviderModel):
 
 class CaddySiteAnswer(ProviderModel):
     """Whether a site's own service answered through Caddy, or its name shows
-    a certificate the server does not trust."""
+    a certificate the server does not trust, and the address its name led to
+    where the controller runs, "" for none."""
 
     name: str
     answers: bool
     untrusted: bool = False
+    address: str = ""
 
 
 class CaddyAnswered(ProviderModel):
@@ -183,7 +197,7 @@ class CaddyPublishStatus(ProviderModel):
     put_back: GitMerge | None = None
     # Why the server refused what git holds.
     refused: CaddyFault | None = None
-    # What the server waits to have approved: the Caddyfile's git blob, or the name of that and the sites it loses.
+    # What the server waits to have approved: the Caddyfile's git blob, or the name of that, the shared file and the sites it loses.
     waits_for: str = ""
     # What that approval is given to.
     changes: CaddyFilesChange | None = None
@@ -226,6 +240,10 @@ DEFINITION = ProviderSpec(
     hostnames=lambda spec: (spec["domain"],),
     origin=_origin,
     admits=lambda record: record.admits,
+    sign_ins=lambda record: record.sign_ins,
+    several=lambda record: record.several,
+    site_answered=lambda record: record.answers,
+    handles=_handles,
     served_certificate=served_certificate,
     identity=_identity,
     _from_record=lambda record: {
@@ -249,11 +267,18 @@ DEFINITION = ProviderSpec(
         ),
     ),
     record=CaddyRouteRecord,
+    from_last=unread_again,
     adoption_gap="Change this route in the server's own Caddy files.",
 )
 DEFINITIONS = (DEFINITION,)
 
 SHARED = (
+    SharedValue(
+        "CaddyCertificateUnread",
+        (ANOTHERS_NAME,),
+        "What a caddy.route record says of its certificate where the server showed one for another name.",
+        varnames=("CaddyAnothersName",),
+    ),
     SharedValue(
         "CaddySiteName",
         Annotated[str, Field(pattern=SITE_NAME_PATTERN)],

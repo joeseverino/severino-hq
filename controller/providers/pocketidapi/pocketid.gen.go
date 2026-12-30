@@ -193,6 +193,35 @@ type ClientWithAllowedGroupsDto struct {
 	TokenSigningAlg                     string                 `json:"tokenSigningAlg"`
 }
 
+// ClientWithAllowedUserGroupsDto defines model for ClientWithAllowedUserGroupsDto.
+type ClientWithAllowedUserGroupsDto struct {
+	AccessTokenDurationMinutes          int                    `json:"accessTokenDurationMinutes"`
+	AllowedUserGroups                   *[]UserGroupMinimalDto `json:"allowedUserGroups"`
+	BackchannelLogoutURL                string                 `json:"backchannelLogoutURL"`
+	CallbackURLs                        *[]string              `json:"callbackURLs"`
+	ClaimMappingPolicyID                string                 `json:"claimMappingPolicyId"`
+	ClientType                          string                 `json:"clientType"`
+	Credentials                         ClientCredentialsDto   `json:"credentials"`
+	DeviceCodeEnabled                   bool                   `json:"deviceCodeEnabled"`
+	Disabled                            bool                   `json:"disabled"`
+	HasDarkLogo                         bool                   `json:"hasDarkLogo"`
+	HasLogo                             bool                   `json:"hasLogo"`
+	ID                                  string                 `json:"id"`
+	IsGroupRestricted                   bool                   `json:"isGroupRestricted"`
+	IsPublic                            bool                   `json:"isPublic"`
+	LaunchURL                           *string                `json:"launchURL"`
+	LogoutCallbackURLs                  *[]string              `json:"logoutCallbackURLs"`
+	Name                                string                 `json:"name"`
+	Notes                               string                 `json:"notes"`
+	PkceEnabled                         bool                   `json:"pkceEnabled"`
+	PkceSupported                       *bool                  `json:"pkceSupported,omitempty"`
+	RefreshTokenDurationMinutes         int                    `json:"refreshTokenDurationMinutes"`
+	RequiresPushedAuthorizationRequests bool                   `json:"requiresPushedAuthorizationRequests"`
+	RequiresReauthentication            bool                   `json:"requiresReauthentication"`
+	SkipConsent                         bool                   `json:"skipConsent"`
+	TokenSigningAlg                     string                 `json:"tokenSigningAlg"`
+}
+
 // CustomClaimDto defines model for CustomClaimDto.
 type CustomClaimDto struct {
 	Key   string `json:"key"`
@@ -382,6 +411,16 @@ type GETApiAdminClientsParams struct {
 	PaginationLimit *int `form:"pagination[limit],omitempty" json:"pagination[limit],omitempty"`
 }
 
+// PATCHApiAdminClientsIDJSONBody defines body for PATCHApiAdminClientsID for application/json ContentType.
+type PATCHApiAdminClientsIDJSONBody struct {
+	CallbackURLs *[]string `json:"callbackURLs"`
+}
+
+// PATCHApiAdminClientsIDApplicationMergePatchPlusJSONBody defines body for PATCHApiAdminClientsID for application/merge-patch+json ContentType.
+type PATCHApiAdminClientsIDApplicationMergePatchPlusJSONBody struct {
+	CallbackURLs *[]string `json:"callbackURLs"`
+}
+
 // POSTApiAdminApisJSONRequestBody defines body for POSTApiAdminApis for application/json ContentType.
 type POSTApiAdminApisJSONRequestBody = APICreateDto
 
@@ -399,6 +438,12 @@ type PUTApiAdminApisIDClientsClientIDJSONRequestBody = APIClientGrantUpdateDto
 
 // PUTApiAdminApisIDPermissionsJSONRequestBody defines body for PUTApiAdminApisIDPermissions for application/json ContentType.
 type PUTApiAdminApisIDPermissionsJSONRequestBody = APIPermissionsUpdateDto
+
+// PATCHApiAdminClientsIDJSONRequestBody defines body for PATCHApiAdminClientsID for application/json ContentType.
+type PATCHApiAdminClientsIDJSONRequestBody PATCHApiAdminClientsIDJSONBody
+
+// PATCHApiAdminClientsIDApplicationMergePatchPlusJSONRequestBody defines body for PATCHApiAdminClientsID for application/merge-patch+json ContentType.
+type PATCHApiAdminClientsIDApplicationMergePatchPlusJSONRequestBody PATCHApiAdminClientsIDApplicationMergePatchPlusJSONBody
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -535,6 +580,18 @@ type ClientInterface interface {
 
 	// GETApiAdminClients performs a GET /api/admin/clients (the `GETApiAdminClients` operationId) request.
 	GETApiAdminClients(ctx context.Context, params *GETApiAdminClientsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PATCHApiAdminClientsIDWithBody performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request,
+	// with any type of body and a specified content type.
+	PATCHApiAdminClientsIDWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PATCHApiAdminClientsID performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request.
+	// Takes a body of the `application/json` content type.
+	PATCHApiAdminClientsID(ctx context.Context, id string, body PATCHApiAdminClientsIDJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PATCHApiAdminClientsIDWithApplicationMergePatchPlusJSONBody performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request.
+	// Takes a body of the `application/merge-patch+json` content type.
+	PATCHApiAdminClientsIDWithApplicationMergePatchPlusJSONBody(ctx context.Context, id string, body PATCHApiAdminClientsIDApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GETApiAdminApis performs a GET /api/admin/apis (the `GETApiAdminApis` operationId) request.
@@ -759,6 +816,48 @@ func (c *API) GETApiAdminClaimMappingPoliciesID(ctx context.Context, id string, 
 // GETApiAdminClients performs a GET /api/admin/clients (the `GETApiAdminClients` operationId) request.
 func (c *API) GETApiAdminClients(ctx context.Context, params *GETApiAdminClientsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGETApiAdminClientsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PATCHApiAdminClientsIDWithBody performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request,
+// with any type of body and a specified content type.
+func (c *API) PATCHApiAdminClientsIDWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPATCHApiAdminClientsIDRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PATCHApiAdminClientsID performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *API) PATCHApiAdminClientsID(ctx context.Context, id string, body PATCHApiAdminClientsIDJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPATCHApiAdminClientsIDRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PATCHApiAdminClientsIDWithApplicationMergePatchPlusJSONBody performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request.
+// Takes a body of the `application/merge-patch+json` content type.
+func (c *API) PATCHApiAdminClientsIDWithApplicationMergePatchPlusJSONBody(ctx context.Context, id string, body PATCHApiAdminClientsIDApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPATCHApiAdminClientsIDRequestWithApplicationMergePatchPlusJSONBody(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1359,6 +1458,64 @@ func NewGETApiAdminClientsRequest(server string, params *GETApiAdminClientsParam
 	return req, nil
 }
 
+// NewPATCHApiAdminClientsIDRequest calls the generic PATCHApiAdminClientsID builder with application/json body
+func NewPATCHApiAdminClientsIDRequest(server string, id string, body PATCHApiAdminClientsIDJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPATCHApiAdminClientsIDRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewPATCHApiAdminClientsIDRequestWithApplicationMergePatchPlusJSONBody calls the generic PATCHApiAdminClientsID builder with application/merge-patch+json body
+func NewPATCHApiAdminClientsIDRequestWithApplicationMergePatchPlusJSONBody(server string, id string, body PATCHApiAdminClientsIDApplicationMergePatchPlusJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPATCHApiAdminClientsIDRequestWithBody(server, id, "application/merge-patch+json", bodyReader)
+}
+
+// NewPATCHApiAdminClientsIDRequestWithBody constructs an http.Request for the PATCHApiAdminClientsID method, with any body, and a specified content type
+func NewPATCHApiAdminClientsIDRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/admin/clients/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 func (c *API) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -1486,6 +1643,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GETApiAdminClientsWithResponse(ctx context.Context, params *GETApiAdminClientsParams, reqEditors ...RequestEditorFn) (*GETApiAdminClientsReply, error)
+
+	// PATCHApiAdminClientsIDWithBodyWithResponse performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PATCHApiAdminClientsIDWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PATCHApiAdminClientsIDReply, error)
+
+	// PATCHApiAdminClientsIDWithResponse performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	PATCHApiAdminClientsIDWithResponse(ctx context.Context, id string, body PATCHApiAdminClientsIDJSONRequestBody, reqEditors ...RequestEditorFn) (*PATCHApiAdminClientsIDReply, error)
+
+	// PATCHApiAdminClientsIDWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request.
+	// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+	PATCHApiAdminClientsIDWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, id string, body PATCHApiAdminClientsIDApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PATCHApiAdminClientsIDReply, error)
 }
 
 type GETApiAdminApisReply struct {
@@ -1939,6 +2110,47 @@ func (r GETApiAdminClientsReply) ContentType() string {
 	return ""
 }
 
+type PATCHApiAdminClientsIDReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ClientWithAllowedUserGroupsDto
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PATCHApiAdminClientsIDReply) GetJSON200() *ClientWithAllowedUserGroupsDto {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r PATCHApiAdminClientsIDReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PATCHApiAdminClientsIDReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PATCHApiAdminClientsIDReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PATCHApiAdminClientsIDReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GETApiAdminApisWithResponse performs a GET /api/admin/apis (the `GETApiAdminApis` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -2123,6 +2335,38 @@ func (c *ClientWithResponses) GETApiAdminClientsWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseGETApiAdminClientsReply(rsp)
+}
+
+// PATCHApiAdminClientsIDWithBodyWithResponse performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PATCHApiAdminClientsIDWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PATCHApiAdminClientsIDReply, error) {
+	rsp, err := c.PATCHApiAdminClientsIDWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePATCHApiAdminClientsIDReply(rsp)
+}
+
+// PATCHApiAdminClientsIDWithResponse performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PATCHApiAdminClientsIDWithResponse(ctx context.Context, id string, body PATCHApiAdminClientsIDJSONRequestBody, reqEditors ...RequestEditorFn) (*PATCHApiAdminClientsIDReply, error) {
+	rsp, err := c.PATCHApiAdminClientsID(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePATCHApiAdminClientsIDReply(rsp)
+}
+
+// PATCHApiAdminClientsIDWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /api/admin/clients/{id} (the `PATCHApiAdminClientsID` operationId) request.
+// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PATCHApiAdminClientsIDWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, id string, body PATCHApiAdminClientsIDApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PATCHApiAdminClientsIDReply, error) {
+	rsp, err := c.PATCHApiAdminClientsIDWithApplicationMergePatchPlusJSONBody(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePATCHApiAdminClientsIDReply(rsp)
 }
 
 // ParseGETApiAdminApisReply parses an HTTP response from a GETApiAdminApisWithResponse call
@@ -2401,6 +2645,32 @@ func ParseGETApiAdminClientsReply(rsp *http.Response) (*GETApiAdminClientsReply,
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest PaginatedDtoClientWithAllowedGroupsDto
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePATCHApiAdminClientsIDReply parses an HTTP response from a PATCHApiAdminClientsIDWithResponse call
+func ParsePATCHApiAdminClientsIDReply(rsp *http.Response) (*PATCHApiAdminClientsIDReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PATCHApiAdminClientsIDReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClientWithAllowedUserGroupsDto
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

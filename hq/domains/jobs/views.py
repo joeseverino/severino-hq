@@ -17,7 +17,7 @@ from hq.platform.application.pages import PageAction, PageBadge
 from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.sequence_reads import INSTANCES
+from hq.platform.application.sequence_reads import INSTANCES, OPEN
 from hq.platform.application.tables import Cell, Field, Row
 from hq.platform.application.tone import Tone
 lazy from hq.domains.control_plane.models import OperationRequest
@@ -34,7 +34,7 @@ lazy from hq.platform.application.url_query import with_query
 lazy from hq.platform.application.work_runs import NOT_STARTED, cancel_action, run_word, worked_for
 lazy from hq.platform.application.workflow_pages import workflow_page
 
-from .models import LIVE, Job, JobState
+from .models import LIVE, Job
 
 # A run's tone (``JobState``'s) in the notice's own names for it.
 NOTICE_TONES: dict[Tone, Literal["error", "warning"]] = {Tone.SERIOUS: "error", Tone.ATTENTION: "warning"}
@@ -55,11 +55,13 @@ def _result(row: dict, **drawn: Any) -> Cell:
 
 
 def _workflow(row: dict) -> Cell:
-    """``_title``, in a box too narrow for its result's column with that
-    beneath it, but for one that went well: that is in its open row."""
+    """``_title``, with how one still open stands beneath it, since it has no
+    result yet. In a box too narrow for the result's column that is beneath
+    it too, but for one that went well: that is in its open row."""
 
-    told = row["said"] and row["tone"] != Tone.GOOD
-    lines = (_result(row, muted=True, shows="narrow"),) if told else ()
+    waits = row["state"] == OPEN
+    told = row["said"] and (waits or row["tone"] != Tone.GOOD)
+    lines = (_result(row, muted=True, shows="" if waits else "narrow"),) if told else ()
     return replace(_title({**row, "created_at": row["opened_at"]}), lines=lines)
 
 
@@ -74,7 +76,7 @@ WORKFLOWS = (
         kind="status",
         value=lambda row: Cell.toned(declared_word(row["state_label"], row["tone"]), row["tone"]),
     ),
-    Field("Result", kind="prose", value=_result),
+    Field("Result", kind="prose", value=lambda row: _result(row) if row["state"] != OPEN else Cell()),
     Field("Requested", sort="opened_at", value=lambda row: Cell(moment=moment(row["opened_at"]))),
     Field("Duration", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
     Field("Requested by", kind="prose", value=lambda row: Cell(row["asked_by"] or "HQ")),
@@ -123,7 +125,7 @@ class JobListView(ListPageMixin, TemplateView):
     @override
     def table(self):
         table, on = super().table(), self.resource != INSTANCES
-        everything = {"name": EVERYTHING, "label": "Everything HQ did", "selected": on}
+        everything = {"name": EVERYTHING, "label": "Routine work", "selected": on}
         return {**table, "toggles": [everything, *table["toggles"]], "active_count": table["active_count"] + on}
 
     @override
@@ -145,26 +147,18 @@ class JobListView(ListPageMixin, TemplateView):
 
     @override
     def body(self):
-        # What failed or stopped on its last run, which a later run of the same work has not got past.
-        kinds, listed = work_runs.work_kinds(), reverse("jobs:list")
+        # What failed or stopped on its last run, which a later run of the same work has not got past:
+        # HQ's own jobs have no row here until asked for, and any other's may be pages down.
+        failing, listed = work_runs.still_failing(), reverse("jobs:list")
         ended = {
-            JobState(state): [
-                PageAction(
-                    # A button keeps its line, so its name fits the narrowest screen.
-                    Truncator(found.title).chars(32),
-                    with_query(listed, {EVERYTHING: "on", "kind": found.kind}),
-                    title=found.title,
-                )
-                for found in kinds
-                if found.failing and found.state == state
-            ]
+            state: tuple(
+                Cell(each.title, each.url or with_query(listed, {EVERYTHING: "on", "kind": each.kind}))
+                for each in failing
+                if each.state == state
+            )
             for state in work_runs.ENDED_BADLY
         }
-        return tuple(
-            Notice(state.label, None, tuple(named), tone=NOTICE_TONES[state.tone])
-            for state, named in ended.items()
-            if named
-        )
+        return tuple(Notice(state.label, said, tone=NOTICE_TONES[state.tone]) for state, said in ended.items() if said)
 
 
 class RunView(RecordPageMixin, TemplateView):

@@ -4,13 +4,12 @@ lifted, and what anyone else asked for goes on."""
 
 from dataclasses import replace
 
-from django.db import transaction
 from django.test import TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.platform.core.models import AgentAccess, AgentDevice, AgentIdentity
-from hq.platform.core.testing import AGENT, managing_everything
+from hq.platform.core.testing import AGENT, managing_everything, thrown_away
 
 from ..approvals import APPROVE
 from ..capabilities import execute_capability
@@ -61,7 +60,7 @@ class HeldByABrakeTests(TestCase):
             def brake(state, row=row):
                 type(row).objects.filter(pk=row.pk).update(**state)
 
-            with self.subTest(brake=type(row).__name__), transaction.atomic():
+            with self.subTest(brake=type(row).__name__), thrown_away():
                 held = self.ask(LAPTOP)
                 brake(on)
                 self.assertEqual(self.approve(held), "precondition")
@@ -73,11 +72,9 @@ class HeldByABrakeTests(TestCase):
                 self.assertEqual(OperationRequest.objects.get().state, OperationRequest.State.QUEUED)
                 brake(off)
                 self.assertTrue(self.claimed())
-                transaction.set_rollback(True)
 
-            with self.subTest(beside=beside.actor), transaction.atomic():
+            with self.subTest(beside=beside.actor), thrown_away():
                 brake(on)
                 if theirs := self.ask(beside):
                     self.assertIsNone(self.approve(theirs))
                 self.assertTrue(self.claimed())
-                transaction.set_rollback(True)

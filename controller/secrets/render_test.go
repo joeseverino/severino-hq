@@ -1047,15 +1047,18 @@ func TestConnectIsUnlockedByTheAuthenticatedRequestAndWaitedFor(t *testing.T) {
 	if status := h.status(); status.Connect.Dependencies[0] != (secretstatus.Dependency{Service: "sync", Status: "TOKEN_NEEDED"}) {
 		t.Fatalf("sync state was not recorded: %+v", status.Connect)
 	}
-	// After a start of its own it says so until its sync has started, a moment after it answers.
+	// After a start of its own it knows nothing of its sync, then says that, until its sync has started.
+	says := []string{"TOKEN_NEEDED", "ACTIVE"}
+	h.fake.Set(func(s *connecttest.State) { s.SyncStatus = "UNKNOWN" })
 	h.runner.Sleep = func(context.Context, time.Duration) error {
-		h.fake.Set(func(s *connecttest.State) { s.SyncStatus = "ACTIVE" })
+		h.fake.Set(func(s *connecttest.State) { s.SyncStatus, says = says[0], says[1:] })
 		return nil
 	}
 	h.ok()
 	if status := h.status(); status.Connect.Dependencies[0].Status != "ACTIVE" {
 		t.Fatalf("a sync that was starting was recorded as one that waits: %+v", status.Connect)
 	}
+	h.runner.Sleep = func(context.Context, time.Duration) error { return nil }
 	// What an unauthenticated endpoint says is not copied into the document.
 	h.fake.Edit(func(*connecttest.State) {})
 	h.fake.Set(func(s *connecttest.State) { s.SyncStatus = "<script>" + secretToken + "</script>" })

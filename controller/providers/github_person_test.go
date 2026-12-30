@@ -351,7 +351,7 @@ func newUpdate(t *testing.T) *repository {
 func (g *repository) merges(c *Controller) (err error) {
 	merge := casesOf[actionCase](g.t, "actions.json")["github.pull_request:merge"][0]
 	synctest.Test(g.t, func(t *testing.T) {
-		ctx := runtime.WithPending(t.Context(), runtime.Pending{Operation: &runtime.Operation{ID: "asked"}, Input: merge.Input, Author: g.author})
+		ctx := runtime.WithPending(t.Context(), runtime.Pending{Operation: &runtime.Operation{ID: "asked"}, OptedIn: g.plan.OptedIn, Input: merge.Input, Author: g.author})
 		_, err = c.runAction(g.named(ctx), runtime.ResourceKindGitHubPullRequest, "merge", merge.Spec, nil)
 	})
 	return err

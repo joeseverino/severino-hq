@@ -80,6 +80,21 @@ class RunnerTests(TestCase):
         self.assertFalse(repositories()["example/alpha"].runners[0]["busy"])
 
 
+class DispatchedRunTests(TestCase):
+    def test_a_run_started_on_a_branch_at_the_head_says_nothing_of_the_default_branch(self):
+        """The branch starts at the default branch's head, so both hold the commit the run's job names."""
+
+        ran = {"event": "workflow_dispatch", "sha": "abc", "status": "completed", "conclusion": "failure"}
+        jobs = {"build": (7, "main"), "write": (8, "hq/apps/new-app-1")}
+        store(runs=[{**ran, "id": run, "name": job, "branch": branch} for job, (run, branch) in jobs.items()])
+        for job, (run, _) in jobs.items():
+            url = f"https://github.com/example/alpha/actions/runs/{run}/job/{run}1"
+            said = {"name": job, "url": url, "conclusion": "failure"}
+            told("example/alpha", "workflow_job.completed", "abc", said)
+
+        self.assertEqual([each.name for each in repositories()["example/alpha"].checks.runs], ["build"])
+
+
 # A record as the controller writes it: one update, one pull request a person
 # opened, and Dependabot alerts, one of which the update answers.
 UPDATE = {
@@ -94,6 +109,10 @@ UPDATE = {
     "branch": "renovate/example-lib-2.x",
     "labels": ["dependencies", "security"],
     "check_runs": check_runs(build="success", test="failure"),
+    # A tool's own words, an image's digest in them, which no line of HQ's may say.
+    "failures": {
+        "test": {"annotations": [{"level": "failure", "message": f"example/app:2@sha256:{'0' * 64} was refused"}]}
+    },
 }
 BUMP = {
     "number": 5,

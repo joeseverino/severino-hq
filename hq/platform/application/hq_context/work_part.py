@@ -35,6 +35,7 @@ from ..tables import Cell, DataTable, Fact, Field, Piece
 from ..tone import Phrase, Tone
 from ..ui import counted, ended, measured
 lazy from .. import outbound_work, passes
+lazy from ..entity_links import entity_link
 lazy from ..facts import loaded, stored_snapshots
 lazy from ..findings.render_status import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
 lazy from ..findings.unit import unit_state
@@ -125,7 +126,7 @@ class Work:
                     copy.uploaded_at or Cell("No copy yet", muted=True),
                     Listed(
                         f"{counted(copy.copies, 'copy kept', 'copies kept')} in" if copy.copies else None,
-                        Linked(copy.connection_ref, copy.url),
+                        Linked(entity_link("connection", copy.connection_ref).label, copy.url),
                         join="spaced",
                     ),
                 )
@@ -302,7 +303,8 @@ def _scheduled(starter: Any, target: Any) -> WorkUnit:
         state = JobRow.State.FAILED if went_wrong(target.unit, target.ended_at) else JobRow.State.SUCCEEDED
         result, tone = state.label, state.tone
     else:
-        result, tone = _result(target)
+        # Work nothing has asked for yet stands as what waits to start it.
+        result, tone = _result(starter if target.unrun and starter.sub in _READY else target)
     runs, runs_unit = (
         _unit_runs(starter.activates, target.title if target is not None else "", starter.title)
         if starter.activates
@@ -338,6 +340,10 @@ def _standing(unit: Any) -> WorkUnit:
     )
 
 
+# What systemd calls a trigger, or a mount, that is doing its work.
+_READY = ("listening", "mounted", "waiting")
+
+
 def _result(unit: Any) -> tuple[str, Tone]:
     """How a unit's last run went, in words, and its tone; a job's state in
     its declared words and tone, whichever kind of unit is in it."""
@@ -346,8 +352,7 @@ def _result(unit: Any) -> tuple[str, Tone]:
         return unit.absent, Tone.SERIOUS
     if unit.failed:
         return f"Failed: {unit.result or 'unknown'}", Tone.SERIOUS
-    if unit.active == "active" and unit.sub in ("listening", "mounted"):
-        # A socket or a mount doing its work, in systemd's word for it.
+    if unit.active == "active" and unit.sub in _READY:
         return capfirst(unit.sub), Tone.GOOD
     if unit.active in ("activating", "reloading") or (unit.active == "active" and unit.sub == "running"):
         state = JobRow.State.RUNNING

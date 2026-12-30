@@ -266,7 +266,9 @@ class HostSignerSignInTests(AssertedSignInTests):
             ("another client", lambda: setattr(self.signer, "subject", "example-manager"), ("example-manager", CLIENT)),
             (
                 "a key the TPM no longer loads",
-                lambda: self.signer.refuse("this host's TPM no longer loads HQ's web key", "hq-host sign --renew web"),
+                lambda: self.signer.refuse(
+                    "this server's TPM can no longer load HQ's web key", "hq-host sign --renew web"
+                ),
                 ("hq-host sign --renew web",),
             ),
             ("no signer", away, (str(self.signer.path), "severino-hq-sign-web.socket")),
@@ -323,7 +325,7 @@ class ConnectionsPageTests(KeyedTestCase, TestCase):
         sign_in_key.assertion()
         self.assertIn("example-renewed-kid", self.sign_in_card())
 
-        self.signer.refuse("this host's TPM no longer loads HQ's web key", renew)
+        self.signer.refuse("this server's TPM can no longer load HQ's web key", renew)
         with self.assertRaises(sign_in_key.SignerError):
             sign_in_key.assertion()
         self.assertIn(renew, self.sign_in_card())

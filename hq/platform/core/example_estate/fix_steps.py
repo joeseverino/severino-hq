@@ -11,7 +11,7 @@ from hq.domains.control_plane.observations import portainer
 from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPOSITORY_KIND
 
 from . import automation, doors
-from .names import BUILT, GITHUB, MACHINE, hexed
+from .names import BUILT, GITHUB, MACHINE, hexed, iso
 from .sweep import amend, containers_read
 from .update_steps import Passes, applied, merge_made
 from .work import APPS, app_update, check_run, landed
@@ -42,8 +42,8 @@ def fixing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     proposal = {"number": _NUMBER, "head_sha": _COMMITTED, "committed": _COMMITTED}
     doors.settled(("github.proposal", "propose"), proposal, works=partial(passes, _PROPOSED))
     proposed = OperationRequest.objects.get(action=OperationRequest.Action.PROPOSE)
-    pull = _pull(at, named_by(proposed)["branch"])
     passes(_CHECKED)
+    pull = _pull(at, named_by(proposed)["branch"])
     amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}", **pull})
     # As the sweep that stored the read does.
     with doors.controller("inventory"):
@@ -68,6 +68,9 @@ def _pull(at: str, branch: str) -> dict:
 
     return app_update(APPS, BUILT, _NUMBER, {BUILT: ""}) | {
         "title": f"Not privileged: {BUILT}",
+        # Opened by the proposal, before its checks ran.
+        "created_at": iso(_CHECKED),
+        "updated_at": iso(),
         "head": _COMMITTED,
         "branch": branch,
         "files": [{"app": BUILT, "path": f"compose/{BUILT}/compose.yaml"}],

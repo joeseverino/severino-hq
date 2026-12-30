@@ -183,8 +183,8 @@ def _urgent_dashboard():
         rule="approval",
         subject=str(held),
         crossed=Level(Tone.SERIOUS),
-        claim="example-agent wants to change the expected “Points at” of photos.example.com from 192.0.2.10 to 198.51.100.20",
-        gist="Points at: 192.0.2.10 to 198.51.100.20",
+        claim="example-agent wants to change the “Points at” of photos.example.com from 192.0.2.10 to 198.51.100.20",
+        gist="Points at: 198.51.100.20, was 192.0.2.10",
         primary=opens("", reverse("approvals:request", kwargs={"approval_id": held})),
         held=True,
     )
@@ -328,7 +328,7 @@ PAGES = {
     "connections-sign-in-unusable": (
         lambda: reverse("control_plane:connections"),
         lambda: _signing_in_by_tpm(
-            "this host's TPM no longer loads HQ's web key",
+            "this server's TPM can no longer load HQ's web key",
             "sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --renew web",
         ),
     ),

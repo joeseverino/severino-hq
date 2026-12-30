@@ -36,7 +36,7 @@ func TestAHeldReadingIsASourceBesideAConnection(t *testing.T) {
 	}
 	for _, c := range cases {
 		controller := NewController(New(c.env, supplied(), nil, nil), declared)
-		if got := controller.hasSource(string(c.kind), c.connected); got != c.want {
+		if got := controller.hasSource(t.Context(), string(c.kind), c.connected); got != c.want {
 			t.Errorf("%s with %v and %v: source %v, want %v", c.kind, c.env, c.connected, got, c.want)
 		}
 	}

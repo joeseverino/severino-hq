@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -33,10 +34,12 @@ import (
 )
 
 // The two files of a server's folder: the reviewed text, and the lines of
-// sites it imports by this name.
+// sites it imports by this name. SharedName is a third it may import, reviewed
+// too, from the folder above: one for every server that does.
 const (
 	CaddyfileName = "Caddyfile"
 	SitesName     = "sites.caddy"
+	SharedName    = "shared.caddy"
 )
 
 // What bounds an operation that writes, well inside the three minutes the
@@ -81,8 +84,8 @@ const (
 // SitesAnswer is what sites:apply prints.
 type SitesAnswer struct {
 	Version string `json:"version"`
-	// Commit is what the default branch holds, Judged its two files, and Stood
-	// the two they would replace.
+	// Commit is what the default branch holds, Judged its files, and Stood
+	// the ones they would replace.
 	Commit  string `json:"commit"`
 	Judged  Files  `json:"judged"`
 	Stood   Files  `json:"stood"`
@@ -208,7 +211,7 @@ func ReadSites(text []byte) ([]Site, error) {
 // Loses is what next takes from the sites that stood, notes aside: "- " and each
 // line it lacks, one that is no site among them, and "+ " and each new line
 // of a name that lost its own, or on a port that standing lines, the
-// Caddyfile's own among them, serve only another way. Snippets are compared and
+// whole Caddyfile's own among them, serve only another way. Snippets are compared and
 // never ranked, since whom one lets in is the Caddyfile's to say.
 func Loses(caddyfile, stood, next string) []string {
 	lost, gone, ways := []string{}, map[string]bool{}, map[string][]string{}
@@ -248,27 +251,46 @@ func imports(line string) Site {
 }
 
 // Approval is the name an approval gives of a Caddyfile, by its git blob, and of
-// the lines lost beside it. A later line that takes nothing leaves the name as
-// it was, and any other loss does not.
-func Approval(caddyfile string, lost []string) string {
-	if len(lost) == 0 {
-		return caddyfile
+// the shared file and the lines lost beside it. A later line that takes nothing
+// leaves the name as it was, and any other loss does not.
+func Approval(files Files, lost []string) string {
+	if files.Shared != "" {
+		lost = append([]string{files.Shared}, lost...)
 	}
-	return Blob([]byte(caddyfile + "\n" + strings.Join(lost, "\n")))
+	if len(lost) == 0 {
+		return files.Caddyfile
+	}
+	return Blob([]byte(files.Caddyfile + "\n" + strings.Join(lost, "\n")))
 }
 
 func unread(line int, format string, args ...any) error {
 	return &Fault{SitesName, line, fmt.Sprintf("line %d of %s ", line, SitesName) + fmt.Sprintf(format, args...)}
 }
 
-// A snippet of a Caddyfile, "(app) {" to its own closing brace, and the line
-// that imports the sites.
+// A snippet of a Caddyfile, "(app) {" to its own closing brace, and the lines
+// that import the sites and the shared file.
 var (
 	snippetBlock = regexp.MustCompile(`(?m)^\((\S+)\)[ \t]*\{\n(?:[^}\n].*\n|\n)*\}`)
 	sitesImport  = regexp.MustCompile(`(?m)^import ` + regexp.QuoteMeta(SitesName) + `[ \t]*$`)
+	sharedImport = regexp.MustCompile(`(?m)^import ` + regexp.QuoteMeta(SharedName) + `[ \t]*$`)
 )
 
-// Snippets is each snippet of a Caddyfile a site's line can import: one that
+// Shares is whether a Caddyfile imports the shared file, on a line of its own.
+func Shares(caddyfile string) bool { return sharedImport.MatchString(caddyfile) }
+
+// Whole is a Caddyfile as Caddy reads it, the shared file's text in place of
+// the line that imports it, or the Fault of one that imports it where there is
+// none (nil).
+func Whole(caddyfile string, shared []byte) (string, error) {
+	if at := sharedImport.FindStringIndex(caddyfile); at != nil && shared == nil {
+		line := 1 + strings.Count(caddyfile[:at[0]], "\n")
+		return caddyfile, &Fault{CaddyfileName, line, fmt.Sprintf("line %d of %s imports %s, which is not in %s: add the file there, or take out the line",
+			line, CaddyfileName, SharedName, ReverseProxy)}
+	}
+	return sharedImport.ReplaceAllLiteralString(caddyfile, string(shared)), nil
+}
+
+// Snippets is each snippet of a whole Caddyfile a site's line can import: one that
 // takes the line's name and port, and stands above the import, since Caddy
 // knows a snippet only below its definition.
 func Snippets(caddyfile string) []string {
@@ -290,14 +312,15 @@ func Snippets(caddyfile string) []string {
 const CheckSites = "sites:check"
 
 func checkFolder(folder string) error {
-	if _, err := os.Stat(filepath.Join(folder, CaddyfileName)); err != nil {
+	caddyfile, unread := os.ReadFile(filepath.Join(folder, CaddyfileName))
+	text, unlisted := os.ReadFile(filepath.Join(folder, SitesName))
+	shared, unshared := standing(filepath.Join(folder, "..", SharedName))
+	if err := cmp.Or(unread, unlisted, unshared); err != nil {
 		return refuse("%v", err)
 	}
-	text, err := os.ReadFile(filepath.Join(folder, SitesName))
-	if err != nil {
-		return refuse("%v", err)
-	}
-	if _, err := ReadSites(text); err != nil {
+	_, unread = ReadSites(text)
+	_, unshared = Whole(string(caddyfile), shared)
+	if err := cmp.Or(unread, unshared); err != nil {
 		return refuse("%s: %v", folder, err)
 	}
 	return nil
@@ -321,6 +344,9 @@ var (
 func (r Receiver) source() (source, error) {
 	var from source
 	data, err := ownfile.Read(r.SourceFile, r.UID, 0o022, MaxBody)
+	if failed, ok := errors.AsType[*os.PathError](err); ok {
+		err = failed.Err
+	}
 	if err != nil {
 		return from, refuse("This machine names no repository for its Caddy files (%s): %v.", r.SourceFile, err)
 	}
@@ -389,9 +415,6 @@ func (r Receiver) verify(ctx context.Context, commit string) error {
 	return cmp.Or(ctx.Err(), refusal("no key in %s signed the commit. Merge the change on the git host, or add the key it signs with there", keys))
 }
 
-// notFollowed leaves a redirect as the answer: it is the site answering.
-func notFollowed(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
 // Blob is the name git gives content, "" for no file.
 func Blob(content []byte) string {
 	if content == nil {
@@ -426,24 +449,33 @@ func (r Receiver) applySites(ctx context.Context, stdin io.Reader, stdout io.Wri
 	return json.NewEncoder(stdout).Encode(answer)
 }
 
-// pair is a server's two files, nil for one that is not there.
-type pair struct{ Caddyfile, Sites []byte }
+// caddyFiles is a server's files, nil for one that is not there.
+type caddyFiles struct{ Caddyfile, Shared, Sites []byte }
 
-func (p pair) blobs() Files { return Files{Blob(p.Caddyfile), Blob(p.Sites)} }
-
-func (r Receiver) files(p pair) []installation {
-	return []installation{r.file(r.Caddyfile, p.Caddyfile), r.file(r.SitesFile, p.Sites)}
-}
-
-// standing is the pair that is installed.
-func (r Receiver) standing() (stood pair, err error) {
-	if stood.Caddyfile, err = standing(r.Caddyfile); err == nil {
-		stood.Sites, err = standing(r.SitesFile)
+// blobs names the shared file only where the Caddyfile imports it.
+func (c caddyFiles) blobs() Files {
+	named := Files{Caddyfile: Blob(c.Caddyfile), Sites: Blob(c.Sites)}
+	if Shares(string(c.Caddyfile)) {
+		named.Shared = Blob(c.Shared)
 	}
-	return stood, err
+	return named
 }
 
-// mark is the file that holds the pair a load replaced until it is judged.
+func (c caddyFiles) whole() (string, error) { return Whole(string(c.Caddyfile), c.Shared) }
+
+func (r Receiver) files(c caddyFiles) []installation {
+	return []installation{r.file(r.Caddyfile, c.Caddyfile), r.file(r.SharedFile, c.Shared), r.file(r.SitesFile, c.Sites)}
+}
+
+// standing is the files that are installed.
+func (r Receiver) standing() (caddyFiles, error) {
+	caddyfile, unread := standing(r.Caddyfile)
+	shared, unshared := standing(r.SharedFile)
+	sites, unlisted := standing(r.SitesFile)
+	return caddyFiles{caddyfile, shared, sites}, cmp.Or(unread, unshared, unlisted)
+}
+
+// mark is the file that holds the files a load replaced until they are judged.
 func (r Receiver) mark() string { return r.Caddyfile + ".replaced" }
 
 // restore puts back what a run replaced and was cut off before it judged, so
@@ -454,7 +486,7 @@ func (r Receiver) restore(ctx context.Context) error {
 	if err != nil || data == nil {
 		return err
 	}
-	var stood pair
+	var stood caddyFiles
 	if err := json.Unmarshal(data, &stood); err != nil {
 		return fmt.Errorf("%s does not hold the files a load replaced: %w", r.mark(), err)
 	}
@@ -510,19 +542,20 @@ func (r Receiver) toHead(ctx context.Context, asked SitesRequest, answer *SitesA
 	if err := r.verify(ctx, answer.Commit); err != nil {
 		return err
 	}
-	var next pair
-	for name, file := range map[string]*[]byte{CaddyfileName: &next.Caddyfile, SitesName: &next.Sites} {
-		if *file, err = r.tool(ctx, nil, "git", "cat-file", "blob", answer.Commit+":"+from.Folder+"/"+name); err != nil {
-			return fmt.Errorf("git could not read %s/%s: %w", from.Folder, name, err)
-		}
+	next, err := r.held(ctx, answer.Commit, from.Folder)
+	if err != nil {
+		return err
 	}
 	answer.Judged = next.blobs()
-	sites, err := ReadSites(next.Sites)
-	if fault, ok := errors.AsType[*Fault](err); ok {
+	sites, unread := ReadSites(next.Sites)
+	_, unshared := next.whole()
+	if fault, ok := errors.AsType[*Fault](cmp.Or(unread, unshared)); ok {
 		return &ruling{outcome: SitesRefused, Fault: fault}
 	}
-	lost := Loses(string(stood.Caddyfile), string(stood.Sites), string(next.Sites))
-	if name := Approval(answer.Judged.Caddyfile, lost); asked.Approved != name && (len(lost) != 0 || answer.Judged.Caddyfile != answer.Stood.Caddyfile) {
+	// Files that stand without the shared one they import have only their own lines.
+	whole, _ := stood.whole()
+	lost := Loses(whole, string(stood.Sites), string(next.Sites))
+	if name := Approval(answer.Judged, lost); asked.Approved != name && (len(lost) != 0 || answer.Judged.Reviewed() != answer.Stood.Reviewed()) {
 		answer.WaitsFor = name
 		return &ruling{outcome: SitesWait}
 	}
@@ -545,13 +578,39 @@ func (r Receiver) toHead(ctx context.Context, asked SitesRequest, answer *SitesA
 	return r.judge(ctx, hosts, nil, asked.Must, answer)
 }
 
+// held is the files a commit holds for the server of folder, with the shared
+// one where its Caddyfile imports it and the commit has it.
+func (r Receiver) held(ctx context.Context, commit, folder string) (next caddyFiles, err error) {
+	read := func(at string) []byte {
+		text, failed := r.tool(ctx, nil, "git", "cat-file", "blob", commit+":"+at)
+		if failed != nil {
+			err = cmp.Or(err, fmt.Errorf("git could not read %s: %w", at, failed))
+		}
+		return text
+	}
+	next.Caddyfile, next.Sites = read(folder+"/"+CaddyfileName), read(folder+"/"+SitesName)
+	if err != nil || !Shares(string(next.Caddyfile)) {
+		return next, err
+	}
+	shared := path.Join(path.Dir(folder), SharedName)
+	listed, err := r.tool(ctx, nil, "git", "ls-tree", "--name-only", commit, "--", shared)
+	if err == nil && len(listed) != 0 {
+		next.Shared = read(shared)
+	}
+	return next, err
+}
+
 func (r Receiver) stamp() string { return r.Now().UTC().Format(time.RFC3339) }
 
 // load puts next in place of stood, and stood back where Caddy refuses next, a
 // name that answered stops, or the one that must answer never does.
-func (r Receiver) load(ctx context.Context, must string, stood, next pair, sites []Site, answer *SitesAnswer) error {
+func (r Receiver) load(ctx context.Context, must string, stood, next caddyFiles, sites []Site, answer *SitesAnswer) error {
 	const candidate = candidateDir + "/" + CaddyfileName
-	if err := r.stage(ctx, io.Discard, io.Discard, tarFile{CaddyfileName, next.Caddyfile}, tarFile{SitesName, next.Sites}); err != nil {
+	files := []tarFile{{CaddyfileName, next.Caddyfile}, {SitesName, next.Sites}}
+	if next.Shared != nil {
+		files = append(files, tarFile{SharedName, next.Shared})
+	}
+	if err := r.stage(ctx, io.Discard, io.Discard, files...); err != nil {
 		return fmt.Errorf("the files could not be copied to Caddy's container: %w", err)
 	}
 	judged, err := r.caddy(ctx, "adapt", "--validate", "--config", candidate)
@@ -616,7 +675,8 @@ func (r Receiver) judge(ctx context.Context, hosts []host, stoodUp map[string]bo
 
 // asInstalled is a config judged in candidateDir as it reads where its files
 // are installed: a file server hides the Caddyfile that declares it by its path.
-var asInstalled = strings.NewReplacer(candidateDir+"/"+CaddyfileName, caddyfile, candidateDir+"/"+SitesName, configDir+"/"+SitesName)
+var asInstalled = strings.NewReplacer(candidateDir+"/"+CaddyfileName, caddyfile,
+	candidateDir+"/"+SharedName, configDir+"/"+SharedName, candidateDir+"/"+SitesName, configDir+"/"+SitesName)
 
 // take has Caddy load the installed files, once they read inside its container
 // as the config that was judged: a container that mounts another file, or a
@@ -644,14 +704,14 @@ func (r Receiver) reload(ctx context.Context) error {
 }
 
 // caddyPlace is where Caddy's own error says it stopped.
-var caddyPlace = regexp.MustCompile(`(` + CaddyfileName + `|` + regexp.QuoteMeta(SitesName) + `):(\d+)`)
+var caddyPlace = regexp.MustCompile(`(` + CaddyfileName + `|` + regexp.QuoteMeta(SharedName) + `|` + regexp.QuoteMeta(SitesName) + `):(\d+)`)
 
 // caddy is what one of Caddy's own commands prints. One that fails is a
 // ruling, worded by which it is and the line it stopped at: the last line it
 // wrote, a log record's message or the line itself, may quote a secret.
 func (r Receiver) caddy(ctx context.Context, args ...string) ([]byte, error) {
 	var said bytes.Buffer
-	out, err := r.dockerOutput(ctx, &said, append([]string{"exec", caddyContainer, "caddy"}, args...)...)
+	out, err := r.dockerOutput(ctx, &said, append([]string{"exec", CaddyContainer, "caddy"}, args...)...)
 	if _, exited := errors.AsType[*exec.ExitError](err); !exited || ctx.Err() != nil {
 		return out, cmp.Or(ctx.Err(), err)
 	}
@@ -750,13 +810,13 @@ func forwards(routes []caddyRoute, served map[string]bool) bool {
 func (r Receiver) ask(ctx context.Context, hosts []host, must map[string]bool) []SiteAnswer {
 	ctx, stop := context.WithTimeout(ctx, r.SiteWait)
 	defer stop()
-	door := &http.Client{Timeout: siteTry, CheckRedirect: notFollowed, Transport: &http.Transport{
+	door := &http.Transport{
 		DisableKeepAlives: true,
 		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: r.Roots},
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort("127.0.0.1", r.Port))
 		},
-	}}
+	}
 	answers := make([]SiteAnswer, len(hosts))
 	var asking sync.WaitGroup
 	for i, each := range hosts {
@@ -772,25 +832,39 @@ func (r Receiver) ask(ctx context.Context, hosts []host, must map[string]bool) [
 	return answers
 }
 
-// answered is whether a name answered. Caddy adds "Via: 1.1 Caddy" to a
-// response it forwards (finalizeResponse in its reverseproxy.go) and to none it
-// makes itself: its 502, 503 and 504 for a service it cannot reach, and its
-// empty 200 for a name it has no site for. So a service answers with any
-// status, and a name that forwards to none with any but a server's error.
-func answered(ctx context.Context, door *http.Client, each host) SiteAnswer {
-	said := SiteAnswer{Name: each.name}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+each.name+"/", http.NoBody)
+// answered is whether a name answered within siteTry.
+func answered(ctx context.Context, door http.RoundTripper, each host) SiteAnswer {
+	ctx, stop := context.WithTimeout(ctx, siteTry)
+	defer stop()
+	answers, err := Ask(ctx, door, each.name, each.forwards)
+	_, untrusted := errors.AsType[x509.UnknownAuthorityError](err)
+	return SiteAnswer{Name: each.name, Answers: answers != nil && *answers, Untrusted: untrusted}
+}
+
+// Ask is whether name answers one request through door, and why the request
+// failed. A redirect is the answer and is not followed, and no body is read.
+//
+// Caddy adds "Via: 1.1 Caddy" to a response it forwards (finalizeResponse in
+// its reverseproxy.go) and to none it makes itself: its 502, 503 and 504 for a
+// service it cannot reach, and its empty 200 for a name it has no site for. So
+// a service answers with any status, and a name that forwards to none with any
+// but a server's error. Where a name forwards and Caddy answered in its
+// service's place with no error, as it refuses an address, nothing is known: nil.
+func Ask(ctx context.Context, door http.RoundTripper, name string, forwards bool) (*bool, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+name+"/", http.NoBody)
 	if err != nil {
-		return said
+		return nil, err
 	}
-	request.Header.Set("User-Agent", "severino-hq-edge")
-	answer, err := door.Do(request)
+	request.Header.Set("User-Agent", "severino-hq")
+	answer, err := door.RoundTrip(request)
 	if err != nil {
-		_, said.Untrusted = errors.AsType[x509.UnknownAuthorityError](err)
-		return said
+		return new(false), err
 	}
 	_ = answer.Body.Close()
-	said.Answers = !each.forwards && answer.StatusCode < http.StatusInternalServerError ||
-		slices.ContainsFunc(answer.Header.Values("Via"), func(via string) bool { return strings.HasSuffix(via, " Caddy") })
-	return said
+	failed := answer.StatusCode >= http.StatusInternalServerError
+	served := slices.ContainsFunc(answer.Header.Values("Via"), func(via string) bool { return strings.HasSuffix(via, " Caddy") })
+	if forwards && !served && !failed {
+		return nil, nil
+	}
+	return new(served || !failed), nil
 }

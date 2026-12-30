@@ -311,7 +311,7 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence) -> str:
         case Ending.PAUSED:
             said = "Stopped: the agent is paused or blocked"
         case Ending.LEASE_LOST:
-            said = str(dotted("Stopped when its lease could not be renewed", message))
+            said = str(dotted("Stopped when it lost contact with HQ", message))
         case Ending.UNKNOWN:
             said = message or STOPPED_REPORTING
     return str(dotted(said, result.get(LEFT_OUT) or ""))

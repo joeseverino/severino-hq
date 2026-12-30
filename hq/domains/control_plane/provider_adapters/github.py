@@ -67,9 +67,6 @@ def _from_record(record: readings.DeliveryRecord) -> dict[str, Any]:
     }
 
 
-GOAL = "Production runs each plugin at the commit main pins."
-
-
 def _plugin_state(item: Mapping[str, Any]) -> str:
     """One plugin's line: what runs, and what stands between it and the latest."""
 
@@ -81,13 +78,11 @@ def _plugin_state(item: Mapping[str, Any]) -> str:
 
 
 def _readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
-    rows = [ReadoutRow("Goal", GOAL, "")]
-    rows.extend(
+    return tuple(
         ReadoutRow(str(item.get("plugin", "")), "", _plugin_state(item))
         for item in status.get("extensions") or ()
         if isinstance(item, Mapping)
     )
-    return tuple(rows)
 
 
 def _console(record: dict[str, Any]) -> str:
@@ -117,7 +112,7 @@ class GitHubDeliverySpec(ProviderModel):
 
 DEFINITION = ProviderSpec(
     KIND,
-    "Checks that production runs each plugin at the commit main pins, and reports it on its pull request.",
+    "Checks that production runs the extension versions HQ's main branch pins.",
     GitHubDeliverySpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": readings.DeliveryRecord},
@@ -287,7 +282,7 @@ PROPOSAL = ProviderSpec(
     },
     reports={PROPOSE: GitHubProposalStatus},
     label="Proposed change",
-    name=lambda spec: f"{spec.get('repository', '')} {spec.get('branch', '')}",
+    name=lambda spec: str(spec.get("title", "")),
     connection_providers=(PROVIDER,),
     identity=lambda spec: (str(spec["repository"]), str(spec["branch"])),
     key_hint=lambda spec: f"{spec.get('repository', '')}-{spec.get('branch', '')}".replace("/", "-"),
@@ -296,6 +291,72 @@ PROPOSAL = ProviderSpec(
     declaration_only=True,
     ends_with=PROPOSE,
     lands="hq.platform.application.app_update_open:landing",
+)
+
+
+WORKFLOW_KIND = "github.workflow"
+# The action that has one write its change, ``OperationRequest.Action.WRITE``.
+WRITE = "write"
+# The branches a workflow HQ starts writes its change on, one for each time it is started.
+WRITTEN_BRANCH = "hq/apps/"
+# What a workflow offered as a form is called: its file's name before ``.hq.yml``.
+FORM = r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$"
+
+
+class GitHubWorkflowSpec(ProviderModel):
+    """One start of a workflow the repository offers as a form, on a branch
+    of HQ's own that its one commit is taken from."""
+
+    repository: Repository
+    form: Annotated[str, Describe(api="The workflow, by its file's name before `.hq.yml`.")] = Field(
+        pattern=FORM, max_length=100, title="Form"
+    )
+    branch: Annotated[str, Describe(api="The branch it writes its change on, made for this start alone.")] = Field(
+        pattern=rf"^{WRITTEN_BRANCH}[A-Za-z0-9_][A-Za-z0-9_.-]*$", max_length=160, title="Branch"
+    )
+    title: Annotated[str, Describe(api="The pull request's title.")] = Field(
+        min_length=1, max_length=200, title="Title"
+    )
+
+
+@MESSAGE
+class WriteInput(Landed):
+    """What a claimed write has the workflow do: start with the values, or, once its run passed, propose what that wrote."""
+
+    values: dict[str, str]
+    """Each input's value, by its name, as text."""
+    run: int
+    """The run whose commit to propose; 0 to start one."""
+    drops: str
+    """The branch of the try this start takes the place of, deleted first; "" for none."""
+
+
+class GitHubWorkflowStatus(ProviderModel):
+    """What a write reports: the run it started, then the pull request it
+    opened of that run's one commit and how many files it changes."""
+
+    run: int = 0
+    run_url: str = ""
+    number: int = 0
+    committed: str = ""
+    url: str = ""
+    files: int = 0
+
+
+WORKFLOW = ProviderSpec(
+    WORKFLOW_KIND,
+    "A change a workflow of a repository writes, which HQ proposes as a pull request.",
+    GitHubWorkflowSpec,
+    actions={"reconcile": locked("Nothing to apply. Start it from its form."), WRITE: applies()},
+    reports={WRITE: GitHubWorkflowStatus},
+    label="Form",
+    name=lambda spec: str(spec.get("title", "")),
+    connection_providers=(PROVIDER,),
+    identity=lambda spec: (str(spec["repository"]), str(spec["branch"])),
+    key_hint=lambda spec: f"{spec.get('repository', '')}-{spec.get('branch', '')}".replace("/", "-"),
+    declaration_only=True,
+    ends_with=WRITE,
+    lands="hq.platform.application.repository_forms:landing",
 )
 
 
@@ -340,7 +401,7 @@ class GitHubFirewallPathStatus(ProviderModel):
 
 FIREWALL_PATH = ProviderSpec(
     FIREWALL_PATH_KIND,
-    "A path of a server's firewall HQ changes in the list its repository keeps.",
+    "One allowed path in a server's firewall, kept in its git repository.",
     GitHubFirewallPathSpec,
     actions={"reconcile": locked("Nothing to apply. Change it from its machine."), SAVE: applies()},
     reports={SAVE: GitHubFirewallPathStatus},
@@ -391,7 +452,7 @@ class GitHubDeploymentSpec(ProviderModel):
 
 DEPLOYMENT = ProviderSpec(
     DEPLOYMENT_KIND,
-    "An app update's apply on one machine, as a deployment on GitHub at the commit it runs.",
+    "Reports an app update on one machine as a GitHub deployment.",
     GitHubDeploymentSpec,
     # Automatic, so a state written while its last ask was under way is asked again.
     actions={"reconcile": applies(automatic=True)},
@@ -404,6 +465,9 @@ DEPLOYMENT = ProviderSpec(
     console=lambda spec: deployments_page(str(spec.get("repository", "")), str(spec.get("environment", ""))),
     console_label="Open deployments on GitHub",
     declaration_only=True,
+    # Applying an app update writes it.
+    created_from="updates",
+    stands_in=(readings.REPOSITORY_KIND, "repository"),
 )
 ACCOUNT = ProviderSpec(
     ACCOUNT_KIND,
@@ -421,7 +485,7 @@ ACCOUNT = ProviderSpec(
     # Only its person's own command writes one (``github_account``).
     withheld=True,
 )
-DEFINITIONS = (DEFINITION, PULL_REQUEST, PROPOSAL, DEPLOYMENT, FIREWALL_PATH, ACCOUNT)
+DEFINITIONS = (DEFINITION, PULL_REQUEST, PROPOSAL, WORKFLOW, DEPLOYMENT, FIREWALL_PATH, ACCOUNT)
 OBSERVATIONS = readings.OBSERVATIONS
 
 SHARED = (
@@ -457,6 +521,12 @@ SHARED = (
         get_args(PullBranch),
         "The prefix of a branch HQ's app pull requests are opened from: Renovate's updates, and HQ's proposals.",
         varnames=("GitHubPullBranchUpdate", "GitHubPullBranchProposal"),
+    ),
+    SharedValue(
+        "GitHubWorkflowBranch",
+        (WRITTEN_BRANCH,),
+        "The prefix of a branch a workflow HQ starts writes its change on.",
+        varnames=("GitHubWorkflowBranchWritten",),
     ),
     SharedValue(
         "GitHubProposalRefusal",
@@ -557,8 +627,14 @@ CONNECTIONS = {
         create_url="https://github.com/settings/apps/new",
         # What the controller's own tokens write with: a deployment an apply
         # makes and its statuses, an extension's admission check run, a
-        # comment on a pull request, and a merge (its contents and the pull request).
-        writes=(GitHub.CHECKS_WRITE, GitHub.CONTENTS_WRITE, GitHub.DEPLOYMENTS_WRITE, GitHub.PULL_REQUESTS_WRITE),
+        # comment on a pull request, a workflow's start, and a merge (its contents and the pull request).
+        writes=(
+            GitHub.ACTIONS_WRITE,
+            GitHub.CHECKS_WRITE,
+            GitHub.CONTENTS_WRITE,
+            GitHub.DEPLOYMENTS_WRITE,
+            GitHub.PULL_REQUESTS_WRITE,
+        ),
         gives="HQ's deploys that need your approval.",
         # What an account starred is read under the App's allowance, with no permission of it.
         sections={"Projects": ForSection(gives="repo rules on your repositories", kinds=(readings.PROFILE_KIND,))},
@@ -1124,7 +1200,7 @@ WORKS_WITH = {
             "and more": ("github.delivery", "github.allowance", "github.webhook", "github.installation"),
         },
         changes={
-            "pull requests": ("github.pull_request", "github.proposal", "github.firewall_path"),
+            "pull requests": ("github.pull_request", "github.proposal", "github.firewall_path", "github.workflow"),
             "deploys": ("github.deployment", "github.delivery"),
             "an account someone connected": ("github.account",),
         },

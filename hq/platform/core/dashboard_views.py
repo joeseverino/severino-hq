@@ -22,14 +22,13 @@ from hq.platform.application.calendar import calendar_month, month_of
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.command_targets import CommandTargetOption
-from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.dashboard import dashboard_highlights, operating_snapshot
 from hq.platform.application.derivations import every_revision
 from hq.platform.application.domains import dashboard_panels
 from hq.platform.application.facts import last_read
 from hq.platform.application.glance import DASHBOARD_SETTINGS, controller_fact, glance_context
 from hq.platform.application.glance_refresh import DASHBOARD_REFRESH, DASHBOARD_REFRESH_STALE
-from hq.platform.application.labels import SAVE_CHANGES, dotted
+from hq.platform.application.labels import SAVE_CHANGES
 from hq.platform.application.linked import Linked
 from hq.platform.application.page_body import Band, Form, Section, charted
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin, PageVisit
@@ -41,7 +40,6 @@ from hq.platform.application.security import Principal, web_principal
 from hq.platform.application.short_lists import short_list
 from hq.platform.application.tables import Cell, Piece, Row, quiet
 from hq.platform.application.tone import Tone
-from hq.platform.application.ui import measured
 from hq.platform.application.url_query import with_query
 from hq.platform.application.visit_refresh import worth_asking
 from hq.platform.core.writes import Answer, CapabilityCommandMixin, CommandFormPage, CommandPress
@@ -177,10 +175,9 @@ class DashboardView(PageMixin, TemplateView):
         step while any is left, the done ones marked, so the row shows how far
         a new HQ has come."""
 
-        left = getting_started.remaining(self.principal)
-        if not left:
+        if not getting_started.remaining(self.principal):
             return None
-        guide = Cell("Install guide", docs_url("Install.md"), external=True)
+        guide = Cell("Install guide", getting_started.install_guide(), external=True)
         return Section(
             "Get started",
             short_list(
@@ -196,7 +193,7 @@ class DashboardView(PageMixin, TemplateView):
                 )
                 + _more_sections(),
             ),
-            aside=Cell(measured(len(left), "left"), parts=dotted(guide)),
+            aside=guide,
             counted=False,
         )
 
@@ -251,8 +248,7 @@ class DashboardView(PageMixin, TemplateView):
         waits = notifications.count_waiting(self.snapshot["notifications"])
         context.update(
             last_read=last_read(),
-            # While work on a row is under way its count follows it, as the row does.
-            notifications_moving=any(item.get("under_way") for item in self.waiting),
+            notifications_moving=notifications.moves(self.waiting),
             notification_count=waits,
             show_notification_count=True,
             **_glance(self.request, controller),

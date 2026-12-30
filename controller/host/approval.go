@@ -88,10 +88,10 @@ func (d *Deployer) approved(ctx context.Context, image, asker string, brought gi
 	}
 	config, err := LoadConfig(d.HostConfig)
 	if err != nil {
-		return refused("whether the runner asks is not known, since " + err.Error())
+		return refused("couldn't tell whether the runner asked for this: " + err.Error())
 	}
 	if runner, err := d.mayBeRunner(ctx, config, asker, brought.terminal); err != nil {
-		return refused("whether the runner asks is not known, since " + err.Error())
+		return refused("couldn't tell whether the runner asked for this: " + err.Error())
 	} else if !runner {
 		return false, nil
 	}
@@ -99,15 +99,15 @@ func (d *Deployer) approved(ctx context.Context, image, asker string, brought gi
 		Value string `json:"value"`
 	}
 	if json.Unmarshal([]byte(brought.statement), &said) != nil || said.Value == "" {
-		return refused("the runner brought no statement from GitHub of the run that asks")
+		return refused("the runner sent no proof from GitHub of which run this is")
 	}
 	keys := &jose.JSONWebKeySet{}
 	if err := d.githubSays(ctx, githubKeys, keys); err != nil {
-		return refused("GitHub's keys were not read, so nothing says which run asks: " + err.Error())
+		return refused("couldn't read GitHub's keys to check which run this is: " + err.Error())
 	}
 	token, err := jwt.ParseSigned(said.Value, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil {
-		return refused("the statement of the run that asks does not read as one")
+		return refused("GitHub's proof of this run is unreadable")
 	}
 	var claims jwt.Claims
 	var run struct {
@@ -115,23 +115,23 @@ func (d *Deployer) approved(ctx context.Context, image, asker string, brought gi
 		ID       string `json:"run_id"`
 	}
 	if err := token.Claims(keys, &claims, &run); err != nil {
-		return refused("the statement of the run that asks is not signed by GitHub")
+		return refused("the proof of this run isn't signed by GitHub")
 	}
 	err = claims.ValidateWithLeeway(jwt.Expected{Issuer: signerIssuer, Time: time.Now()}, statementLeeway)
 	switch {
 	case errors.Is(err, jwt.ErrInvalidIssuer):
-		return refused("the statement of the run that asks is not from GitHub Actions")
+		return refused("the proof of this run isn't from GitHub Actions")
 	case err != nil || claims.Expiry == nil:
-		return refused("the statement of the run that asks is out of its time")
+		return refused("the proof of this run has expired or is not valid yet")
 	case len(claims.Audience) != 1 || claims.Audience[0] != image:
-		return refused("the statement of the run that asks is for something else")
+		return refused("the proof of this run is for something else")
 	case run.Workflow != d.Source.Deploys():
-		return refused("the run that asks is not " + d.Source.Deploys())
+		return refused("this run isn't " + d.Source.Deploys())
 	}
 	if err := d.personApproved(ctx, run.ID); err != nil {
 		return refused(err.Error())
 	}
-	fmt.Fprintln(d.Out, "GitHub says a person approved the Deploy run that asks.")
+	fmt.Fprintln(d.Out, "GitHub says a person approved this deploy.")
 	return true, nil
 }
 
@@ -158,7 +158,7 @@ func (d *Deployer) mayBeRunner(ctx context.Context, config Config, asker string,
 func (d *Deployer) personApproved(ctx context.Context, run string) error {
 	id, err := strconv.ParseUint(run, 10, 64)
 	if err != nil {
-		return errors.New("the statement of the run that asks names no run")
+		return errors.New("the proof of this run doesn't name it")
 	}
 	var reviews []struct {
 		State string `json:"state"`
@@ -170,7 +170,7 @@ func (d *Deployer) personApproved(ctx context.Context, run string) error {
 		} `json:"environments"`
 	}
 	if err := d.githubSays(ctx, fmt.Sprintf(githubApprovals, d.Source, id), &reviews); err != nil {
-		return fmt.Errorf("GitHub's record of who approved the run that asks was not read, so nothing says a person did: %w", err)
+		return fmt.Errorf("couldn't read from GitHub who approved this run: %w", err)
 	}
 	approved := false
 	for _, review := range reviews {
@@ -178,14 +178,14 @@ func (d *Deployer) personApproved(ctx context.Context, run string) error {
 			switch {
 			case environment.Name != approvalEnvironment:
 			case review.State == "rejected":
-				return errors.New("the run that asks was rejected")
+				return errors.New("this run was rejected")
 			case review.State == "approved" && review.User.Type == "User":
 				approved = true
 			}
 		}
 	}
 	if !approved {
-		return errors.New("no person approved this attempt of the run that asks for " + approvalEnvironment +
+		return errors.New("nobody approved this attempt of the run for " + approvalEnvironment +
 			"; run Deploy on main again, or re-run all of its jobs, and approve it")
 	}
 	return nil

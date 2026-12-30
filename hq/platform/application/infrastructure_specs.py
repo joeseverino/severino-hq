@@ -34,6 +34,7 @@ from .adoption import (
 from .answers.managed import ManagedResourceListed, ManagedResourceRow
 from .cadence import CONTROLLER_REFRESH
 from .command_fields import named_records
+from .container_stop import stopping
 from .contracts import Effect
 from .entity_links import kind_label, page_url, record_name
 from .infrastructure import managed
@@ -78,12 +79,11 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             subject_resource="records",
             change=infrastructure.saved,
             label=adding("record"),
-            # A machine page's own create: details for a machine the tailnet's
-            # declaration names, or a machine declared from nothing. A service
-            # page offers each kind that could supply one of its parts.
+            # A machine page's own create: its role and place on the dashboard,
+            # which HQ reads nowhere. A service page offers each kind that
+            # could supply one of its parts.
             variants=(
                 (MACHINE_DETAILS, "Add machine details"),
-                (MACHINE_KIND, "Add this machine to HQ"),
                 *(
                     (kind, adding(lower_first(kind_label(kind))))
                     for kind, provider in PROVIDERS.items()
@@ -105,7 +105,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             target_initial_fields=("key", "kind", "spec", "enabled"),
             label=f"{EDIT} a record",
             verb=EDIT,
-            wants="change the expected settings of {target}",
+            wants="change the settings of {target}",
         ),
         CapabilitySpec(
             ADOPT_SERVICE,
@@ -155,7 +155,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             operations.ACTION_CAPABILITY[OperationRequest.Action.DELETE],
-            "Delete what this record describes where it runs, then the record in HQ.",
+            "Delete it where it runs, then its record in HQ.",
             Effect.DESTRUCTIVE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
@@ -179,6 +179,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 partial(operations.request_lifecycle, action=action),
                 target,
                 needs=acting(action),
+                change=stopping if action == OperationRequest.Action.STOP else None,
                 execution_notes=("Queue it once for the controller, which does it outside this request.",),
                 label=said.format(one(target.noun)),
                 verb=action.label,
@@ -242,7 +243,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             "tailnet.reach.allow",
-            "Allow a connection Tailscale blocks that a reading needs.",
+            "Allow the connections Tailscale blocks when HQ checks a certificate.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
@@ -258,9 +259,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Open only those the policy itself refuses.",
                 "Propose the change to the Tailscale policy. Nothing reaches the tailnet until an operator approves it.",
             ),
-            label="Allow a blocked Tailscale connection",
-            verb="Allow in policy",
-            wants="allow the connections Tailscale blocks for {target}",
+            label="Allow a blocked certificate check",
+            verb="Allow the check",
+            wants="allow the blocked check of {target}",
         ),
         CapabilitySpec(
             "tailnet.policy.remove_empty_groups",

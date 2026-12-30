@@ -284,7 +284,7 @@ ENTRIES = {
         },
     ),
     # Tables that hold no row: what is missing and what fills it, then a list
-    # its own filter emptied, with the way back.
+    # its own filter emptied.
     "table/empty": Example(
         _sectioned(hosts="Example hosts 6", records="Example records 4"),
         lambda: {
@@ -296,7 +296,7 @@ ENTRIES = {
             "records": table(
                 "Example records 4",
                 ("Name", Field("State", kind="status")),
-                region={"empty": "No example records yet.", "filtered": True, "clear": "#"},
+                region={"empty": "No example records yet.", "filtered": True},
             ),
         },
     ),

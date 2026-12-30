@@ -17,16 +17,18 @@ lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION
 lazy from hq.domains.control_plane.provider_spec import ProviderSpec, connection_fields
 lazy from hq.domains.control_plane.providers import PROVIDERS, read_spec
 
-from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS
+from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS, ToRun
 from .approvals import NO_OFFER, offers
 from .contracts import Effect
 from .doors import NOBODY, Attribution
 from .held_answer import stands
 from .labels import dotted
+from .page_body import Notice
 from .payload_words import UNREAD, ChangeRow, as_written, changed_words, document, path_words
+from .pieces import Partial
 from .quoted import Quoted
 from .security import Principal, is_interactive
-from .tables import Fact
+from .tables import Cell, Fact, Piece
 from .tone import Phrase, Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
@@ -51,7 +53,6 @@ lazy from .playbook_about import held_title
 lazy from .resource_operations import serialize_operation
 lazy from .resources import resource_registry
 lazy from .sensitivity import readable_records, reads_whole
-lazy from .tables import Cell
 lazy from .ui import counted
 lazy from .work_runs import call_work, cancel_action
 
@@ -326,9 +327,9 @@ def compared_with(held: ApprovalRequest, reader: Principal | None = None) -> Cha
         shown = grouped(before, after, label=_headed(held, before, after, compared["label"]), schema=schema)
         if provider is not None and schema is not None and _made(held):
             shown = replace(shown, leads=_leads(held, reader, _settings(provider, after), schema))
-        if spec is None or _SETTINGS not in held.payload:
+        if spec is None or _SETTINGS not in capability_fields(spec):
             return shown
-        # What it sends beside the settings: whether HQ keeps the record, its key and its type.
+        # What it sends beside the settings, or without them: whether HQ keeps the record, its key and its type.
         filed = {"key": held.target, "kind": held.resource_kind, "enabled": held.baseline.get("enabled", UNREAD)}
         sent = _record_preview(spec, held, filed, reader)
         return replace(shown, amends=True, rows=(*shown.rows, *sent.rows), leads=(*shown.leads, *sent.leads))
@@ -471,35 +472,39 @@ def _leads(
 
 # The most changes named after their count; more are a wall no line holds.
 _NAMED = 3
+# The longest a file's moved lines are said whole in a phrase.
+_LINES = 160
 
 
 def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phrase:
     """What approving ``held`` moves, as ``reader`` may read it (``preview``),
-    in the one phrase its notification row says: its one value from and to, or how
-    many and then the names of a few (``_NAMED``), so a line cut short never
-    hides that there are more; every input of a run, or value of a record still to be made;
+    in the one phrase its notification row says: each value it moves, or how
+    many past a few (``_NAMED``); every input of a run, or value of a record still to be made;
     that nothing changes; else when it was asked, for an act its title says
-    whole; and then what it does beside that (``ChangePreview.beside``)."""
+    whole; and then what it does beside that (``ChangePreview.beside``). The
+    lines of a file it moves come after its values, which a narrow row cuts
+    last, or whose file it is where they are more than a phrase holds."""
 
     shown = preview(held, reader)
     said = _moves_said(held, shown)
+    if shown.lines:
+        if len(shown.changes) <= _NAMED:
+            said = Phrase(Quoted(", ".join(row.said for row in shown.changes)))
+        moved = " ".join(each for each in shown.lines if each[:1] in ("+", "-") and each[:4] not in ("+++ ", "--- "))
+        lines = Phrase(Quoted(moved) if len(moved) <= _LINES else shown.label)
+        said = say(t"{said} · {lines}") if shown.changes else lines
     return say(t"{said}\N{NO-BREAK SPACE}· {Phrase(shown.beside)}") if shown.beside else said
 
 
 def _moves_said(held: ApprovalRequest, shown: ChangePreview) -> Phrase:
     if shown.leads:
         return Phrase(Quoted(", ".join(row.said for row in shown.leads)))
-    # A record that goes is its title's.
-    moves = [row for row in shown.changes if shown.amends or row.change != "removed"]
+    # A record that goes, or one to be made that leads with nothing, is its title's.
+    moves = [row for row in shown.changes if not _made(held) and (shown.amends or row.change != "removed")]
     if moves:
-        if len(moves) == 1:
-            return Phrase(Quoted(moves[0].said))
         if len(moves) > _NAMED:
             return Phrase(counted(len(moves), "change"))
-        names = Quoted(", ".join(lower_first(row.named) for row in moves))
-        return say(t"{len(moves)} changes: {names}")
-    if shown.lines:
-        return Phrase(shown.label)
+        return Phrase(Quoted("; ".join(row.said for row in moves)))
     if shown.empty and shown.nothing == NO_CHANGE:
         return Phrase(NO_CHANGE)
     return say(t"Requested {when(held.created_at)}")
@@ -552,20 +557,20 @@ def asked(
         # A handler that measures its own subject says the whole of it.
         phrase = said(held)
     elif spec is not None and moved is not None:
-        expected = "expected " if spec.subject_resource == DECLARATIONS else ""
-        phrase = _move_words(moved, f"the {expected}“{moved.label}” of {TARGET}")
+        phrase = _move_words(moved, f"the “{moved.label}” of {TARGET}")
     else:
         phrase = _wanted(spec, held)
+    name = _named(held) or ", ".join(_about(held))
     if not held.target:
         phrase = phrase.replace(f" {TARGET}", "").replace(TARGET, "")
-        if said is None and _named(held):
+        if said is None and name:
             phrase = f"{phrase}: {TARGET}{_on(held)}"
     before, _, after = phrase.partition(TARGET)
     who = who if who is not None else asked_by(ApprovalRequest, (held,)).get(str(held.pk), NOBODY)
     return Asked(
         who.named,
         f"{'wants' if stands(held) == ApprovalState.PENDING else 'asked'} to {before}",
-        _named(held) if TARGET in phrase else "",
+        name if TARGET in phrase else "",
         after,
         whole=said is not None or moved is not None or (spec is not None and spec.effect is Effect.DESTRUCTIVE),
     )
@@ -675,7 +680,7 @@ def _of_kind(words: str, held: ApprovalRequest) -> str:
 
 # The fields that say what a request is about where it neither targets a
 # record HQ holds nor makes one.
-_ABOUT = ("app", "hostname", "zone", "login", "address")
+_ABOUT = ("app", "hostname", "zone", "login", "address", "server")
 
 
 def _about(held: ApprovalRequest) -> tuple[str, ...]:
@@ -892,14 +897,30 @@ def ends(held: ApprovalRequest) -> str:
     return capfirst(said(held)) if said is not None else ""
 
 
-def _warnings(held: ApprovalRequest) -> tuple[str, ...]:
+def _warnings(held: ApprovalRequest) -> tuple[str | ToRun, ...]:
     """What the request reaches that a person should weigh, as the handler
     that measured it says (``WARNINGS``)."""
 
-    return tuple(str(warning) for warning in held.baseline.get(WARNINGS) or ())
+    kept = held.baseline.get(WARNINGS) or ()
+    return tuple(ToRun(*each) if isinstance(each, list | tuple) else str(each) for each in kept)
 
 
-def marked(shown: ChangePreview, warnings: tuple[str, ...]) -> tuple[ChangePreview, tuple[str, ...]]:
+def check_first(warnings: Iterable[str | ToRun]) -> tuple[Notice, ...]:
+    """A change's warnings, as the page that asks for it says them before its press."""
+
+    said = [
+        cell
+        for each in warnings
+        for cell in (
+            (Cell(each.said), Cell(piece=Piece(Partial.COMMAND, {"text": each.command}, words=each.command)))
+            if isinstance(each, ToRun)
+            else (Cell(each),)
+        )
+    ]
+    return (Notice("Check first", tuple(said)),) if said else ()
+
+
+def marked[W: (str, str | ToRun)](shown: ChangePreview, warnings: tuple[W, ...]) -> tuple[ChangePreview, tuple[W, ...]]:
     """``shown`` with each changed record a warning names, as a handler that
     measures a catalog writes them ("Empty a cache gains ..."), marked as
     widening, and the warnings no record carries. A record's own row already
@@ -909,7 +930,7 @@ def marked(shown: ChangePreview, warnings: tuple[str, ...]) -> tuple[ChangePrevi
     carried: set[str] = set()
     rest = []
     for warning in warnings:
-        named = next((label for label in changed if warning.startswith(f"{label} ")), None)
+        named = next((label for label in changed if str(warning).startswith(f"{label} ")), None)
         if named is None:
             rest.append(warning)
         else:

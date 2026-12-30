@@ -51,7 +51,7 @@ OPEN_LINE = register.tags["open_line"].__wrapped__ = Part(  # type: ignore[attr-
     the region draws, so it is the same part: a frame the script clones for a row that comes to hold
     something beneath it once drawn (ask.js), setting the label and width.
     """,
-    about="The line a row opens to, holding one entry, as a frame a script clones for a row.",
+    about="The template a script copies to open an entry under a row.",
     # The frame an ask clones for the row it stands in, as `_ask.html` draws it.
     example=(
         '<template data-example>{% open_line %}<span class="row-below" data-label="Example">An example note.</span>'
@@ -123,7 +123,7 @@ def chart_table(chart: Any) -> DataTable:
     by it, a column per series, each value as its tooltip writes it."""
 
     columns = (
-        Field("Period" if chart.stacked else "Date", kind="status"),
+        Field(chart.heading, kind="status"),
         *(Field(heading, kind="numeric") for heading in chart.table_headings),
     )
     rows = tuple(Row((Cell(row.label), *map(Cell, row.cells))) for row in chart.table_rows)
@@ -172,7 +172,7 @@ TABLE_HEADING = Part(
     On a list, selection follows those keys across searches, page turns and live reads. Even an
     empty result keeps the count and the controls to copy or clear the selection.
     """,
-    about="One column heading of a table: its kind, the rank it leaves by and its sort control.",
+    about="One column heading: its type, when it drops out on a narrow screen, and its sort control.",
     partial="partials/_table_heading.html",
     function=table_heading,
     refuses=(_one_sort,),
@@ -458,17 +458,17 @@ DATA_TABLE = Part(
 
     A region whose tables hold no row draws the one empty state (`partials/_empty_state.html`) in their
     place, so no page draws headings over nothing. Its `empty=` says what is missing in the page's
-    words, with `remedy=` (or `action_url=` and `action_label=`). `filtered=` with `clear=` says its
-    filter emptied it, with the way back. A table whose rows open an editor (`Row(editor=)`) is a
+    words, with `remedy=` (or `action_url=` and `action_label=`). `filtered=` says its
+    filter emptied it, whose bar holds the way back. A table whose rows open an editor (`Row(editor=)`) is a
     region of the page's own (`data-fragment`, its id from its label), so an editor opens, saves and
     closes in place.
 
     What holds for every row (how a figure was reckoned, what a test corrected for) is the table's
     `note`, said once beneath its rows and never repeated in each row's open line. A state every row
     of two or more says alike (a column of states, or of pills, past the one naming the row, each
-    cell the same one word or pill) is said once above the rows, for more than two as true of
-    every row ("All 6" before the value, and its column's heading where the value is words with no mark, as in
-    "All 13: TTL 1 hour"), its column gone (`DataTable.shared`), so no column repeats one word down
+    cell the same one word or pill) is said once above the rows, for more than two after
+    their count, led by its column's heading where the value is words with no mark
+    ("All 13 · TTL: 1 hour"), its column gone (`DataTable.shared`), so no column repeats one word down
     the table and the line never reads as a state of the table itself.
     """,
     partial="partials/_data_table.html",

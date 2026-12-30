@@ -185,8 +185,8 @@ class ListenWorkTests(TransactionTestCase):
         clock = {"now": 1000.0}
         recorded = agent_admission.record_limited
 
-        def refused_then_later(**counted):
-            recorded(**counted)
+        def refused_then_later(*refusal, **placed):
+            recorded(*refusal, **placed)
             clock["now"] += 1
 
         with (

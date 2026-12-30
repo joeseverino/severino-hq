@@ -37,7 +37,7 @@ from .names import HQ, LAPTOP, OWNER, OWNER_NAME, OWNER_USERNAME, PROXY, SSO, ZO
 # its finding is keyed (its rule, its subject and the one thing on it): the
 # release Renovate has yet to open, and the site's Worker, still answering on
 # workers.dev (``network.zone``).
-LEFT_ON_PURPOSE = (*work.LEFT_ON_PURPOSE, (ON_WORKERS_DEV, Kind.SERVICE.of(ZONE), "site"))
+LEFT_ON_PURPOSE = (*work.LEFT_ON_PURPOSE, (ON_WORKERS_DEV, Kind.SERVICE.of(ZONE), network.SITE_WORKER))
 
 # The services the operator starred, to keep at the top of the list.
 FAVORITES = (HQ, "photos.example.com")

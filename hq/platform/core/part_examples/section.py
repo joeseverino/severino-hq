@@ -35,7 +35,7 @@ SECTION_STATES = {
     # option of the tag comes with an entry here (test_catalog's source check).
     "bare": Example('{% section "Example notes 2" %}<p>An example line of prose in the frame.</p>{% endsection %}'),
     "full": Example(
-        '{% section "An example heading long enough to need the row" counts=hosts noun="host" id="example-hosts"'
+        '{% section "An example heading long enough to need the row" counts=hosts id="example-hosts"'
         ' css="example" data_example="example"'
         ' lede="An example lede, the line that says what the section holds." %}'
         "<p>{{ hosts|join:', ' }}</p>"
@@ -47,11 +47,6 @@ SECTION_STATES = {
     "empty": Example(
         '{% section "Example agents" counts=agents %}{% empty %}No example agent has connected yet.{% endsection %}',
         {"agents": ()},
-    ),
-    # An empty line with the link that fills it, as a record with no receipt draws it.
-    "empty-remedy": Example(
-        '{% section "Example receipts" remedy_label="Upload an example receipt" remedy_url="/example/new/" %}'
-        "{% empty %}No example receipts.{% endsection %}"
     ),
     # A heading that is the moment it names, as a calendar's month is, with
     # its controls beside it; and a moment after the heading's words, as a

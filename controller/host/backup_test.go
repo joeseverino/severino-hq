@@ -158,7 +158,7 @@ func TestABackupThatCannotBeWhatTheUnitAsksLeavesNoArchive(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "MiB free", false},
-		"no release": {func(f *fakeHost, _ map[string]string) { os.Remove(f.machine.ReleasePath()) }, "no release is recorded", true},
+		"no release": {func(f *fakeHost, _ map[string]string) { os.Remove(f.machine.ReleasePath()) }, "HQ isn't installed here", true},
 		"a damaged database": {func(f *fakeHost, _ map[string]string) {
 			sql(t, filepath.Join(f.data(), Database), "CREATE TABLE odd (n INTEGER CHECK (n > 0)); PRAGMA ignore_check_constraints=1; INSERT INTO odd VALUES (0);")
 		}, "the copy is damaged: CHECK constraint failed in odd", true},

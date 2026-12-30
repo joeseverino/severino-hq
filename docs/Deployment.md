@@ -143,7 +143,9 @@ two releases, since Django's every query names each column a model declares:
 undeclared in one, the table keeping it nullable or with a `db_default`, and
 dropped in the next. A closed shape a value is stored in gains no field either,
 since the release before refuses it: the new fact is stored in a column of its
-own, and `image:verify:upgrade` has that release load what this one stores.
+own, and `image:verify:upgrade` has that release load what this one stores. A
+record of a kind the older release lacks is left out of what it reads
+(`DeclaredRecords`), and its first sweep forgets it.
 A release older
 than connected GitHub accounts drops each one at its person's next sign-in and
 does not end it at GitHub, so people disconnect before the rollback, or connect
@@ -608,7 +610,7 @@ replaces, names it as its trigger.
 | `severino-hq-controller.service` / `.timer` | `hq-host controller --apply`, when HQ rings the doorbell (work queued or a pass due), else 15 minutes after each run ends. It starts the pass's container only when a grant's token is due or `hq-controller pass-due` in the web container says a pass is (`cadence.pass_due`), or when HQ cannot say; that ask counts as the controller arriving. A pass under way hears a ring through the doorbell's directory, lent read-only, claims the work at once beside its sweep, and starts no more of the clock's reads; the ring still stands when it ends, so the path unit starts the next pass, which reads what was asked for |
 | `severino-hq-glance.service` | `hq-host controller --glance`, the only pass that reads a dashboard panel, beside any controller pass, when HQ creates the glance doorbell (a Refresh press, or a page opening on a due reading). The pass removes the doorbell before it reads; one created while it reads still stands when it ends, and the path unit starts it again. It reads while HQ is still waiting on a panel, up to three times, and never counts as the controller arriving |
 | `severino-hq-listener.service` | `hq-host controller --events`, which runs `hq-controller listen`, resident: it holds the inbound-events Worker's socket open, outbound, and posts what it hears to the events bridge. It stops and starts with the web unit (`PartOf=`) and restarts where that goes over to another release, so it runs the image HQ runs, and is started again five seconds after it fails. With no events connection it idles until stopped, holding nothing. The secrets render restarts it when it puts a changed connections document in place ([Secrets](Secrets.md)) |
-| `severino-hq-events.service` | `hq-host events`, resident: it reads Docker's event stream for a container on this machine that dies, starts, changes health, runs out of memory or is removed, and systemd's `JobRemoved` for a job of any unit that ended (done, failed, timed out or canceled) and its `StartupFinished` once the machine has started, and hands each burst to `hq-controller events` in the web container, which makes the container or unit readings due, and after a start whether a restart still waits. A unit's job is told only where it went wrong, once however often it repeats, or where one that went wrong ends done, which counts a unit that had failed as the reading began (`ListUnitsByPatterns`) or failed or was cleared with no job of its own (its `PropertiesChanged`), and each done job of a timer, path, socket or mount, which works only while active. A unit that was up while a controller pass ran, which HQ may hold running, is told once as it ends, whether a job ended it, and only once no pass is under way, since that pass read the units before the end; a dependency run and a key's probe are told each time. A job of HQ's own pass or run (the controller, the glance and the automation worker) is told only when it did not end done, as its own event, which HQ stores and asks no read for: the read would ring the controller, and a pass that failed would ask the next. Each time it begins reading it tells HQ it reconnected, so HQ reads again all its events make due, a start of the machine it began after included. It restarts with the web unit (`PartOf=`) and where that goes over to another release, so it runs the release's `hq-host` |
+| `severino-hq-events.service` | `hq-host events`, resident: it reads Docker's event stream for a container on this machine that dies, starts, changes health, runs out of memory or is removed, and systemd's `JobRemoved` for a job of any unit that ended (done, failed, timed out or canceled) and its `StartupFinished` once the machine has started, and hands each burst to `hq-controller events` in the web container, which makes the container or unit readings due, and after a start whether a restart still waits. A unit's job is told only where it went wrong, once however often it repeats, or where one that went wrong ends done, which counts a unit that had failed as the reading began (`ListUnitsByPatterns`) or failed or was cleared with no job of its own (its `PropertiesChanged`), and each done job of a timer, path, socket or mount HQ ships, which works only while active. A unit HQ ships that was up while a controller pass ran, which HQ may hold running, is told once as it ends, whether a job ended it, and only once no pass is under way, since that pass read the units before the end; a dependency run and a key's probe are told each time. A job of a unit HQ does not ship that was canceled, or that ended done with nothing wrong before it, is not told: a login session's and another program's timed run are such. A job of HQ's own pass or run (the controller, the glance and the automation worker) is told only when it did not end done, as its own event, which HQ stores and asks no read for: the read would ring the controller, and a pass that failed would ask the next. Each time it begins reading it tells HQ it reconnected, so HQ reads again all its events make due, a start of the machine it began after included. It restarts with the web unit (`PartOf=`) and where that goes over to another release, so it runs the release's `hq-host` |
 | `severino-hq-renovate.service` / `.path` | `hq-host renovate`, when a handoff reaches the spool |
 | `severino-hq-ring@.path` | starts `severino-hq-<name>.service` when HQ creates `/run/severino-hq/<name>-doorbell`, one instance for each service HQ rings (the controller, the glance and the automation worker), which `paths.target.d/severino-hq-ring.conf` wants, so systemd starts each at boot and an install starts each |
 | `severino-hq-automation.service` / `.timer` | `hq-host automation`, when HQ creates the automation doorbell (a run or a scan queued), at each setup on a host with an `automation` entry, else 15 minutes after each worker ends. The worker removes the doorbell before it claims; one created while it works still stands when it ends, and the path unit starts it again. It first asks `hq-controller waiting` in the web container which profiles HQ holds a queued run or scan for, and starts only those profiles' containers, none when nothing is queued, or every one when HQ cannot say |
@@ -1100,10 +1102,9 @@ a deploy cannot rewrite its own remote authorization.
 - A server whose Caddy HQ manages runs `hq-edge`
   ([`controller/edge`](../controller/edge), which states what it trusts),
   installed root-owned as `/usr/local/sbin/severino-hq-edge-controller`. The
-  controller's key there is forced to
-  [`deploy/targets/severino-hq-edge-dispatch`](../deploy/targets/severino-hq-edge-dispatch),
-  and its account may sudo only the receiver
-  ([`severino-hq-edge-sudoers`](../deploy/targets/severino-hq-edge-sudoers)).
+  controller's key there is forced to run it, and its account may sudo nothing
+  else. The receiver takes the whole request as its one argument, runs as root,
+  and refuses what is not on its list.
   Every JSON answer carries the receiver's version, and `edge.Operations` is
   every operation it answers.
   The certificate's private key belongs to root, which alone reads it (0600). A
@@ -1118,63 +1119,61 @@ a deploy cannot rewrite its own remote authorization.
 
 ### Installing the receiver
 
-The receiver ships in the signed image, so the root-owned tree on HQ's server
-holds the one this HQ was built with, proven with the rest of the release
-before a deploy installs it:
-
-| File in `/usr/local/lib/severino-hq/deploy` | Installed as |
-| --- | --- |
-| `bin/hq-edge` | `/usr/local/sbin/severino-hq-edge-controller`, root's, 0755 |
-| `targets/severino-hq-edge-dispatch` | `/usr/local/sbin/severino-hq-edge-dispatch`, root's, 0755: the forced command |
-| `targets/severino-hq-edge-sudoers` | `/etc/sudoers.d/severino-hq-edge-controller`, root's, 0440 |
+The receiver ships in the signed image, so HQ's server holds the one this HQ
+was built with, root-owned: `/usr/local/lib/severino-hq/deploy/bin/hq-edge`.
 
 For a server set up without HQ's tree, such as by an Ansible role, the same
-files are a release of this repository, as `hq-edge-linux-amd64`,
-`hq-edge-dispatch` and `hq-edge-sudoers`. It is tagged `hq-edge-v<n>` by the
-version the receiver prints, and appears when that version moves on main
+program is a release of this repository, as `hq-edge-linux-amd64`. It is tagged
+`hq-edge-v<n>` by the version the receiver prints, and appears when that version
+moves on main
 ([`hq-edge.yml`](../.github/workflows/hq-edge.yml)). A change of the receiver's
 code moves it (`lint:edge-version`). The release adds `hq-edge-darwin-arm64`,
 which checks a folder on a Mac (`sites:check`), and `SHA256SUMS`. GitHub attests
 that the workflow built each file from main, and the builds are reproducible:
-`mise run edge:build` at the release's commit gives the same bytes.
+`mise run edge:build` at the release's commit gives the same bytes. The values
+of HQ's that such a role relies on (its account and port, the receiver's
+folders, the events senders' key files) are in
+[`deploy/contract.json`](../deploy/contract.json), whose keys are its contract:
+renaming or removing one breaks what reads it.
 
-A server needs these, in this order, whether a person or an Ansible role does
-them:
+On HQ's own server, [one command](#connecting-a-caddy-server) does these steps.
+Another needs them in this order, whether a person or an Ansible role does them:
 
-1. The three files, in a folder made on HQ's server:
+1. The program, copied on HQ's server:
 
    ```sh
-   mkdir -p hq-edge && cp /usr/local/lib/severino-hq/deploy/bin/hq-edge /usr/local/lib/severino-hq/deploy/targets/severino-hq-edge-* hq-edge/
+   cp /usr/local/lib/severino-hq/deploy/bin/hq-edge hq-edge
    ```
 
-2. A key for HQ alone, made beside the folder:
+2. A key for HQ alone, made beside it:
 
    ```sh
    ssh-keygen -q -t ed25519 -N '' -C hq-controller -f hq-controller
    ```
 
-   Where the Caddy is on another server, copy `hq-edge` and `hq-controller.pub`
-   there. The key itself stays on HQ's server.
+   Copy `hq-edge` and `hq-controller.pub` to the Caddy's server. The key itself
+   stays on HQ's.
 3. On the Caddy's server, the account HQ signs in as:
 
    ```sh
    sudo useradd --system --no-create-home --home-dir / --shell /bin/sh hq-controller
    ```
 
-4. The three files installed, the sudo rule last:
+4. The program installed, then the sudo rule, once `visudo` has read it:
 
    ```sh
-   sudo install -o root -g root -m 0755 hq-edge/hq-edge /usr/local/sbin/severino-hq-edge-controller &&
-   sudo install -o root -g root -m 0755 hq-edge/severino-hq-edge-dispatch /usr/local/sbin/severino-hq-edge-dispatch &&
-   sudo install -o root -g root -m 0440 hq-edge/severino-hq-edge-sudoers /etc/sudoers.d/severino-hq-edge-controller
+   sudo install -o root -g root -m 0755 hq-edge /usr/local/sbin/severino-hq-edge-controller &&
+   echo 'hq-controller ALL=(root) NOPASSWD: /usr/local/sbin/severino-hq-edge-controller' >hq-edge.sudoers &&
+   sudo visudo -cf hq-edge.sudoers &&
+   sudo install -o root -g root -m 0440 hq-edge.sudoers /etc/sudoers.d/severino-hq-edge-controller
    ```
 
-5. The key, held to the forced command, in a file only root writes, so the
-   account cannot loosen it:
+5. The key, held to the receiver, in a file only root writes, so the account
+   cannot loosen it. The inner quotes keep the whole request one argument:
 
    ```sh
    sudo install -d -o root -g root -m 0755 /etc/ssh/authorized_keys &&
-   echo "restrict,command=\"/usr/local/sbin/severino-hq-edge-dispatch\" $(cat hq-controller.pub)" |
+   printf '%s %s\n' 'restrict,command="/usr/bin/sudo -n /usr/local/sbin/severino-hq-edge-controller \"$SSH_ORIGINAL_COMMAND\""' "$(cat hq-controller.pub)" |
      sudo tee /etc/ssh/authorized_keys/hq-controller >/dev/null
    ```
 
@@ -1187,21 +1186,15 @@ them:
    sudo sshd -t && sudo systemctl reload ssh
    ```
 
-7. **Check**, from HQ's server with the Caddy server's address for `HOST`: it
-   prints the receiver's version, `<n>`.
-
-   ```sh
-   ssh -i hq-controller hq-controller@HOST version
-   ```
-
-HQ reads that version with the server's sites, and says on the machine's page
-when it is older than HQ needs, which is version 9 where the sites are in
-Forgejo. Until it is updated HQ offers no change of the server's sites. To
-update one, do steps 1 and 4 again.
+HQ reads the receiver's version with the server's sites, and says on the
+machine's page when it is older than HQ needs, which is version 9 where the
+sites are in Forgejo. Until it is updated HQ offers no change of the server's
+sites. Each install of HQ updates the one its command set up, and no other: for
+those, do steps 1 and 4 again.
 
 What the server trusts is its administrator and this repository's main, whose
 signed image the files came in. The controller's key reaches only the
-receiver's operations, so no deploy can replace the receiver.
+receiver's operations, so it cannot replace the receiver.
 
 ### Connecting a Caddy server
 
@@ -1209,16 +1202,25 @@ receiver's operations, so no deploy can replace the receiver.
    server mounted: `/opt/apps/caddy/conf` at `/etc/caddy`, and
    `/opt/apps/caddy/certs` where its `Caddyfile` loads `fullchain.pem` and
    `privkey.pem`, if HQ gives it a certificate. It need not have started yet.
+   A Caddy that runs already [moves into it](#a-caddy-that-runs-already).
    A server that has none starts one so, here with HQ's own site. Caddy's
    authority, which `tls internal` signs with, is kept in the volume `caddy`.
    With the `admin` line, only root can change what Caddy serves. Without it,
-   any program on the server can:
+   any program on the server can. The lines under it have Caddy's own certificates
+   renewed at once when it starts after weeks off
+   ([a fault in Caddy](https://github.com/caddyserver/caddy/issues/8533)):
 
    ```sh
    sudo install -d /opt/apps/caddy/conf /opt/apps/caddy/certs
    sudo tee /opt/apps/caddy/conf/Caddyfile >/dev/null <<'EOF'
    {
      admin unix//run/caddy-admin.sock
+     storage_clean_interval off
+     pki {
+       ca {
+         intermediate_lifetime 365d
+       }
+     }
    }
 
    hq.example.com {
@@ -1231,27 +1233,66 @@ receiver's operations, so no deploy can replace the receiver.
      --volume caddy:/data caddy:2
    ```
 
-2. [Install the receiver](#installing-the-receiver), its login with it.
-3. Connect it, on HQ's server beside the key. `SERVER` is the server's name in
-   HQ, which its [folder in git](#sites-from-git) has too, `HOST` its address,
-   and `HOST_KEY` what `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub`
-   prints on it. [Connections](Connections.md#ssh) says what each setting is.
+2. Connect it. On HQ's own server, run this, and again if its address changes:
 
    ```sh
-   sudo hq-host connect ssh connection_ref='SERVER' host='HOST' host_key='HOST_KEY' port='22' user='hq-controller' role='caddy' manages=yes < hq-controller
+   sudo hq-host connect ssh role=caddy manages=yes
    ```
 
-   HQ keeps the key, so delete the file: `rm hq-controller`. A Caddy whose sites
-   have certificates of their own, `tls internal` among them, is done.
-4. Under Infrastructure, add a **Certificate target** of the type Caddy that
+   For another, [install the receiver](#installing-the-receiver), then run this
+   beside the key. `HOST` is its address, and `HOST_KEY` what
+   `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub` prints on it.
+
+   ```sh
+   sudo hq-host connect ssh connection_ref='SERVER' host='HOST' host_key='HOST_KEY' port='22' user='hq-controller' role='caddy' manages=yes < hq-controller && rm hq-controller
+   ```
+
+   With either, `connection_ref` is the server's name in HQ and its
+   [folder in git](#sites-from-git). HQ's own goes by its hostname where none is
+   given. A Caddy whose sites have certificates of their own,
+   `tls internal` among them, is done.
+3. Under Infrastructure, add a **Certificate target** of the type Caddy that
    names the connection, the server and the certificate.
-5. Edit the certificate and add the target to **Install it on**. A server is
+4. Edit the certificate and add the target to **Install it on**. A server is
    given a certificate only once it is there, and is given it as that change is
    saved.
 
 Until Caddy starts, a deploy installs the pair and reloads nothing, and the
 certificate's page names the server under "Not serving yet". Once it has
 started, **Apply HQ's config** on that page checks it at once.
+
+### A Caddy that runs already
+
+It moves into the container HQ needs and keeps its authority, so every device
+goes on trusting it. Its sites stop for the few seconds of step 4.
+
+1. Copy what it keeps into the volume `caddy`, its authority among it. The
+   authority's week-long signing certificate stays behind, so Caddy makes one that
+   lasts the year the block above asks for. `DATA` is
+   `/var/lib/caddy/.local/share` for Caddy's own package. For a container named
+   `NAME` it is what the first command prints:
+
+   ```sh
+   sudo docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{or .Name .Source}}{{end}}{{end}}' NAME
+   ```
+
+   ```sh
+   sudo docker run --rm --volume DATA:/from:ro --volume caddy:/to caddy:2 \
+     sh -c 'cp -a /from/. /to && rm -f /to/caddy/pki/authorities/*/intermediate.*'
+   ```
+
+2. Copy its `Caddyfile`, and each file that one names, to `/opt/apps/caddy/conf`,
+   which the container sees as `/etc/caddy`. Open the copy: put the block
+   above with `admin` at its top, in place of any it has, and add HQ's site.
+3. On the server's own network, Caddy finds an app at `127.0.0.1` and its port, never
+   by its container's name. For each site that says `reverse_proxy app:1411`, publish
+   the port in that app's compose file, `ports: ["127.0.0.1:1411:1411"]`, run
+   `sudo docker compose up -d` there, and write `127.0.0.1:1411` in the copy.
+4. Stop the old one, `sudo systemctl disable --now caddy` or
+   `sudo docker rm --force NAME`, and start the new one with the `docker run` above.
+   Where a compose file started the old one, take it out of that file.
+
+**Check:** a device opens each site as before, with no new warning.
 
 ### Sites from git
 
@@ -1270,6 +1311,19 @@ with two files:
   accepted (`edge.ReadSites`), and the repository's lint asks the same of a
   folder before it merges: `hq-edge sites:check reverse-proxy/<machine>`.
 
+Servers whose `Caddyfile`s hold the same text can keep it once, in
+`reverse-proxy/shared.caddy`, beside their folders. It is optional. A
+`Caddyfile` takes it in with a line of its own, above `import sites.caddy`:
+
+```caddyfile
+import shared.caddy
+import sites.caddy
+```
+
+HQ puts it beside that `Caddyfile` on the server, and treats a change of it as a
+change of the `Caddyfile`: each server that imports it waits for approval. It
+takes receiver version 12 or later.
+
 HQ knows three snippets by name, those any site may use:
 
 | Snippet | Who can open it | Its certificate |
@@ -1282,6 +1336,14 @@ For a new name HQ picks `app` where a certificate it manages covers the name,
 else `private_ca` where the server has it. Any other snippet is made for the sites
 whose lines have it, by hand first: it takes the same two arguments, its site
 keeps it through every change, and no other site is offered it.
+
+The form asks this as one box, Require SSO, ticked for a new site. Where the
+sign-in is OAuth2 Proxy with a Pocket ID client, and its Compose file in git holds
+`OAUTH2_PROXY_CLIENT_ID` as plain text, HQ keeps the client's callback URLs as
+the list of the sites that ask for it, once the client holds the first site's
+`https://<site>/oauth2/callback`. It replaces the whole list, so an address
+added there by hand for any other name goes. The first site that needs it has the
+Connections page name the permission HQ's manager client takes for this.
 
 It is the only way HQ writes a server's Caddy. A server's first load, in order:
 
@@ -1307,7 +1369,9 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    curl -fsS https://github.com/web-flow.gpg | sudo tee /etc/severino-hq-edge.asc >/dev/null
    ```
 
-   Then name the repository's https address and the server's folder in it:
+   Forgejo's [`setup.sh`](Forgejo.md#1-start-it) writes its key's file and the one
+   below on the server it runs on. Elsewhere, name the repository's https address
+   and the server's folder in it:
 
    ```sh
    echo '{"repository":"https://github.com/example/apps","folder":"reverse-proxy/example-edge"}' | sudo tee /etc/severino-hq-edge.json >/dev/null
@@ -1325,9 +1389,9 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    differs from git's, or a site it serves would change or go, it waits, and the dashboard asks for it. Where the
    commit changes the machines' setup too, that setup's **Apply** approves it.
    Otherwise press
-   **Review**, which shows what changes in both files, or both whole where no
+   **Review**, which shows what changes in each file, or each whole where no
    commit ever held what the server has, then **Approve**. The server
-   loads both files and asks each site.
+   loads the files and asks each site.
 5. Delete any file of `/opt/apps/caddy/conf` the new `Caddyfile` no
    longer imports.
 
@@ -1345,7 +1409,7 @@ line and is given its DNS name, the old DNS record goes once the server serves
 the new name, and pins of it follow. The names HQ and its sign-in are reached at
 are never given up, by a removal or another name.
 
-The server installs both files in `/opt/apps/caddy/conf`,
+The server installs the files in `/opt/apps/caddy/conf`,
 reloads Caddy and asks every name through it,
 those of the `Caddyfile` as well. A name that stops answering, or the site the
 change is of where it never does, puts the old files back, and HQ then takes the
@@ -1361,7 +1425,8 @@ name that leads to another address now is said in the change before it is
 approved, as is one HQ does not write, with where to point it. A removal takes
 the line out first, and the name once the server serves the site no more. A
 name HQ keeps a DNS record of that leads to a server with no site for it is
-removed the same way, with no line to take. Undo
+removed the same way, with no line to take, and so is the name of a line any
+other commit took out, once the server has loaded that. Undo
 puts the line back as it was, and gives a name the publish moved its former
 address. Remove, and the Undo of a site that was new, ask first.
 
@@ -1402,22 +1467,22 @@ approval (`edge.Loses`):
 | a note | loads |
 | a site that goes, or whose name, port or snippet changes | waits |
 | a new site on a port that sites are served at by another snippet alone | waits |
-| any change of the `Caddyfile` | waits |
+| any change of the `Caddyfile`, or of the `shared.caddy` it imports | waits |
 
-The two files load together, so what loads waits with what waits. A change made
+The files load together, so what loads waits with what waits. A change made
 in HQ is approved there and does not wait again, unless something else would be
 lost beside it. The server compares lines and ranks no snippet, so turning
 sign-in on by hand waits too. A receiver before version 11 waits for a changed
 `Caddyfile` alone.
 
 A run that waits has not failed. One approval serves everything that waits on
-the servers of that repository. It names each `Caddyfile`'s content and the
+the servers of that repository. It names each `Caddyfile`'s content, the `shared.caddy` it imports and the
 lines lost (`edge.Approval`), so it holds whatever else is committed, and any
 other loss asks again. One that names other files than those that wait is
 refused for every server. While a setup from the same repository waits to be
 applied, its **Apply** is that approval
 ([Applying each head](Architecture.md#applying-each-head)), and its **Diff** shows
-the files. Otherwise **Review** shows how both files of each server differ from
+the files. Otherwise **Review** shows how the files of each server differ from
 the ones it holds. Once a playbook that changes the machine ends, HQ asks
 again with no approval, so a release that installs the same files ends the
 wait. The reviewer looks for what the server does not check:
@@ -1435,6 +1500,55 @@ wait. The reviewer looks for what the server does not check:
 - **The `Via` header.** An answer counts when it carries the one Caddy adds to
   what it forwards, so a snippet that removes it fails every site HQ publishes.
   A name that forwards to nothing answers with any status under 500.
+
+### Forms from git
+
+A repository HQ may change can offer a form: a workflow of its own, in
+`.github/workflows/`, whose file's name ends `.hq.yml`. HQ holds no list of what
+an app needs. The form's title is the workflow's `name`, and its fields are its
+`workflow_dispatch` inputs, each with its description, default and choices. HQ
+draws the types `string`, `choice`, `boolean` and `number`, and says which input
+keeps it from drawing a form with any other. A form is started from
+**Services**. The one named `remove-app.hq.yml` is offered on each app's own
+page instead, its input `name` holding the app's folder. GitHub alone: HQ reads
+no form from Forgejo.
+
+```yaml
+name: New app
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: The app's folder.
+        required: true
+permissions:
+  contents: write
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7 # pin it to a commit
+      - run: ./new-app.sh "$NAME"
+        env:
+          NAME: ${{ inputs.name }}
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          git commit --message "Add $NAME"
+          git push
+        env:
+          NAME: ${{ inputs.name }}
+```
+
+HQ starts it on a new branch at the head of the default branch, so the workflow
+checks what it is given, writes the files, and pushes one commit to the branch
+it runs on. A run that fails says why on the form's page, and its branch is
+deleted. Once a run passes, HQ opens a pull request of that commit, merges it
+when its checks pass, and offers the **Apply** of the head that made. It refuses
+a branch with more than the one commit, and a commit that changes a file under
+`.github/` or more than 300 files. An agent may ask for a form, and each waits
+for a person. The GitHub App needs Actions write there.
 
 ## Verifying
 

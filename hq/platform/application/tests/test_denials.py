@@ -9,6 +9,7 @@ from hq.platform.core.models import AuditLog
 
 from ..denials import COALESCE_WINDOW, record_denial, record_limited, settle
 from ..refusal_codes import Code
+from ..security import Principal
 
 
 class NeverInTheWayTests(TestCase):
@@ -42,7 +43,7 @@ class LimitedTests(TestCase):
 
     def counted(self, times: int) -> list[int]:
         for _ in range(times):
-            record_limited(interface="api", reason=Code.RATE_LIMITED, actor="example-flood", source="192.0.2.10")
+            record_limited(Principal("example-flood", "api", frozenset()), Code.RATE_LIMITED, source="192.0.2.10")
         rows = AuditLog.objects.filter(action=AuditLog.Action.DENIED, metadata__actor="example-flood").order_by("id")
         return [row.metadata["count"] for row in rows]
 

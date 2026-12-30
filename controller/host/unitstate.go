@@ -92,7 +92,7 @@ func (c *Controller) units(ctx context.Context) ([]runtime.HostUnitRecord, error
 	for _, name := range reported {
 		unit, err := c.Units.Unit(ctx, name)
 		if err != nil {
-			return nil, fmt.Errorf("systemd could not be asked for %s: %w", name, err)
+			return nil, fmt.Errorf("couldn't ask systemd about %s: %w", name, err)
 		}
 		record, ok := unitRecord(unit, readAt)
 		if !ok || seen[record.Unit] {
@@ -103,7 +103,7 @@ func (c *Controller) units(ctx context.Context) ([]runtime.HostUnitRecord, error
 	}
 	loaded, err := c.Units.Loaded(ctx, "*.service")
 	if err != nil {
-		return nil, fmt.Errorf("systemd could not be asked which services restart or failed: %w", err)
+		return nil, fmt.Errorf("couldn't ask systemd which services restarted or failed: %w", err)
 	}
 	slices.Sort(loaded)
 	for _, name := range loaded {
@@ -112,7 +112,7 @@ func (c *Controller) units(ctx context.Context) ([]runtime.HostUnitRecord, error
 		}
 		unit, err := c.Units.Unit(ctx, name)
 		if err != nil {
-			return nil, fmt.Errorf("systemd could not be asked which services restart or failed: %w", err)
+			return nil, fmt.Errorf("couldn't ask systemd which services restarted or failed: %w", err)
 		}
 		if unit.NRestarts == 0 && unit.ActiveState != "failed" {
 			continue

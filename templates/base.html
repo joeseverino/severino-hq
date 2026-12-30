@@ -50,7 +50,7 @@
     fetches on first open rather than making every page pay for a panel almost
     nobody opens.
     {% endcomment %}
-    {% include "partials/_modal.html" with id="connection" title="Your connection" body_template="partials/_connection_loading.html" size="wide" %}
+    {% include "partials/_modal.html" with id="connection" title="Your connection" body_template="partials/_connection_loading.html" size="wide" visits=True %}
     <template id="origin-panel">{% include "partials/_modal.html" with id="origin" title="" body_template="partials/_origin_panel.html#region" modal_class="origin-panel" popover=True only %}</template>
   {% endif %}
 

@@ -23,7 +23,7 @@ class Effect(StrEnum):
     # Its act is filed as a read request, which the audit log leaves out until asked.
     READ_REQUEST = (
         "read_request",
-        "Asks for a reading",
+        "Refreshes data",
         "Asks for a fresh reading, which the controller takes with its own credentials; changes nothing it reads.",
         Tone.NEUTRAL,
     )
@@ -36,7 +36,7 @@ class Effect(StrEnum):
     INFRASTRUCTURE_CHANGE = (
         "infrastructure_change",
         "Changes a live system",
-        "Changes a live system HQ manages, such as a DNS record, a proxy route or a container.",
+        "Changes a live system HQ manages, such as a DNS record, a proxy host or a container.",
         Tone.ATTENTION,
     )
     DESTRUCTIVE = (

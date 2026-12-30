@@ -46,7 +46,7 @@ from .model import (
 from .steps import ByHand, Do, Fix, Runs, Why, Yours
 from .unit import FAILED as UNIT_FAILED, unit_failure
 lazy from ..certificates import places_at_fault, served, served_right
-lazy from ..containers.standard import socket_holders
+lazy from ..containers.standard import AGENT_TYPES, socket_holders
 lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, records_of
 lazy from ..inventory import still_listed
@@ -122,7 +122,6 @@ def _left_behind(estate: FindingEstate, node: TopologyRecord) -> bool:
 # no container the empty read could not.
 _PORTAINER = ("Portainer", "io.portainer.server=true")
 _AGENT = ("the Portainer agent", "io.portainer.agent=true")
-_AGENT_TYPES = frozenset({"agent", "edge agent"})
 # A name Docker gives a container (moby's daemon/names RestrictedNamePattern),
 # so one written into the command is one word to the shell.
 _CONTAINER_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
@@ -164,7 +163,7 @@ def _reader(docker_environment: EnvironmentRecord | None) -> tuple[str, str]:
         return "", ""
     if docker_environment.local:
         return _PORTAINER
-    return _AGENT if docker_environment.type in _AGENT_TYPES else ("", "")
+    return _AGENT if docker_environment.type in AGENT_TYPES else ("", "")
 
 
 def _restart(machine: str, environment: EnvironmentRecord | None) -> tuple[ByHand, ...]:
@@ -564,7 +563,9 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
 
 
 def _never_observed(estate: FindingEstate) -> tuple[Finding, ...]:
-    """Declared, governed by something that could look, and never looked at.
+    """Declared, governed by something that could look, and not found by a read
+    since. A record HQ applies counts from its apply, which is its first sight
+    of it; until then it is only being applied, which its page says.
 
     Gated twice on purpose. An inbound ``governs`` edge, because a resource
     nothing governs is uncovered rather than skipped: a different finding with
@@ -572,6 +573,7 @@ def _never_observed(estate: FindingEstate) -> tuple[Finding, ...]:
     kind is unreached and that belongs to ``kind-never-swept``, said once.
     """
 
+    declared = {resource.key: resource.created_at for resource in enabled_resources()}
     return tuple(
         Finding(
             **held.placed,
@@ -581,12 +583,15 @@ def _never_observed(estate: FindingEstate) -> tuple[Finding, ...]:
         for held in estate.records()
         if (node := held.record).managed
         and not node.observed_at
+        and node.applied is not Applied.BEHIND
         and not unswept(node.kind_key)
         and held.node.id in estate.governed
         # The kind has been read, so the sweep can see it and missed this
         # one. Without that, the gap is the kind's, and saying it per record
         # buries the one claim worth reading.
         and node.kind_key in estate.latest_by_kind
+        and (added := declared.get(node.key)) is not None
+        and added < estate.latest_by_kind[node.kind_key]
     )
 
 
@@ -936,10 +941,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.ATTENTION, "a record in HQ was never found on its service"),),
         _never_observed,
         claim="Never found",
-        remedy=Runs(
-            RECONCILE,
-            otherwise=Yours(Do("Check its exact name on the service, or remove it from HQ.", label="Check name")),
-        ),
+        remedy=Yours(Do("Check its exact name on the service, or remove it from HQ.", label="Check name")),
         follows=(_OF_ITS_KIND,),
         unattended=True,
     ),

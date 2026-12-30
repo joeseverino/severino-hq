@@ -12,14 +12,14 @@ from django.contrib import messages
 from django.db.models import Model
 from django.http import Http404
 from django.shortcuts import redirect
-from django.template.response import TemplateResponse
+from django.urls import reverse_lazy
 from django.views.generic import FormView
 
 from hq.platform.application import passkey
 from hq.platform.application.absence import DoesNotApply
 from hq.platform.application.action_links import Press
 from hq.platform.application.capabilities import capability_spec
-from hq.platform.application.command_forms import command_form_class, own_fields
+from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.command_routes import RouteNamed, command_url
 from hq.platform.application.command_targets import (
     as_here,
@@ -44,10 +44,10 @@ from hq.platform.application.integration_specs import (
 from hq.platform.application.integration_validation import required_capability_names
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.json_schemas import LOCAL, fields, json_schema
-from hq.platform.application.labels import Listed, field_label
+from hq.platform.application.labels import field_label
 from hq.platform.application.linked import Linked
 from hq.platform.application.page_body import Form, Notice, Readout, Section, listed as as_table
-from hq.platform.application.pages import PAGE, PageAction, page_context
+from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import HostRefusal, Refused
@@ -59,6 +59,8 @@ from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.web_writes import posted_answer, said, scripted
 from hq.platform.core.writes import CapabilityCommandMixin
+lazy from hq.platform.application.approval_review import check_first
+lazy from hq.platform.application.approvals import change_asked
 lazy from hq.platform.application.automation_verdict import run_again
 lazy from hq.platform.application.instances import opened, started, taken_by, unoffered as withheld
 lazy from hq.platform.application.sequence_steps import INSTANCE
@@ -230,23 +232,11 @@ def commands(_request):
     return redirect(f"{reverse('search')}#commands")
 
 
-SAVES_BLANKS = "Blanks are saved"
-
-
-def _blanks(resource, url: str) -> Cell:
-    """What a form that does not open holding its record's values does with a field left blank."""
-
-    said = "Blank fields are saved blank."
-    if not url:
-        return Cell(said)
-    return Cell(f"{said} To change one, edit", parts=Listed(Cell(resource.label, url, after="."), join="spaced"))
-
-
-class CommandView(CapabilityCommandMixin, FormView):
+class CommandView(CapabilityCommandMixin, PageMixin, FormView):
     """Render and execute any permitted capability without reimplementing it."""
 
     runs = RouteNamed()
-    template_name = PAGE
+    page_trail = (("Search", reverse_lazy("search")),)
     # The command its route names, set as it dispatches.
     spec: CapabilitySpec
     form_class: Any
@@ -287,41 +277,63 @@ class CommandView(CapabilityCommandMixin, FormView):
             return None
         return saved
 
-    def _context(self, form, press: Press, *, result=None, unoffered: str = ""):
-        resource = held_graph().resources.get(self.spec.subject_resource or "")
-        schema = capability_schema(self.spec)
-        resource_url = route_url(resource.web_route) if resource else ""
-        trail = self._trail()
-        chosen, (field, state, choices) = self._chosen_target(form), self._switch(form)
+    @override
+    def get_page_title(self) -> str:
+        return self.spec.title
+
+    @override
+    def get_page_lede(self) -> str:
+        """What a destructive command takes with it, as search says beside it."""
+
+        return self.spec.summary if self.spec.effect is Effect.DESTRUCTIVE else ""
+
+    @cached_property
+    def pressed(self) -> Press:
+        """The press its form makes as it stands, with the record it was opened for."""
+
+        press = self.opened[1]
         # The record it was opened for is the page's, so what refuses its press refuses the form.
-        named = chosen is not None or (self.spec.target is not None and taken_by(self.spec.name) is not None)
+        named = self.chosen is not None or (self.spec.target is not None and taken_by(self.spec.name) is not None)
         given = press.given or _given(self.request.POST or self.request.GET, capability_fields(self.spec))
-        press = replace(press, target=(form["__target"].value() or "") if named else "", given=given)
-        submit = PageAction.of(press, primary=True)
+        return replace(press, target=str(self.form["__target"].value() or "") if named else "", given=given)
+
+    @cached_property
+    def submit(self) -> PageAction | None:
+        return PageAction.of(self.pressed, primary=True)
+
+    @override
+    def body(self) -> tuple[Section | Notice | Form | None, ...]:
+        form, press, chosen = self.form, self.pressed, self.chosen
+        # A form sent again answers what it was sent, never what its address says.
+        result = None if form.is_bound else self._result()
+        # A link that named a target the form cannot offer says so, rather than
+        # opening on an empty choice that looks like the link worked.
+        asked = self.request.GET.get("target", "") if self.spec.target and not form.is_bound else ""
+        unoffered = "" if "__target" in form.initial else asked
+        resource = held_graph().resources.get(self.spec.subject_resource or "")
+        resource_url = route_url(resource.web_route) if resource else ""
+        field, state, choices = self._switch(form)
         # A workflow's press none of its steps offers starts where its steps are listed.
         waits = press.answered or withheld(self.spec.name, press.target or press.given, self.principal)
-        about_one = self._named_record(form, given)
+        about_one = self._named_record(form, press.given)
         start = None if about_one else starting_page(self.spec) or (page_named("notifications") if waits else None)
         # What the page was opened for and where a switch stands, facts the form names.
-        form.stands = (*filter(None, (chosen, about_one, state and Fact(self.spec.title, state))), *self._beside())
+        form.stands = (*filter(None, (chosen, about_one, state and Fact("Now", state))), *self._beside())
         form.opened_for_one = chosen is not None
         about = self.spec.about(web_principal(self.request.user)) if self.spec.about is not None else None
-        sections = (
+        return (
             self._shown(result, resource, resource_url) if result else None,
-            # A field left out of a call keeps what the record holds when the
-            # command is an update, and is saved as its default otherwise, from
-            # every door. This form leaves a blank field out.
-            Notice(SAVES_BLANKS, _blanks(resource, resource_url)) if self._saves_blanks(schema) else None,
             self._starts(start),
             Notice("", f"{unoffered} cannot be used here.") if unoffered else None,
+            *self._warned(str(press.target)),
             Form(
                 form,
                 form.verb,
                 # Cancel goes back where it was opened from, else to the trail's end.
-                cancel=safe_next(self.request, fallback=trail[-1][1]),
+                cancel=safe_next(self.request, fallback=self.get_page_trail()[-1][1]),
                 fields="core/_command_fields.html",
                 hook="data-command-form" + (" data-command-hydrate-target" if self.spec.target_initial_fields else ""),
-                submit=submit,
+                submit=self.submit,
                 switch=(field, choices),
                 note=passkey.MAY_ASK if passkey.may_ask(self.spec) else "",
             ),
@@ -329,15 +341,17 @@ class CommandView(CapabilityCommandMixin, FormView):
             *(about.sections if about else ()),
             Section(about.label, (about.facts,), id="command-about") if about and about.facts else None,
         )
-        return {
-            # What a destructive command takes with it, as search says beside it.
-            **page_context(
-                self.spec.title, self.spec.summary if self.spec.effect is Effect.DESTRUCTIVE else "", trail=trail
-            ),
-            "sections": tuple(each for each in sections if each is not None),
-            "form": form,
-            "submit": submit,
-        }
+
+    def _warned(self, target: str) -> tuple[Notice, ...]:
+        """What the command takes with it on ``target``, before its press; one refused says why on that press."""
+
+        if not target or self.spec.change is None:
+            return ()
+        try:
+            change = change_asked(self.spec, None, target, drawn=True)
+        except HostRefusal:
+            return ()
+        return check_first(change.warnings) if change is not None else ()
 
     def _named_record(self, form, given: Mapping[str, Any]) -> Fact | None:
         """The record a press named by its command's own fields, by its title
@@ -395,7 +409,8 @@ class CommandView(CapabilityCommandMixin, FormView):
         record = target.find(asked)
         return target.beside(record) if record is not None else ()
 
-    def _trail(self):
+    @override
+    def get_page_trail(self):
         """Where the form lives: the records it writes, the page it declares
         as its home, the page of the domain that declares it, or Search for a
         command that has none of them."""
@@ -405,20 +420,7 @@ class CommandView(CapabilityCommandMixin, FormView):
             return ((resource.label, url),)
         if home := self.spec.home or _declaring_page(self.spec.name):
             return (page_named(home),)
-        return (("Search", reverse("search")),)
-
-    def _saves_blanks(self, schema: dict) -> bool:
-        """Whether a field left blank here overwrites what the record holds.
-
-        The form leaves a blank field out, so a command on a record that may
-        be sent without it saves its default. One that keeps what it is not
-        sent (``Kept``), a form that opens holding the record's values, or a
-        command whose every field is asked for, blanks nothing.
-        """
-
-        if not self.spec.target or self.spec.target_initial_fields or self.spec.keeps:
-            return False
-        return bool(own_fields(schema) - set(schema.get("required", ())))
+        return self.page_trail
 
     def _switch(self, form) -> tuple[str, str, tuple[tuple[str, str], ...]]:
         """A command that sets one thing to yes or no, as its two buttons: its
@@ -446,9 +448,10 @@ class CommandView(CapabilityCommandMixin, FormView):
             for variant, value in (("on", True), ("off", False))
             if state is not value
         )
-        return field, "" if state is None else ("On" if state else "Off"), choices
+        return field, "" if state is None else self.spec.states[not state], choices
 
-    def _chosen_target(self, form):
+    @cached_property
+    def chosen(self) -> Fact | None:
         """The one this page was opened for, named instead of offered in a list.
 
         A link from a card or a record carries its target, and a list of every
@@ -458,6 +461,7 @@ class CommandView(CapabilityCommandMixin, FormView):
 
         asked = self.request.GET.get("target", "") if self.spec.target else ""
         chosen = next((option for option in self.target_options or () if option.value == asked), None)
+        form = self.form
         if chosen is None or form["__target"].value() != asked:
             return None
         field = form.fields["__target"]
@@ -467,27 +471,16 @@ class CommandView(CapabilityCommandMixin, FormView):
         change = None if taken_by(self.spec.name) else Linked("Change", command_url(self.spec.name))
         return Fact(field.label, Quoted(chosen.label), change)
 
-    @override
-    def get(self, request, *args, **kwargs):
-        return self._page(*self.opened)
+    def _drawn(self):
+        """The form as a link opens it."""
 
-    def _page(self, start: dict[str, Any], press: Press, *, status: int = 200):
-        """The page as a link opens it, its form holding ``start``."""
-
-        request = self.request
-        target = request.GET.get("target", "") if self.spec.target else ""
-        initial = {"next": safe_next(request), **self._held(target)}
+        start, request = self.opened[0], self.request
+        initial = {"next": safe_next(request), **self._held(request.GET.get("target", "") if self.spec.target else "")}
         named = start or _named_records(self.form_class(initial=initial), request.GET)
-        result = self._result()
         # A read's form holds what it was just asked, so the next question
         # starts from the last.
-        asked = result.get("asked", {}) if result else {}
-        form = self.form_class(initial={**initial, **named, **asked})
-        # A link that named a target the form cannot offer says so, rather than
-        # opening on an empty choice that looks like the link worked.
-        unoffered = "" if "__target" in initial else target
-        context = self._context(form, press, result=result, unoffered=unoffered)
-        return TemplateResponse(request, PAGE, context, status=status)
+        asked = (self._result() or {}).get("asked", {})
+        return self.form_class(initial={**initial, **named, **asked})
 
     @cached_property
     def opened(self) -> tuple[dict[str, Any], Press]:
@@ -531,35 +524,40 @@ class CommandView(CapabilityCommandMixin, FormView):
 
         back = safe_next(self.request)
         if self.spec.effect.changes and target:
-            return back or target_page(self.spec, target) or self._trail()[-1][1]
+            return back or target_page(self.spec, target) or self.get_page_trail()[-1][1]
         if started := _started(result):
             return started
         return back if self.spec.effect.changes and set(result) <= {"ok", "message"} else ""
 
     @override
     def get_form(self, form_class=None):
-        """The form as it was posted."""
+        """The form as it was posted, else as its link opens it."""
 
-        start, _press = self.opened
         request = self.request
-        initial = {**self._held(request.POST.get("__target", "")), **start}
+        if request.method != "POST":
+            return self._drawn()
+        initial = {**self._held(request.POST.get("__target", "")), **self.opened[0]}
         return self.form_class(request.POST, request.FILES, initial=initial)
 
     @override
-    def get_context_data(self, **_kwargs):
-        return self._context(self.form, self.opened[1])
-
-    @override
     def post(self, request, *args, **kwargs):
-        start, press = self.opened
+        press = self.opened[1]
         if not press.answered:
+            chosen = request.POST.get("__target", "")
+            unseen = self.spec.effect is Effect.DESTRUCTIVE and chosen != request.GET.get("target", "")
+            if unseen and self._warned(chosen):
+                # Chosen on this page, so what goes with it is not said yet.
+                return redirect(command_url(self.spec.name, chosen, next=safe_next(request)))
             return super().post(request, *args, **kwargs)
         # The first post may have moved the workflow past the step it was pressed from.
         if (answer := posted_answer(request)) is not None:
             return self._replay(answer)
         if scripted(request):
             return refusal_response(press.answered[0])
-        return self._page(start, press, status=409)
+        self.form = self._drawn()
+        response = self.render_to_response(self.get_context_data())
+        response.status_code = 409
+        return response
 
     @override
     def _answered(self, form, ran):

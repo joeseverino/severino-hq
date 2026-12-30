@@ -296,7 +296,7 @@ var pinned = regexp.MustCompile(`^[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[0-9]+)?(?:/[
 // Pinned returns ref when it is a digest-pinned image reference.
 func Pinned(ref string) (string, error) {
 	if !pinned.MatchString(ref) {
-		return "", fmt.Errorf("%q is not a digest-pinned image reference", ref)
+		return "", fmt.Errorf("%q must be an image with its digest: NAME@sha256:DIGEST", ref)
 	}
 	return ref, nil
 }

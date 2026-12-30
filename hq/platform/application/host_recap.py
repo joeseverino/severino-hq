@@ -23,7 +23,7 @@ from .run_outcome import LEFT_OUT
 from .run_preview import MachinePreview, Touch, Verb
 from .run_readings import Stated, StatedKind
 from .tone import Phrase, Tone
-from .ui import counted
+from .ui import counted, first_few
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import OperationRequest
@@ -141,8 +141,7 @@ def _listed(what: list[str]) -> list[str]:
         for files in held.values()
         for line in (files if len(files) <= _ON_A_PAGE else [f"{counted(len(files), 'file')} in {commonpath(files)}"])
     ]
-    rest = len(lines) - _ON_A_PAGE
-    return [*lines[:_ON_A_PAGE], f"{rest} more"] if rest > 0 else lines
+    return first_few(lines, _ON_A_PAGE)
 
 
 def _brief(record: Mapping[str, Any], lines: tuple[Line, ...], *, preview: bool) -> str:

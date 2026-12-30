@@ -91,7 +91,7 @@ class ReportsView(PageMixin, TemplateView):
         expenses_url = with_query(reverse("expenses:list"), {"year": year}) if spent.count else ""
         years = {*years_of(Expense, "date"), *years_of(Asset, "purchase_date"), timezone.localdate().year}
         return (
-            Filters((Select("year", sorted(years, reverse=True), year, "Year", at_once=True),)),
+            Filters((Select("year", sorted(years, reverse=True), year, "Year"),)),
             Section(
                 f"{year} totals",
                 Band(
@@ -133,13 +133,13 @@ class ReportsView(PageMixin, TemplateView):
                             ),
                             str(dotted(money(expense.total_cost), when_day(expense.date))),
                         )
-                        for expense in expenses.order_by("-total_cost")[:10]
+                        for expense in exporters.largest(expenses)
                     ),
                 ),
                 counted=False,
             ),
             Section(
-                "By status",
+                "By status, all years",
                 tuple(
                     Fact(
                         label,
@@ -153,7 +153,7 @@ class ReportsView(PageMixin, TemplateView):
                 ),
             ),
             Section(
-                "Assets by category",
+                "Assets by category, all years",
                 short_list(
                     "",
                     (
@@ -168,7 +168,11 @@ class ReportsView(PageMixin, TemplateView):
                 ),
                 counted=False,
             ),
-            Section("Exports", _exports(year), lede="Leaves out secrets, sensitive text and receipts."),
+            Section(
+                "Exports",
+                _exports(year),
+                lede="Includes your notes, serial numbers and the title of every document. Leaves out files and document text.",
+            ),
         )
 
 

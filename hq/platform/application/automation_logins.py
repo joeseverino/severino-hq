@@ -44,7 +44,6 @@ from .findings.steps import Do, Yours
 from .labels import dotted
 from .projection import projected
 from .reading_facts import OnEachMachine, ReadingRow
-from .record_errors import worded
 from .security import Principal
 from .tone import Tone
 from .ui import ended
@@ -70,8 +69,6 @@ RULE = "login-refused"
 UNTIL_LET_IN = timedelta(hours=1)
 # The longest a run asked before a try waits its turn and still ends since it.
 WAITED = timedelta(days=1)
-# Why a run is refused before it starts while a machine it logs in to refuses its login.
-LOGIN_REFUSED = worded("A machine this runs on rejects its login. Authorize its key there first.")
 
 
 @MESSAGE
@@ -189,7 +186,7 @@ def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) ->
         keep(LOGIN_KIND, ("machine", "profile"), record, read_at=now)
     accounts = sorted({str(record.get("user") or profile) for record in records}) or [profile]
     let_in = sum(record.get("outcome") == REACHED for record in records)
-    said = dotted(get_text_list(accounts, "and"), f"{let_in} of {len(records)} let in")
+    said = dotted(get_text_list(accounts, "and"), f"{let_in} of {len(records)} logged in")
     return {"message": str(said), "changed": changed}
 
 

@@ -4,30 +4,27 @@ One internal DNS record is declared, applied, changed at AdGuard behind HQ's
 back, kept as live, switched off and on, removed and adopted, between sweeps
 that list AdGuard, carry it or read another kind. A fake AdGuard holds the
 records and a fake controller does what HQ hands it. After each step HQ keeps
-the promises below; a broken one prints the shortest list of steps that breaks
-it. A machine whose steps choose among records by their ids draws those ids
-with ``example_estate.automation.numbered()``, so a failure it finds replays.
+the promises below; a broken one prints the shortest list of steps that breaks it.
 """
 
 import json
 from datetime import timedelta
-from unittest import skipUnless
+from unittest import mock, skipUnless
 
-from django.db import transaction
-from django.test import TestCase, tag
+from django.test import TestCase, override_settings, tag
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationLease, OperationRequest
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.tests import bridge_client
 from hq.platform.application.tests.consent import consented, pressed
-from hq.platform.core.isolation_testing import forget_this_process
-from hq.platform.core.testing import managing_everything
+from hq.platform.core.testing import managing_everything, one_example
 
+from .. import claims
 from ..adoption import ADOPT
 from ..claims import TRIES, release_lapsed
 from ..controller import ControllerReport, claim_next_operation, report_operation
-from ..derivation_testing import frozen
 from ..findings.derived import derive_findings
 from ..infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from ..inventory import record_identity
@@ -69,6 +66,7 @@ FAILED = {"ok": False, "records": [], "error": "unreachable"}
 READ_EVERY = timedelta(minutes=20)
 # The record an order made last.
 KEY = object()
+CONTAINER = {"connection_ref": "example-portainer", "host": "edge", "name": "app"}
 APP = DOMAINS[0]
 FIRST, OTHER, BESIDE = ANSWERS
 APPLIED = (("create", APP, FIRST), ("apply", KEY))
@@ -161,15 +159,8 @@ if HYPOTHESIS:
             assert not ManagedResource.objects.exists(), "an example began with another's declarations"
             assert not ProviderInventory.objects.exists(), "an example began with another's sweep"
             self.principal = cli_principal()
-            forget_this_process()
-            # One savepoint per example, rolled back in teardown, so each starts
-            # from the test's own rows. Opened last: Hypothesis tears down only
-            # a machine it has, and a savepoint left open would end the test's
-            # own transaction in place of it.
-            self._clock = frozen()
-            self._moment = self._clock.__enter__()
-            self._savepoint = transaction.atomic()
-            self._savepoint.__enter__()
+            self._example = one_example()
+            self._moment = self._example.__enter__()[0]
             # AdGuard's rewrites, each a domain and its answer by what makes
             # it that record, in the order it lists them.
             self.live: dict[tuple[str, ...], tuple[str, str]] = {}
@@ -186,9 +177,7 @@ if HYPOTHESIS:
             self.asked = 0
 
         def teardown(self):
-            transaction.set_rollback(True)
-            self._savepoint.__exit__(None, None, None)
-            self._clock.__exit__(None, None, None)
+            self._example.__exit__(None, None, None)
 
         # What HQ is asked to do.
 
@@ -262,6 +251,42 @@ if HYPOTHESIS:
                     return
                 # The read its allowance, or the live record it goes over, waits for.
                 self.sweep()
+
+        @rule(
+            verb=sampled_from(("stop", "restart")),
+            own=sampled_from((False, True)),
+            since=sampled_from((False, True)),
+            answered=sampled_from((False, True)),
+        )
+        def acts_once(self, verb, own, since, answered):
+            """A stop or a restart whose answer never came, or came once HQ was
+            back: of HQ's own container or another, and with HQ started again
+            ``since`` its claim or not."""
+
+            app, _ = ManagedResource.objects.get_or_create(key="app", kind=CONTAINER_KIND, defaults={"spec": CONTAINER})
+            request_lifecycle(
+                OperationCommand(), consented=consented(self.principal), current=managed().record(app.key), action=verb
+            )
+            asked = claim_next_operation(CONTROLLER, capabilities=((CONTAINER_KIND, verb),))["operation"]["id"]
+            started = timezone.now() + timedelta(seconds=1 if since else -1)
+            mine = mock.patch.object(claims, "is_own", lambda *at: own and at == ("edge", "app"))
+            with mine, override_settings(BOOTED_AT=started):
+                if answered:
+                    generation = OperationRequest.objects.get(pk=asked).input["generation"]
+                    read = ControllerReport(success=True, observed_generation=generation, message="app is exited.")
+                    report_operation(asked, read, controller_id=CONTROLLER)
+                else:
+                    self._let_go(None, "lapsed")
+            ended = OperationRequest.objects.get(pk=asked)
+            assert ended.attempt_count == 1 and ended.completed_at, f"a {verb} that lapsed is {ended.state}"
+            known = answered or (own and since)
+            assert ended.state == ("succeeded" if known else "cancelled"), f"it ended {ended.state}"
+            if known:
+                # HQ runs again, whatever the worker read of the container it stopped.
+                said = {"stop": "HQ stopped, then started again.", "restart": "HQ restarted."}
+                assert ended.result["message"] == (said[verb] if own and since else "app is exited.")
+            again = claim_next_operation(CONTROLLER, capabilities=((CONTAINER_KIND, verb),))
+            assert not again["operation"], f"HQ asked for a {verb} again"
 
         @rule(key=declarations)
         def keep_what_is_live(self, key):

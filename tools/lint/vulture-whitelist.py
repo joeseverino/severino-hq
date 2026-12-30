@@ -14,3 +14,10 @@ _.handle_data
 _.handle_startendtag
 # Python calls a module's __getattr__ for a name the module does not define.
 _.__getattr__
+# mcp.client.auth calls the storage it is handed (TokenStorage).
+_.get_tokens
+_.set_tokens
+_.get_client_info
+_.set_client_info
+# join_keys reads a record's property by the key its type names (Hostname).
+_.answers_at

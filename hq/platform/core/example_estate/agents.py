@@ -10,7 +10,7 @@ Agents page and the approvals queue read what HQ itself records.
 import base64
 import hashlib
 import json
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from typing import Literal
@@ -23,12 +23,17 @@ from django.test import override_settings
 from hq.domains.assets.models import Asset
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
-from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD, BUILT_IN_POLICY, MANAGER_ID, ROLE_CLAIMS
+from hq.domains.control_plane.provider_adapters.pocket_id import (
+    API_RECORD,
+    BUILT_IN_POLICY,
+    CALLBACKS_UNPERMITTED,
+    MANAGER_ID,
+    ROLE_CLAIMS,
+)
 from hq.platform.application import (
     agent_admission,
     agent_limits,
     agent_registry,
-    denials,
     linked_accounts,
     roles,
     tailnet,
@@ -40,11 +45,11 @@ from hq.platform.application.approvals import is_held
 from hq.platform.application.capabilities import command_spec, run_capability
 from hq.platform.application.capability_policy import SET_POLICY, set_rule
 from hq.platform.application.conditions import DEGRADED, READY
+from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.inventory import confirm_observed
 from hq.platform.application.linked_accounts import sign_in_subject
 from hq.platform.application.pocket_id_manager import PERSON_AGENTS
 from hq.platform.application.record_errors import Refused
-from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import (
     API_INTERFACE,
@@ -60,7 +65,7 @@ from hq.platform.application.tokens import granted as token_grant, token_princip
 from hq.platform.core import bindings, sign_in_key
 from hq.platform.core.attribution import from_the_shell, signing_in
 from hq.platform.core.audit import stamped
-from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, PersonRole
+from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount
 
 from . import doors
 from .infra import CERTIFICATE
@@ -290,9 +295,13 @@ def lately(owner=None):
     # From the viewer's own phone, theirs on the tailnet.
     viewing = assistant_claims(VIEWER_PERSON, VIEWER_ASSISTANT, agent_grantable() & roles.grants(Role.VIEWER))
     _calling(viewing, VIEWER_PHONE_NAME, joined, timedelta(hours=3))
-    listen(signed_in(assistant_claims(), MCP_INTERFACE), 1)
-    with on_day(now() - timedelta(minutes=30)), doors.mcp():
-        denials.record_limited(interface=MCP_INTERFACE, reason=Code.TOO_MANY_CALLS, actor=ASSISTANT)
+    coding = signed_in(assistant_claims(), MCP_INTERFACE)
+    listen(coding, 1)
+    earlier = now() - timedelta(minutes=30)
+    with on_day(earlier), doors.mcp(), agent_registry.as_its_caller(coding), ExitStack() as running:
+        # One call more than it may have running.
+        for _ in range(settings.SEVERINO_AGENT_CALLS_AT_ONCE + 1):
+            running.enter_context(agent_admission.at_once(coding))
     # The agent reads as itself, and the viewer's assistant on their behalf.
     with on_day(signed_in_at):
         grant(owner, AGENT, {"machine": sorted(token_grant(CLAIMS))})
@@ -424,12 +433,12 @@ def _viewer(moment):
     """A person who holds the viewer role, signed in once at ``moment``, as the
     sign-in names them and their role."""
 
-    viewer = get_user_model().objects.create_user(username=VIEWER_USERNAME, email=VIEWER, password=None)
+    with frozen(moment - timedelta(seconds=1)):
+        viewer = get_user_model().objects.create_user(username=VIEWER_USERNAME, email=VIEWER, password=None)
     with on_day(moment), doors.page(doors.SIGN_IN), signing_in(viewer.get_username()):
-        roles.assign(viewer, Role.VIEWER)
+        roles.assign(viewer, Role.VIEWER, at=moment)
         linked_accounts.bind_sign_in(viewer, sign_in_subject(settings.OIDC_ISSUER, VIEWER_PERSON))
     LinkedAccount.objects.filter(user=viewer, provider=LinkedAccount.Provider.SIGN_IN).update(updated_at=moment)
-    PersonRole.objects.filter(user=viewer).update(resolved_at=moment)
 
 
 def on_day(moment):
@@ -558,7 +567,7 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
             "found": True,
             "device_code": not itself,
             "restricted": right,
-            "groups": ["admins"] if right else [],
+            "groups": ["family"] if right and not itself else [],
             "itself": itself,
             "keys": [EXAMPLE_OTHER_THUMBPRINT] if itself else [],
             "replay": itself,
@@ -603,7 +612,7 @@ def pocket_id_manager(state: PocketIDState) -> None:
         else {
             "type": READY,
             "status": True,
-            "reason": "Registered" if registered else state.capitalize(),
+            "reason": {"registered": "Registered", "unset": CALLBACKS_UNPERMITTED}.get(state, state.capitalize()),
             "message": "" if registered else "HQ's manager client is not registered in Pocket ID yet.",
         }
     )
@@ -619,7 +628,7 @@ def pocket_id_manager(state: PocketIDState) -> None:
         "allowlisted": [ASSISTANT, PERSON_AGENTS[0].document] if registered else [],
         "names": CLIENT_NAMES if registered else {},
         "held_by": "TPM 2.0 STM" if state != "unusable" else "",
-        "unusable": "the host's TPM signer refused: this host's TPM no longer loads HQ's controller key"
+        "unusable": "the host's TPM signer refused: this server's TPM can no longer load HQ's controller key"
         if state == "unusable"
         else "",
         "key_command": EXAMPLE_RENEW if state == "unusable" else "",
@@ -628,5 +637,9 @@ def pocket_id_manager(state: PocketIDState) -> None:
         **(_pocket_id_reading(state, record.spec["grants"]) if registered else {}),
     }
     ManagedResource.objects.filter(pk=record.pk).update(
-        last_observed_at=now(), observed_generation=record.generation, status=status, conditions=[condition]
+        last_observed_at=now(),
+        observed_generation=record.generation,
+        status=status,
+        conditions=[condition],
+        callbacks={"example-sites": ["https://dash.example.com/oauth2/callback"]},
     )

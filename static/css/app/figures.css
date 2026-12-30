@@ -354,7 +354,7 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .facts-band:is(.is-regular, .is-glance):has(> .fact > :nth-child(4)) > .fact { grid-row: span 4; }
 /* A band of facts beside a page's title (`is-glance`, the dashboard's) stands on the page's ground: beside the title while its facts fit there, on a line of its own under it, from the page's edge, where not. */
 .page-head :has(> .is-glance) { flex: 1 1 32rem; min-width: 0; }
-/* There each reading stands at the middle of its column, so the readings spread through the room beside the greeting rather than crowding it; in a head under 30rem they stand from the page's edge, as many to a row as a label beside its value fits, each its label beside its value over its note, whose run wraps whole parts to the lines it needs. The fact keeps its column's width and centers its own content, since a grid item shrunk to fit and centered is sized short of the lines its content then lays out (Chromium), which run past the column. */
+/* There each reading stands at the middle of its column, so the readings spread through the room beside the greeting rather than crowding it; in a head under 30rem they stand from the page's edge, as many to a row as fit, each its label over its value over its note, whose run wraps whole parts to the lines it needs. The fact keeps its column's width and centers its own content, since a grid item shrunk to fit and centered is sized short of the lines its content then lays out (Chromium), which run past the column. */
 @container band (width >= 24rem) { .facts-band.is-glance > .fact { justify-content: center; } }
 /* Fewer than four readings take a column each as wide as four would, from
    the band's start, so two never stand at the far ends of the room with
@@ -364,9 +364,7 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .facts-band.is-glance[data-band="1"] { max-inline-size: 16rem; }
 @container page-head (width < 30rem) {
   .facts-band.is-glance { --band-floor: 10rem; --band-row-gap: var(--space-5); --band-column-gap: var(--space-6); }
-  .facts-band.is-glance > .fact { display: flex; grid-row: auto; flex-flow: row wrap; align-content: start; align-items: baseline; gap: 0 var(--space-3); }
-  .facts-band.is-glance > .fact > dt { align-self: auto; }
-  .facts-band.is-glance > .fact > .fact-detail { flex-basis: 100%; }
+  .facts-band.is-glance > .fact { row-gap: 0; }
   .facts-band.is-glance .fact-value { font-size: var(--text-md); }
 }
 /* What names a value is sentence case in the muted voice; capitals are for a kicker over a group (`.eyebrow`), never a value's name. Its mark is quieter than its words, and a label too long for its cell wraps beside its mark, never under it. */
@@ -409,6 +407,7 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .fact-detail > .dot-list:not(:has(a, button, summary)) { --dot-gap: .85em; }
 .facts-list .fact-detail > .dot-list:not(:has(a, button, summary)) { font-size: smaller; }
 :is(.facts-band, .facts-list) .fact-detail > small + small { margin-block-start: var(--space-1); }
+:is(.facts-band, .facts-list) .fact-detail > small:has(+ :is(.btn:not(.link, .quiet, .ghost), form)) { margin-block-end: var(--space-4); }
 /* A detail's words that open a tip, and in a band its link, run in the words beside them and set their line a target tall (`--target-min`), however few words share it: a box of its own as wide as its words, WebKit can lay them out a fraction of a pixel wider and break the last one off. */
 .facts-band .fact-detail a, .fact-detail [tabindex] { line-height: var(--target-min); }
 .facts-band .fact-value [tabindex] { padding-block: 0; }
@@ -474,6 +473,8 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 /* Each link and button in the foot is a flex item a line tall, so a line the target size (`--target-min`) is each one's box. */
 .fact-panel-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-3) var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--line-2); font-size: var(--text-xs); line-height: var(--target-min); }
 .fact-panel-foot > span { display: flex; gap: var(--space-5); margin-left: auto; }
+/* A fact declared to stand on a row of its own (`Fact.own_row`) spans the columns its list lays pairs in. */
+dl.facts-list > .fact[data-own-row] { grid-column: 1 / -1; }
 /* A value holding a pill's link or a panel's button, or that is one link, sets its lines a target tall (`--target-min`), as a run of links does (page.css), so the area it is hit through stays in its own line, clear of a link on the line above, and facts of one link and of several stand alike; the button is then as tall as its lines, never a control's height spilling onto the fact under it. */
 .facts-list .fact-value:has(.pill[href], .fact-open, .fact-shown > a[href]:only-child) { line-height: var(--target-min); }
 .facts-list .fact-open { min-height: 0; }
@@ -507,6 +508,11 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .facts-inline .fact-value { order: 1; margin: 0; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 .facts-inline .fact-value a { text-decoration: none; }
 .facts-inline .fact-label { order: 2; }
+/* A figure's dots follow its words on their line and take the room the line has left, so a fact with dots asks for enough of it to draw some. The last dot stands half a gap in, since the fact clips what its square runs past. */
+.facts-inline > .fact:has(.figure-dots) { flex: 1 1 12rem; }
+.facts-inline .fact-figure { display: contents; }
+.facts-inline .fact-figure > .fact-shown { order: 1; color: var(--ink); }
+.facts-inline .fact-figure > .figure-dots { order: 2; margin-inline: var(--space-3) calc(var(--dot-gap) / 2); }
 .facts-inline .fact:has(> .fact-detail) .fact-label { margin-inline-end: calc(var(--dot-gap) - .3em); }
 .facts-inline .fact-detail { order: 3; min-width: 0; margin: 0; }
 .facts-inline .fact-detail > small { font-size: inherit; }

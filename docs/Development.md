@@ -90,7 +90,7 @@ database it opens; `tools/dev/dev.sh` refuses what env cannot express.
 
 | Server | For |
 | --- | --- |
-| `dev:scratch` | a throwaway server on this checkout's scratch database, loopback only, on port 8020 |
+| `dev:scratch` | a throwaway server on this checkout's scratch database, loopback only, on port 8020; its sign-in link works once |
 | `dev:scratch --port 0` | one beside a server of another checkout, on any free port |
 | `dev:scratch --fresh --seed <seed>` | one on a new database filled with that set, the last one deleted; without `--fresh`, each start opens the database as the last one left it |
 | `dev:scratch --no-reload` | one that only needs to answer: one process instead of three |
@@ -477,7 +477,8 @@ that holds it, in `mise-tasks/lint.toml`: the gate is tagged `derived`, and its
 table `connections_reference` writes into it, so no gate names it. Adding one is
 its writer and that gate; everything else reads the declaration:
 
-- `mise run fix` (`fix:derived`) runs every derived gate's fix mode, then
+- `mise run fix` (`fix:derived`) runs every derived gate's fix mode. That of
+  `lint:drift-server-contract`, which runs a Go program, starts with
   `go generate` for the Go types the controller's contracts feed, which
   `lint:controller` holds and declares in its own `vars.writes`. The
   writers declared with `vars.command` share one Django process, and the

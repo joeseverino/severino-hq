@@ -7,20 +7,17 @@ from typing import Any, override
 from django import forms
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
-from django.views.generic import FormView
 
 from hq.platform.application.command_forms import command_fields
-from hq.platform.application.instances import started
-from hq.platform.application.labels import SAVE_CHANGES
+from hq.platform.application.forms import mark
 from hq.platform.application.machines import containers_by_host
-from hq.platform.application.page_body import Form, Section
-from hq.platform.application.pages import PageMixin
-from hq.platform.application.records.commands import EDIT
 from hq.platform.application.routes import reverse
 from hq.platform.application.site_publish import CHANGE, PUBLISH, RETRY, PublishCommand, changing, stays
 from hq.platform.application.site_servers import (
     LETS_IN,
     PLAIN,
+    SIGNED_IN,
+    SSO,
     SiteServer,
     machine_behind,
     server_of,
@@ -28,15 +25,14 @@ from hq.platform.application.site_servers import (
 )
 from hq.platform.application.url_query import with_query
 from hq.platform.application.whereabouts import front_door, holder, ports_held
-from hq.platform.core.writes import CapabilityCommandMixin
 
-from .change_views import would_change
+from .change_views import ChangeForm
 from .names import normalized_hostname
 
 # The choice of an app HQ does not see, which asks for its server and port.
 OTHER = "other"
 # What its command takes of a person, in the order it asks.
-_ASKED = ("hostname", "server", "upstream", "snippet", "note", "renames")
+_ASKED = ("hostname", "server", "upstream", "note", "renames")
 
 
 def _apps(server: SiteServer) -> dict[str, str]:
@@ -60,8 +56,6 @@ class SiteForm(forms.Form):
         super().__init__(*args, **kwargs)
         said, servers = command_fields(PublishCommand, *_ASKED), site_servers().values()
         has, keeps = {LETS_IN[each] for server in servers for each in server.offered}, self.initial.get("renames", "")
-        # Each answer once, by the first snippet that gives it, had or not: HQ picks among those that do.
-        answers = {words: each for each, words in reversed(LETS_IN.items()) if words in has}
 
         def chosen(name: str, choices: list[tuple[str, str]]) -> forms.ChoiceField:
             return forms.ChoiceField(label=said[name].label, choices=choices, required=False)
@@ -72,7 +66,9 @@ class SiteForm(forms.Form):
             "app": forms.ChoiceField(label="App", choices=[("", "Choose an app"), *apps, (OTHER, "Another app")]),
             "server": chosen("server", [(each.name, each.name) for each in servers]),
             "upstream": said["upstream"],
-            "snippet": chosen("snippet", [(each, words) for words, each in reversed(answers.items())]),
+            "snippet": forms.BooleanField(
+                label="Require SSO", required=False, widget=forms.CheckboxInput({"value": SSO})
+            ),
             "note": said["note"],
             "renames": said["renames"],
         }
@@ -80,13 +76,18 @@ class SiteForm(forms.Form):
         self.fields["upstream"].widget.attrs["inputmode"] = "numeric"
         # What is not chosen is not asked: one way in is no choice, and a snippet
         # made for its site stays. One that hands it to another machine takes a port there.
-        own, at = self.initial.get("snippet") == "", self.initial.get("at")
+        if len(has) < 2 or self.initial.get("snippet") is None:
+            del self.fields["snippet"]
+        at = self.initial.get("at")
         if at:
             self.fields["upstream"].label = f"Port on {at}"
-        asks = {"renames": False, "snippet": len(answers) > 1 and not own, "hostname": not stays(keeps)}
+        asks = {"renames": False, "hostname": not stays(keeps)}
         for name, asked in {**asks, "app": not at, "server": not at}.items():
             if not asked:
                 self.fields[name].widget = forms.HiddenInput()
+        # An app HQ sees says its server and port.
+        for name in ("server", "upstream") if not at else ():
+            mark(self.fields[name], when=f"app={OTHER}")
 
     @staticmethod
     def holding(name: str, said: Mapping[str, str] = frozendict()) -> dict[str, Any]:
@@ -95,16 +96,17 @@ class SiteForm(forms.Form):
 
         served = server_of(name)
         site = served.site(name) if served is not None else None
-        held: dict[str, Any] = {"snippet": PLAIN, "hostname": name}
+        held: dict[str, Any] = {"snippet": SSO, "hostname": name}
         if served is not None and site is not None:
             held |= {**site, "server": served.name, "renames": name}
             if (at := machine_behind(served, name)) != served.name:
                 held |= {"app": OTHER, "at": at}
-        held |= said
-        if (lets_in := LETS_IN.get(held["snippet"])) is None:
-            held["snippet"] = ""
-        elif lets_in == LETS_IN[PLAIN]:
+        # A form asked again as it is filled, which says its note, leaves out a box that is not ticked.
+        if "note" in said and held["snippet"] in LETS_IN:
             held["snippet"] = PLAIN
+        held |= said
+        lets_in = LETS_IN.get(held["snippet"])
+        held["snippet"] = None if lets_in is None else lets_in == SIGNED_IN
         server = site_servers().get(held.get("server", ""))
         if "app" not in held and server is not None and "upstream" in held:
             listed = f"{server.name} {held['upstream']}"
@@ -115,11 +117,10 @@ class SiteForm(forms.Form):
     def sends(self) -> dict[str, Any]:
         """The command's payload, of a form that is valid."""
 
-        # A port left out is said to be missing, never to be malformed, and a snippet
-        # made for its site is one HQ keeps.
-        said = {
-            name: said for name in _ASKED if (said := self.cleaned_data[name]) or name not in ("upstream", "snippet")
-        }
+        # A port left out is said to be missing, never to be malformed.
+        said = {name: self.cleaned_data[name] for name in _ASKED if self.cleaned_data[name] or name != "upstream"}
+        if "snippet" in self.fields:
+            said["snippet"] = SSO if self.cleaned_data["snippet"] else PLAIN
         server, _, upstream = self.cleaned_data["app"].partition(" ")
         if server == OTHER:
             return said
@@ -128,24 +129,22 @@ class SiteForm(forms.Form):
         return said | {"server": server, "upstream": upstream, "note": note}
 
 
-class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
+class SitePublishView(ChangeForm):
     """The one form that publishes a site or changes it, over the lines it would write."""
 
     submits = PUBLISH
     form_class = SiteForm
+    changing = staticmethod(changing)
+    adds = "Publish"
+    variants = ("", CHANGE, RETRY)
     success_url_name = "control_plane:services"
     page_trail = (("Services", reverse_lazy("control_plane:services")),)
-
-    @property
-    @override
-    def runs(self):
-        return (PUBLISH, (PUBLISH, CHANGE), (PUBLISH, RETRY))
 
     @override
     def dispatch(self, request, *args, **kwargs):
         """The address of a site's change says which it is of, whatever name is typed over it since."""
 
-        if request.method == "GET" and "renames" not in request.GET and self.changes:
+        if request.method == "GET" and "renames" not in request.GET and self.edits:
             return redirect(with_query(request.get_full_path(), {"renames": self.named}))
         return super().dispatch(request, *args, **kwargs)
 
@@ -154,39 +153,21 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
         return normalized_hostname(self.request.GET.get("renames") or self.request.GET.get("hostname", ""))
 
     @property
-    def changes(self) -> bool:
-        """Whether it was opened on a site a server serves already."""
+    @override
+    def edits(self):
+        """The site it was opened on, where a server serves it already."""
 
-        return server_of(self.named) is not None
+        return self.named if server_of(self.named) is not None else ""
+
+    @property
+    @override
+    def cancel(self):
+        return reverse("control_plane:service", args=[self.edits]) if self.edits else reverse("control_plane:services")
 
     @override
     def get_page_title(self):
-        return f"{EDIT} {self.named}" if self.changes else "Publish a site"
+        return super().get_page_title() if self.edits else "Publish a site"
 
     @override
     def get_initial(self):
         return SiteForm.holding(self.named, self.request.GET.dict())
-
-    @override
-    def payload(self, form):
-        return form.sends
-
-    @override
-    def went_to(self, answer):
-        return started(answer) or self.get_success_url()
-
-    def _lines(self) -> Section:
-        """What the form as it stands would write, and the file that goes in."""
-
-        asked = self.form if self.form.is_bound else SiteForm(self.get_initial(), initial=self.get_initial())
-        return would_change(asked, PublishCommand, changing)
-
-    regions = frozendict({"change": _lines})
-
-    @override
-    def body(self):
-        back = (
-            reverse("control_plane:service", args=[self.named]) if self.changes else reverse("control_plane:services")
-        )
-        verb = SAVE_CHANGES if self.changes else "Publish"
-        return (Form(self.form, verb, cancel=back, fields="control_plane/_site_fields.html"), self._lines())

@@ -36,12 +36,12 @@ from ..github_estate import (
     repository_for,
 )
 from ..github_public import repository_key
-from ..labels import prose, short_commit
+from ..labels import prose, say, short_commit
 from ..moments import Span, length, moment
 from ..quoted import Quoted
 from ..repo_rules import COMMANDS, STANDARD, calls_workflows, left_out, measurements
 from ..tone import Tone
-from ..ui import counted, ended
+from ..ui import counted, ended, first_few
 from ..web_addresses import commit_page, web_url
 from .model import Finding, FindingEstate, FindingRule, Follows, Level, Notice, opens
 from .standard import Help, Measured, Per, Standard, why
@@ -136,8 +136,7 @@ _JOBS_NAMED = 3
 def _which(jobs: Sequence[str]) -> str:
     """Which of several jobs fail, the first by name: "5 failing jobs: build, lint, scan and 2 others."."""
 
-    rest = len(jobs) - _JOBS_NAMED
-    named = [*jobs[:_JOBS_NAMED], *((counted(rest, "other"),) if rest > 0 else ())]
+    named = first_few(jobs, _JOBS_NAMED, "other", "others")
     return ended(f"{counted(len(jobs), 'failing job', 'failing jobs')}: {get_text_list(named, 'and')}")
 
 
@@ -154,7 +153,7 @@ def _failing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
         gist = _which(jobs)
         evidence = tuple((Quoted(job), Quoted(cause)) for job, cause in zip(failing, causes, strict=True))
     else:
-        gist = f"{ended(f'Failing job: {failing[0]}')} {causes[0]}" if jobs else NO_CAUSE
+        gist = say(t"Failing job: {Quoted(failing[0])}. {Quoted(causes[0])}") if jobs else NO_CAUSE
         evidence = (("Failing", failing[0] if jobs else "1 check"),)
     runs = repo.failing_runs
     one = runs[0] if len(runs) == 1 else None

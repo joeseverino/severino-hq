@@ -3,9 +3,9 @@ package providers
 import (
 	"cmp"
 	"context"
-	"crypto/tls"
 	"encoding/json"
-	"errors"
+	"iter"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -21,12 +21,10 @@ import (
 
 const caddyRole = "caddy"
 
-// Why a route's certificate was not read, where its name was not asked or the
-// server showed another's.
+// Why a route's certificate was not read, where its name was not asked.
 const (
-	caddyWildcard     = "a wildcard is no one name to ask for"
-	caddyWithoutTLS   = "it is served on port 80 alone, without TLS"
-	caddyAnothersName = "the server shows a certificate that does not cover this name"
+	caddyWildcard   = "a wildcard is no one name to ask for"
+	caddyWithoutTLS = "it is served on port 80 alone, without TLS"
 )
 
 // outdated is what to do about a receiver of version, "" where it is as new as
@@ -81,8 +79,11 @@ type caddyUpstream struct {
 	Dial string `json:"dial"`
 }
 
+// caddyResponseRoutes is what becomes of an answer: another status for it, or
+// routes the request takes in its place.
 type caddyResponseRoutes struct {
-	Routes []caddyRoute `json:"routes"`
+	StatusCode json.RawMessage `json:"status_code"`
+	Routes     []caddyRoute    `json:"routes"`
 }
 
 func (r *Registry) admitCaddy() {
@@ -142,7 +143,7 @@ func (r *Registry) caddyRoutes(ctx context.Context) ([]runtime.CaddyRouteRecord,
 			return nil, nil
 		}
 		routes := caddyRouteRecords(config, ref)
-		return routes, r.caddyCertificates(ctx, ref, config, routes)
+		return routes, r.caddyShown(ctx, ref, config, routes)
 	})
 }
 
@@ -157,11 +158,7 @@ func caddyRouteRecords(config caddyConfig, ref string) []runtime.CaddyRouteRecor
 			if len(hosts) == 0 {
 				continue
 			}
-			destinations := caddyUpstreams(route.Handle, nil)
-			upstream := ""
-			if len(destinations) == 1 {
-				upstream = destinations[0]
-			}
+			upstream, signIns, several := caddyForwards(route.Handle)
 			for _, host := range hosts {
 				// An address is Caddy's own to answer at, as its health check is, and no site's name.
 				if _, err := netip.ParseAddr(host); err == nil || seen[host] {
@@ -169,7 +166,7 @@ func caddyRouteRecords(config caddyConfig, ref string) []runtime.CaddyRouteRecor
 				}
 				seen[host] = true
 				records = append(records, runtime.CaddyRouteRecord{
-					ConnectionRef: ref, Domain: host, Upstream: upstream, ToRequestedHost: toRequestedHost(upstream), Admits: caddyAdmits(config, host),
+					ConnectionRef: ref, Domain: host, Upstream: upstream, SignIns: signIns, Several: several, ToRequestedHost: toRequestedHost(upstream), Admits: caddyAdmits(config, host),
 				})
 			}
 		}
@@ -177,27 +174,54 @@ func caddyRouteRecords(config caddyConfig, ref string) []runtime.CaddyRouteRecor
 	return records
 }
 
-// caddyUpstreams is every distinct address a handler chain forwards to,
-// however deeply Caddy nested it, in the order first named.
-func caddyUpstreams(handlers []caddyHandler, found []string) []string {
-	for _, handler := range handlers {
-		if handler.Handler == "reverse_proxy" {
-			for _, upstream := range handler.Upstreams {
-				if dial := strings.TrimSpace(upstream.Dial); dial != "" && !slices.Contains(found, dial) {
-					found = append(found, dial)
-				}
-			}
+// caddyForwards is the one address a chain hands a site's requests to, those it
+// asks who is signed in, and, where more than one is left once those are taken
+// out, each of them in place of the one.
+func caddyForwards(handlers []caddyHandler) (string, []string, []string) {
+	apps, signIns, several := []string{}, []string{}, []string{}
+	for handler := range caddyProxies(handlers) {
+		into := &apps
+		if handler.signsIn() {
+			into = &signIns
 		}
-		for _, route := range handler.Routes {
-			found = caddyUpstreams(route.Handle, found)
-		}
-		for _, response := range handler.HandleResponse {
-			for _, route := range response.Routes {
-				found = caddyUpstreams(route.Handle, found)
+		for _, each := range handler.Upstreams {
+			if dial := strings.TrimSpace(each.Dial); dial != "" && !slices.Contains(*into, dial) {
+				*into = append(*into, dial)
 			}
 		}
 	}
-	return found
+	// A sign-in's own pages are proxied to it as an app's are.
+	apps = slices.DeleteFunc(apps, func(dial string) bool { return slices.Contains(signIns, dial) })
+	switch len(apps) {
+	case 0:
+		return "", signIns, several
+	case 1:
+		return apps[0], signIns, several
+	}
+	return "", signIns, apps
+}
+
+// caddyProxies is each reverse proxy of a handler chain, however deeply Caddy
+// nested it, in the order it runs them.
+func caddyProxies(handlers []caddyHandler) iter.Seq[caddyHandler] {
+	return func(yield func(caddyHandler) bool) {
+		for _, handler := range handlers {
+			if handler.Handler == "reverse_proxy" && !yield(handler) {
+				return
+			}
+			routes := slices.Clone(handler.Routes)
+			for _, response := range handler.HandleResponse {
+				routes = append(routes, response.Routes...)
+			}
+			for _, route := range routes {
+				for inner := range caddyProxies(route.Handle) {
+					if !yield(inner) {
+						return
+					}
+				}
+			}
+		}
+	}
 }
 
 // requestedHost is an upstream naming the host each request names, with an
@@ -208,10 +232,10 @@ func toRequestedHost(upstream string) bool {
 	return requestedHost.MatchString(strings.TrimSpace(upstream))
 }
 
-// caddyCertificates gives each route the certificate its server shows for its
-// name, or why there is none.
-func (r *Registry) caddyCertificates(ctx context.Context, ref string, config caddyConfig, routes []runtime.CaddyRouteRecord) error {
-	names, asked := []string{}, []*runtime.CaddyRouteRecord{}
+// caddyShown gives each route the certificate its server shows for its name, or
+// why there is none, and whether the site answered over the same connection.
+func (r *Registry) caddyShown(ctx context.Context, ref string, config caddyConfig, routes []runtime.CaddyRouteRecord) error {
+	names, asked, questions := []string{}, []*runtime.CaddyRouteRecord{}, []question{}
 	for i := range routes {
 		route := &routes[i]
 		switch {
@@ -220,14 +244,29 @@ func (r *Registry) caddyCertificates(ctx context.Context, ref string, config cad
 		case config.withoutTLS(route.Domain):
 			route.CertificateUnread = caddyWithoutTLS
 		default:
-			names, asked = append(names, route.Domain), append(asked, route)
+			names, asked, questions = append(names, route.Domain), append(asked, route), append(questions, answersFor(route))
 		}
 	}
-	_, peers, err := r.peersAt(ctx, ref, names)
+	_, peers, err := r.peersAt(ctx, ref, names, questions...)
 	for i, peer := range peers {
 		asked[i].Certificate, asked[i].CertificateUnread = shownCertificate(names[i], peer)
+		asked[i].Answers = peer.answers
 	}
 	return err
+}
+
+// answersFor asks a route's site as a publish does (edge.Ask). One that lets
+// in only some addresses may close the connection on HQ alone, which says
+// nothing of the site.
+func answersFor(route *runtime.CaddyRouteRecord) question {
+	forwards := route.Upstream != "" || len(route.Several)+len(route.SignIns) > 0
+	return func(ctx context.Context, door http.RoundTripper) *bool {
+		answers, err := edge.Ask(ctx, door, route.Domain, forwards)
+		if err != nil && ctx.Err() == nil && route.Admits != nil && !slices.Equal(*route.Admits, anywhere) {
+			return nil
+		}
+		return answers
+	}
 }
 
 // withoutTLS is whether each server that answers host listens on port 80 alone,
@@ -245,16 +284,13 @@ func (c caddyConfig) withoutTLS(host string) bool {
 // shownCertificate is the public facts of the certificate a server showed for
 // domain, one that has expired or whose authority is not trusted included, since
 // that is when a person needs them.
-func shownCertificate(domain string, peer tlsPeer) (*runtime.ProxyCertificate, string) {
+func shownCertificate(domain string, peer TLSPeer) (*runtime.ProxyCertificate, string) {
 	leaf := peer.leaf
-	if refused, ok := errors.AsType[*tls.CertificateVerificationError](peer.err); ok {
-		leaf = refused.UnverifiedCertificates[0]
-	}
 	if leaf == nil {
 		return nil, peer.err.Error()
 	}
 	if leaf.VerifyHostname(domain) != nil {
-		return nil, caddyAnothersName
+		return nil, string(runtime.CaddyAnothersName)
 	}
 	domains := distinctNames(leaf.DNSNames, hostname)
 	return &runtime.ProxyCertificate{Name: cmp.Or(leaf.Subject.CommonName, domains[0]), Provider: issuerName(leaf), NotBefore: stamp(leaf.NotBefore), ExpiresOn: stamp(leaf.NotAfter), Domains: domains}, ""

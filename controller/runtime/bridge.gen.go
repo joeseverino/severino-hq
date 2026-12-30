@@ -86,6 +86,21 @@ func (e AutomationLoginRecordOutcome) Valid() bool {
 	}
 }
 
+// Defines values for CaddyCertificateUnread.
+const (
+	CaddyAnothersName CaddyCertificateUnread = "the server shows a certificate that does not cover this name"
+)
+
+// Valid indicates whether the value is a known member of the CaddyCertificateUnread enum.
+func (e CaddyCertificateUnread) Valid() bool {
+	switch e {
+	case CaddyAnothersName:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CloudflareDNSRecordSpecRecordType.
 const (
 	A     CloudflareDNSRecordSpecRecordType = "A"
@@ -545,6 +560,21 @@ func (e GitHubPullBranch) Valid() bool {
 	}
 }
 
+// Defines values for GitHubWorkflowBranch.
+const (
+	GitHubWorkflowBranchWritten GitHubWorkflowBranch = "hq/apps/"
+)
+
+// Valid indicates whether the value is a known member of the GitHubWorkflowBranch enum.
+func (e GitHubWorkflowBranch) Valid() bool {
+	switch e {
+	case GitHubWorkflowBranchWritten:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GlancePanelID.
 const (
 	GlancePanelIDInfrastructure GlancePanelID = "infrastructure"
@@ -893,14 +923,32 @@ func (e PocketIDDevice) Valid() bool {
 	}
 }
 
+// Defines values for PocketIDReason.
+const (
+	PocketIDCallbacksUnpermitted PocketIDReason = "CallbacksUnpermitted"
+)
+
+// Valid indicates whether the value is a known member of the PocketIDReason enum.
+func (e PocketIDReason) Valid() bool {
+	switch e {
+	case PocketIDCallbacksUnpermitted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PocketIDScope.
 const (
+	PocketIDClientScope   PocketIDScope = "clients:write"
 	PocketIDManagerScopes PocketIDScope = "apis:read apis:write claim-mapping-policies:read clients:read config:read groups:read"
 )
 
 // Valid indicates whether the value is a known member of the PocketIDScope enum.
 func (e PocketIDScope) Valid() bool {
 	switch e {
+	case PocketIDClientScope:
+		return true
 	case PocketIDManagerScopes:
 		return true
 	default:
@@ -1219,6 +1267,7 @@ const (
 	ActionGitHubFirewallPathSave          ResourceAction = "github.firewall_path:save"
 	ActionGitHubProposalPropose           ResourceAction = "github.proposal:propose"
 	ActionGitHubPullRequestMerge          ResourceAction = "github.pull_request:merge"
+	ActionGitHubWorkflowWrite             ResourceAction = "github.workflow:write"
 	ActionHostUnitEnable                  ResourceAction = "host.unit:enable"
 	ActionHostUnitResetFailed             ResourceAction = "host.unit:reset-failed"
 	ActionHostUnitRestart                 ResourceAction = "host.unit:restart"
@@ -1266,6 +1315,8 @@ func (e ResourceAction) Valid() bool {
 	case ActionGitHubProposalPropose:
 		return true
 	case ActionGitHubPullRequestMerge:
+		return true
+	case ActionGitHubWorkflowWrite:
 		return true
 	case ActionHostUnitEnable:
 		return true
@@ -1342,6 +1393,7 @@ const (
 	ResourceKindGitHubPullRequest            ResourceKind = "github.pull_request"
 	ResourceKindGitHubRepository             ResourceKind = "github.repository"
 	ResourceKindGitHubWebhook                ResourceKind = "github.webhook"
+	ResourceKindGitHubWorkflow               ResourceKind = "github.workflow"
 	ResourceKindGitHubWorkflowRun            ResourceKind = "github.workflow_run"
 	ResourceKindHostBoot                     ResourceKind = "host.boot"
 	ResourceKindHostEdgeReboot               ResourceKind = "host.edge_reboot"
@@ -1470,6 +1522,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindGitHubRepository:
 		return true
 	case ResourceKindGitHubWebhook:
+		return true
+	case ResourceKindGitHubWorkflow:
 		return true
 	case ResourceKindGitHubWorkflowRun:
 		return true
@@ -2150,6 +2204,9 @@ func (e WorkerAnswersDataset) Valid() bool {
 	}
 }
 
+// AcceptedReason defines model for AcceptedReason.
+type AcceptedReason = string
+
 // AccessAppRef defines model for AccessAppRef.
 type AccessAppRef struct {
 	ID   string `json:"id"`
@@ -2428,6 +2485,9 @@ type CaddyApplied struct {
 	At string `json:"at"`
 }
 
+// CaddyCertificateUnread What a caddy.route record says of its certificate where the server showed one for another name.
+type CaddyCertificateUnread string
+
 // CaddyFault Why a server's files could not be used, and the line that is why.
 type CaddyFault struct {
 	File string `json:"file"`
@@ -2435,15 +2495,16 @@ type CaddyFault struct {
 	Said string `json:"said"`
 }
 
-// CaddyFiles One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.
+// CaddyFiles One thing of each of a server's Caddy files, the name git gives its content or its text; empty for a file that is not there.
 type CaddyFiles struct {
 	Caddyfile string `json:"caddyfile"`
+	Shared    string `json:"shared,omitempty"`
 	Sites     string `json:"sites"`
 }
 
 // CaddyFilesChange The text of a server's files as it holds them, null where no commit ever held those, and as git does.
 type CaddyFilesChange struct {
-	// Now One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.
+	// Now One thing of each of a server's Caddy files, the name git gives its content or its text; empty for a file that is not there.
 	Now CaddyFiles  `json:"now"`
 	Was *CaddyFiles `json:"was"`
 }
@@ -2453,7 +2514,7 @@ type CaddyFolder struct {
 	Certificates map[string]string `json:"certificates"`
 	Fault        *CaddyFault       `json:"fault"`
 
-	// Files One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.
+	// Files One thing of each of a server's Caddy files, the name git gives its content or its text; empty for a file that is not there.
 	Files    CaddyFiles  `json:"files"`
 	Server   string      `json:"server"`
 	Sites    []CaddySite `json:"sites"`
@@ -2466,10 +2527,13 @@ type CaddyRequestedHost = string
 // CaddyRouteRecord One hostname a server's Caddy answers for.
 type CaddyRouteRecord struct {
 	Admits            *[]string         `json:"admits,omitempty"`
+	Answers           *bool             `json:"answers,omitempty"`
 	Certificate       *ProxyCertificate `json:"certificate,omitempty"`
 	CertificateUnread string            `json:"certificate_unread"`
 	ConnectionRef     string            `json:"connection_ref"`
 	Domain            string            `json:"domain"`
+	Several           []string          `json:"several"`
+	SignIns           []string          `json:"sign_ins"`
 	ToRequestedHost   bool              `json:"to_requested_host"`
 	Upstream          string            `json:"upstream"`
 }
@@ -2515,8 +2579,9 @@ type CaddySite struct {
 	Upstream string `json:"upstream"`
 }
 
-// CaddySiteAnswer Whether a site's own service answered through Caddy, or its name shows a certificate the server does not trust.
+// CaddySiteAnswer Whether a site's own service answered through Caddy, or its name shows a certificate the server does not trust, and the address its name led to where the controller runs, "" for none.
 type CaddySiteAnswer struct {
+	Address   string `json:"address,omitempty"`
 	Answers   bool   `json:"answers"`
 	Name      string `json:"name"`
 	Untrusted bool   `json:"untrusted,omitempty"`
@@ -2570,6 +2635,9 @@ type CalendarFeedRecord struct {
 type CalendarFeedsPlan struct {
 	Feeds []CalendarFeed `json:"feeds"`
 }
+
+// Callbacks defines model for Callbacks.
+type Callbacks map[string][]string
 
 // Capability defines model for Capability.
 type Capability struct {
@@ -2891,14 +2959,14 @@ type CommitVerification struct {
 	Verified bool   `json:"verified"`
 }
 
-// ComposeImage One service's image in an app's Compose files, “path“ its first. “build“ is whether the service builds it on its host, where “image“ is the name the build tags and no registry holds. “health“ is the address its health is asked at, "" where the files say none, and “upstreams“ those a sign-in in front of other apps sends whom it let in to: each a scheme, a host and a port, and the one environment value read.
+// ComposeImage One service's image in an app's Compose files, “path“ its first. “build“ is whether the service builds it on its host, where “image“ is the name the build tags and no registry holds. “health“ is the address its health is asked at, a scheme, a host and a port, "" where the files say none, and “sign_in_client“ the client a sign-in proxy signs people in as, the one environment value read, "" where they do not say it.
 type ComposeImage struct {
-	Build     bool     `json:"build"`
-	Health    string   `json:"health"`
-	Image     string   `json:"image"`
-	Path      string   `json:"path"`
-	Service   string   `json:"service"`
-	Upstreams []string `json:"upstreams"`
+	Build        bool   `json:"build"`
+	Health       string `json:"health"`
+	Image        string `json:"image"`
+	Path         string `json:"path"`
+	Service      string `json:"service"`
+	SignInClient string `json:"sign_in_client"`
 }
 
 // ComposedExtension An extension a release's image composed, as its manifest names it.
@@ -2981,9 +3049,6 @@ type Contract struct {
 
 // ControllerRegistry What the controller may do and where each kind is read, from HQ's provider declarations.
 type ControllerRegistry struct {
-	// CalendarFeeds The calendars the controller reads.
-	CalendarFeeds CalendarFeedsPlan `json:"calendar_feeds"`
-
 	// Capabilities Actions the controller may apply.
 	Capabilities []Capability `json:"capabilities"`
 
@@ -2996,21 +3061,12 @@ type ControllerRegistry struct {
 	// ControllerMachine Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between.
 	ControllerMachine []ResourceKind `json:"controller_machine"`
 
-	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the repository run longest ago is due again or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
-	DependencyUpdates DependencyUpdatesPlan `json:"dependency_updates"`
-
 	// Enrolled Kinds that act through a key the controller holds, registered at the provider by hand, with no connection between.
 	Enrolled []ResourceKind `json:"enrolled"`
 
 	// Extensions Each extension the running image composes, which delivery follows.
 	Extensions []AdmittedExtension `json:"extensions"`
-
-	// GithubProfiles Whose public GitHub profile the controller reads: the accounts connected to HQ.
-	GithubProfiles GitHubProfilePlan `json:"github_profiles"`
-
-	// GithubRepositories Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
-	GithubRepositories GitHubRepositoriesPlan `json:"github_repositories"`
-	Locked             []LockedAction         `json:"locked"`
+	Locked     []LockedAction      `json:"locked"`
 
 	// LoggingIn Kinds read by logging in to a machine: the only readers the controller lets open a shell.
 	LoggingIn []ResourceKind `json:"logging_in"`
@@ -3060,6 +3116,9 @@ type ControllerReport struct {
 	// Status The provider's status for the resource; its shape belongs to the kind.
 	Status  any  `json:"status,omitempty"`
 	Success bool `json:"success"`
+
+	// Unreachable Nothing answered, so what failed may answer again with nobody acting on it.
+	Unreachable bool `json:"unreachable,omitempty"`
 }
 
 // DeliveredExtension The commit of one extension production runs and the one main pins, and where its delivery stands: “stage“ in words, “stage_state“ as HQ reads it, None for one production already runs.
@@ -3598,6 +3657,7 @@ type GitHubRepositoryRecord struct {
 	Failures          map[string]JobFailure     `json:"failures"`
 	Fingerprint       string                    `json:"fingerprint"`
 	Firewalls         *[]FirewallList           `json:"firewalls,omitempty"`
+	Forms             *[]WorkflowForm           `json:"forms,omitempty"`
 	Head              HeadCommit                `json:"head"`
 	History           []MainCommit              `json:"history"`
 	ID                int                       `json:"id"`
@@ -3634,6 +3694,9 @@ type GitHubWebhookRecord struct {
 	Owner         string     `json:"owner"`
 }
 
+// GitHubWorkflowBranch The prefix of a branch a workflow HQ starts writes its change on.
+type GitHubWorkflowBranch string
+
 // GitHubWorkflowRunRecord A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.
 type GitHubWorkflowRunRecord struct {
 	Branch        string                `json:"branch"`
@@ -3652,6 +3715,31 @@ type GitHubWorkflowRunRecord struct {
 	Status        string                `json:"status"`
 	UpdatedAt     string                `json:"updated_at"`
 	URL           string                `json:"url"`
+}
+
+// GitHubWorkflowSpec One start of a workflow the repository offers as a form, on a branch of HQ's own that its one commit is taken from.
+type GitHubWorkflowSpec struct {
+	// Branch The branch it writes its change on, made for this start alone.
+	Branch string `json:"branch"`
+
+	// Form The workflow, by its file's name before `.hq.yml`.
+	Form string `json:"form"`
+
+	// Repository The repository, as owner/name.
+	Repository Repository `json:"repository"`
+
+	// Title The pull request's title.
+	Title string `json:"title"`
+}
+
+// GitHubWorkflowStatus What a write reports: the run it started, then the pull request it opened of that run's one commit and how many files it changes.
+type GitHubWorkflowStatus struct {
+	Committed string `json:"committed,omitempty"`
+	Files     int    `json:"files,omitempty"`
+	Number    int    `json:"number,omitempty"`
+	Run       int    `json:"run,omitempty"`
+	RunURL    string `json:"run_url,omitempty"`
+	URL       string `json:"url,omitempty"`
 }
 
 // GitMerge A pull request the controller merged, and the commit its merge made.
@@ -3823,7 +3911,7 @@ type HostFirewallRecord struct {
 // HostJobResult How a job HQ's host tells it of ended, as systemd says it.
 type HostJobResult string
 
-// HostKeptActive The suffix of a unit that does its work only while active, so each job of it that ended is told.
+// HostKeptActive The suffix of a unit that does its work only while active, so each job of HQ's own that ended is told.
 type HostKeptActive string
 
 // HostPerimeterRecord One host.perimeter record: Open-port test.
@@ -4238,10 +4326,16 @@ type Pending struct {
 	// Author Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it.
 	Author *GitHubAuthor `json:"author,omitempty"`
 
-	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
+	// Callbacks The callback URLs an apply of HQ's API in Pocket ID keeps on each sign-in proxy's client, by its client id; absent before a site signs in through one and for any other work.
+	Callbacks Callbacks `json:"callbacks,omitempty"`
+
+	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, write of a workflow, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
 	Input     *Pending_Input `json:"input,omitempty"`
 	OK        bool           `json:"ok"`
 	Operation *Operation     `json:"operation"`
+
+	// OptedIn For a claimed change to git, each repository a project opts in to dependency updates, as owner/name: the ones HQ's App may change. Any other work carries none.
+	OptedIn []string `json:"opted_in,omitempty"`
 
 	// Renewal When the certificate the work is on was last decided to be due; absent before that and for any other.
 	Renewal       *CertificateRenewal `json:"renewal,omitempty"`
@@ -4252,7 +4346,7 @@ type Pending struct {
 	Verification *Verification `json:"verification,omitempty"`
 }
 
-// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
+// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, write of a workflow, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
 type Pending_Input struct {
 	union json.RawMessage
 }
@@ -4461,7 +4555,10 @@ type PocketIDReads struct {
 	Settings []string `json:"settings"`
 }
 
-// PocketIDScope The scope the manager client's token asks Pocket ID's own API for, and nothing else.
+// PocketIDReason Why an apply of HQ's API left a site's callback URL out of Pocket ID.
+type PocketIDReason string
+
+// PocketIDScope The scope a token of the manager client's asks Pocket ID's own API for, and nothing else.
 type PocketIDScope string
 
 // PocketIDSecret One of a client's secrets as Pocket ID's Client secrets list tells it apart: its first characters, and when it was made.
@@ -4600,8 +4697,8 @@ type PortainerContainerRecord struct {
 
 // PortainerContainerSpec One container HQ is responsible for keeping up, not for defining. Identity and nothing else: its definition lives in whatever compose file created it, which HQ does not see, so declaring one says "this is mine to watch and to cycle", and reconciliation is locked with nothing to converge.
 type PortainerContainerSpec struct {
-	// ByDesign Such as {"not-root": "It binds port 53."}, each check with its reason.
-	ByDesign map[string]string `json:"by_design"`
+	// ByDesign Each check its job requires it to fail, by its id, and why, such as It binds port 53.
+	ByDesign map[string]AcceptedReason `json:"by_design"`
 
 	// ConnectionRef The Portainer that manages this machine.
 	ConnectionRef string `json:"connection_ref"`
@@ -4720,7 +4817,7 @@ type PortainerVolumeRecord struct {
 // PreviewText Ansible's output of what the run's playbook changes on one machine, or would change in check mode. With every other machine's in the run, at most maxLength bytes of UTF-8.
 type PreviewText = string
 
-// PrivilegeProfile A runner transport's privilege profile, as a procedure names its privilege.
+// PrivilegeProfile What a playbook login may do: read, or the privilege its playbooks name.
 type PrivilegeProfile = string
 
 // ProbePassOutput The line a probe pass prints on stdout.
@@ -5082,7 +5179,7 @@ type RunStated struct {
 	Readings map[string]map[string][]map[string]any `json:"readings,omitempty"`
 }
 
-// RunnerMachine The machine a runner transport reaches, by its name in HQ.
+// RunnerMachine The machine a playbook login signs in to, by its name in HQ.
 type RunnerMachine = string
 
 // RunnerReach One login the automation worker has: the machine it reaches, by its name in HQ, and the privilege profile the login is. Never its address, user or key.
@@ -5298,6 +5395,30 @@ type StepFailure struct {
 	Subject string `json:"subject"`
 }
 
+// StopInput What a claimed stop of a container is told of it.
+type StopInput struct {
+	// CarriesDocker Whether HQ reaches Docker on its machine through it, so nothing answers once it has stopped.
+	CarriesDocker bool `json:"carries_docker"`
+}
+
+// SweepPlan What a pass reads by, as HQ held it when the pass began.
+type SweepPlan struct {
+	// CalendarFeeds The calendars the controller reads.
+	CalendarFeeds CalendarFeedsPlan `json:"calendar_feeds"`
+
+	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the repository run longest ago is due again or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
+	DependencyUpdates DependencyUpdatesPlan `json:"dependency_updates"`
+
+	// GithubProfiles Whose public GitHub profile the controller reads: the accounts connected to HQ.
+	GithubProfiles GitHubProfilePlan `json:"github_profiles"`
+
+	// GithubRepositories Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
+	GithubRepositories GitHubRepositoriesPlan `json:"github_repositories"`
+
+	// OptedIn Each repository a project opts in to dependency updates, as owner/name.
+	OptedIn []string `json:"opted_in"`
+}
+
 // SweepRead What a pass reads of the kinds.
 type SweepRead struct {
 	// Asked Those of ``kinds`` an event or a person asked for, which are read and reported before the rest.
@@ -5318,6 +5439,9 @@ type SweepVerdict struct {
 	Carry []string `json:"carry"`
 	Due   bool     `json:"due"`
 	OK    bool     `json:"ok"`
+
+	// Plan What the pass reads by; absent where nothing is due.
+	Plan *SweepPlan `json:"plan,omitempty"`
 
 	// Read What a pass reads of the kinds.
 	Read   SweepRead `json:"read"`
@@ -5694,6 +5818,23 @@ type WorkerVersionRecord struct {
 	Tag        string  `json:"tag"`
 }
 
+// WorkflowForm A workflow HQ offers as a form, one whose file's name ends “.hq.yml“: “form“ is that name before it, and its inputs stand as the file orders them.
+type WorkflowForm struct {
+	Form   string          `json:"form"`
+	Inputs []WorkflowInput `json:"inputs"`
+	Name   string          `json:"name"`
+}
+
+// WorkflowInput One value a workflow asks for as it is started, in its file's words: “type“ as GitHub names it, and a default and each option as text.
+type WorkflowInput struct {
+	Default     string   `json:"default"`
+	Description string   `json:"description"`
+	Name        string   `json:"name"`
+	Options     []string `json:"options"`
+	Required    bool     `json:"required"`
+	Type        string   `json:"type"`
+}
+
 // WorkflowPin One “uses:“ line not pinned to a commit; “sha“ is the commit its ref names, or "" where it could not be read.
 type WorkflowPin struct {
 	Action string `json:"action"`
@@ -5701,6 +5842,20 @@ type WorkflowPin struct {
 	Ref    string `json:"ref"`
 	Sha    string `json:"sha"`
 	Uses   string `json:"uses"`
+}
+
+// WriteInput What a claimed write has the workflow do: start with the values, or, once its run passed, propose what that wrote.
+type WriteInput struct {
+	Body string `json:"body"`
+
+	// Drops The branch of the try this start takes the place of, deleted first; "" for none.
+	Drops string `json:"drops"`
+
+	// Run The run whose commit to propose; 0 to start one.
+	Run int `json:"run"`
+
+	// Values Each input's value, by its name, as text.
+	Values map[string]string `json:"values"`
 }
 
 // AnalyticsParams defines parameters for Analytics.
@@ -6163,6 +6318,32 @@ func (t *Pending_Input) MergeProposeInput(v ProposeInput) error {
 	return err
 }
 
+// AsWriteInput returns the union data inside the Pending_Input as a WriteInput
+func (t Pending_Input) AsWriteInput() (WriteInput, error) {
+	var body WriteInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWriteInput overwrites any union data inside the Pending_Input as the provided WriteInput
+func (t *Pending_Input) FromWriteInput(v WriteInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWriteInput performs a merge with any union data inside the Pending_Input, using the provided WriteInput
+func (t *Pending_Input) MergeWriteInput(v WriteInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsMergeInput returns the union data inside the Pending_Input as a MergeInput
 func (t Pending_Input) AsMergeInput() (MergeInput, error) {
 	var body MergeInput
@@ -6179,6 +6360,32 @@ func (t *Pending_Input) FromMergeInput(v MergeInput) error {
 
 // MergeMergeInput performs a merge with any union data inside the Pending_Input, using the provided MergeInput
 func (t *Pending_Input) MergeMergeInput(v MergeInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsStopInput returns the union data inside the Pending_Input as a StopInput
+func (t Pending_Input) AsStopInput() (StopInput, error) {
+	var body StopInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromStopInput overwrites any union data inside the Pending_Input as the provided StopInput
+func (t *Pending_Input) FromStopInput(v StopInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeStopInput performs a merge with any union data inside the Pending_Input, using the provided StopInput
+func (t *Pending_Input) MergeStopInput(v StopInput) error {
 	b, err := runtime.JSONMarshal(v)
 	if err != nil {
 		return err

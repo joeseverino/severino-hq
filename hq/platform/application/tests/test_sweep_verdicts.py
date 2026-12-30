@@ -8,15 +8,14 @@ meaning the two sides read differently fails one of them.
 
 import json
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from django.conf import settings
-from django.db import transaction
 from django.test import TestCase, override_settings, tag
 from django.utils import timezone
 
-from hq.platform.core.testing import connection
+from hq.platform.core.testing import connection, thrown_away
 
 from .. import cadence, reading_due, sweep_verdict
 from ..derivation_testing import frozen
@@ -24,6 +23,8 @@ from ..inventory_testing import store, whole_sweep
 
 GOLDEN = Path(settings.BASE_DIR) / "controller/runtime/testdata/golden/verdicts.json"
 CONTROLLER = "example-controller"
+# What the verdicts say of when a release ended is the same on every run.
+NOW = datetime(2026, 3, 2, 9, tzinfo=UTC)
 HOUR = timedelta(hours=1)
 SOURCE = "https://github.com/example/hq"
 PROBED = [
@@ -65,7 +66,6 @@ ARRANGEMENTS: dict[str, Callable[[], object]] = {
     ),
     "not due": lambda: None,
     "one kind due alone": lambda: whole_sweep(adguard_rewrite=HOUR),
-    "asked for a kind": lambda: cadence.ask(reads=("adguard.rewrite",)),
     "asked for one repository": lambda: cadence.ask(reads=("github.repository",), subject="example/app"),
     "asked for a connection": lambda: cadence.ask(connections=("example-down",)),
     "one kind due brings each nearly due, beside a repository asked for": lambda: (
@@ -87,12 +87,12 @@ ARRANGEMENTS: dict[str, Callable[[], object]] = {
 )
 class SweepVerdictsGoldenTests(TestCase):
     def setUp(self):
-        self.clock = self.enterContext(frozen())
+        self.clock = self.enterContext(frozen(NOW))
 
     def test_the_golden_file_is_the_verdict_hq_derives_for_each_arrangement(self):
         derived = {}
         for name, arrange in ARRANGEMENTS.items():
-            with transaction.atomic():
+            with thrown_away():
                 whole_sweep()
                 for ref, reachable in (("example-down", False), ("example-up", True)):
                     connection("ssh", ref, reachable=reachable, observed_at=timezone.now() - timedelta(minutes=5))
@@ -102,7 +102,6 @@ class SweepVerdictsGoldenTests(TestCase):
                 arrange()
                 self.clock.shift(timedelta(seconds=1))
                 derived[name] = json.loads(json.dumps(sweep_verdict.begin(CONTROLLER)))
-                transaction.set_rollback(True)
         written = json.dumps(derived, indent=2) + "\n"
         self.assertEqual(
             json.loads(GOLDEN.read_text(encoding="utf-8")),

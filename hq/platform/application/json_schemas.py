@@ -34,8 +34,10 @@ OPEN_MESSAGE = with_config(
     extra="allow", use_attribute_docstrings=True, json_schema_extra={"additionalProperties": {"x-go-type": "any"}}
 )
 # What the controller's generator reads beside the schema: a member it holds
-# behind a pointer, an integer it holds in 64 bits, a day it holds as text.
+# behind a pointer, one it leaves out while empty, a record's too, an integer
+# it holds in 64 bits, a day it holds as text.
 POINTER = Field(json_schema_extra={"x-go-type-skip-optional-pointer": False})
+LEFT_OUT = Field(json_schema_extra={"x-go-type-skip-optional-pointer": True})
 Int64 = Annotated[int, Field(json_schema_extra={"format": "int64"})]
 Day = Annotated[str, Field(json_schema_extra={"format": "date", "x-go-type": "string"})]
 
@@ -359,7 +361,7 @@ def _publish(roots: Iterable[JsonSchemaValue], definitions: Mapping[Any, JsonSch
 
     for name, definition in definitions.items():
         if is_bare_composition(definition) and "title" not in definition:
-            definition["title"] = _said(name)
+            definition["title"] = type_words(name)
     for root in roots:
         for value in schema_nodes(root):
             if isinstance(inherited := value.get(_INHERITED), str) and "$ref" in value:
@@ -378,10 +380,10 @@ def _title_branch(branch: Any, definitions: Mapping[str, JsonSchemaValue]) -> No
     ref = branch.get("$ref", "") if isinstance(branch, dict) else ""
     name = ref.rsplit("/", 1)[-1].replace("~1", "/").replace("~0", "~")
     if "properties" in definitions.get(name, {}) and "title" not in branch:
-        branch["title"] = _said(name)
+        branch["title"] = type_words(name)
 
 
-def _said(name: str) -> str:
+def type_words(name: str) -> str:
     """A definition's name as words: ``AssetSaved`` is "Asset saved"."""
 
     return field_label(re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower())

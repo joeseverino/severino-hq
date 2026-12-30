@@ -67,10 +67,7 @@ func (r *Registry) acmeHTTP() *http.Client {
 	if r.ACMEHTTP != nil {
 		return r.ACMEHTTP
 	}
-	client := runtime.NewHTTPClient(r.Roots)
-	return &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
+	return runtime.NewHTTPClient(r.Roots).Direct(runtime.DefaultRequestTimeout)
 }
 
 // accountKeyPath is where this controller keeps its key for one directory:

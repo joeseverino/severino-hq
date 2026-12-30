@@ -80,7 +80,7 @@ func (r *Registry) adguardReconcile(ctx context.Context, spec, _ runtime.AdGuard
 	}
 	status := runtime.AdGuardRewriteStatus{Domain: spec.Domain, Answer: spec.Answer, Enabled: rewriteEnabled(live)}
 	if !status.Enabled {
-		return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "Disabled", "The record is disabled in AdGuard, so the name does not resolve. Enable it in AdGuard.")}, Message: "The AdGuard record is disabled."}, nil
+		return degraded(changed, status, "Disabled", "The record is disabled in AdGuard, so the name does not resolve. Enable it in AdGuard."), nil
 	}
 	message := "Up to date."
 	if changed {

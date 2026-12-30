@@ -7,7 +7,7 @@ the machine alone where no name leads to it. How each hop is found, and stated
 when HQ cannot see it: docs/Derived-Facts.md#request-paths.
 """
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -21,6 +21,7 @@ from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import PROVIDERS, edge_operator, read_spec, record_spec
 from hq.domains.control_plane.reading_parts import WHOLE, RefusedPart
 from hq.platform.core.network import host_of, join_endpoint, split_endpoint
+lazy from hq.domains.control_plane.observations.caddy import SERVER_KIND
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 lazy from hq.platform.core.network import split_host_port
 
@@ -31,14 +32,16 @@ from .infrastructure import enabled_resources
 from .labels import Listed, capfirst, dotted, lower_first, short_commit
 from .moments import Span, expiry_words
 from .page_reads import here
-from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
-from .projection import projected, read_once
+from .path_model import CONTAINERS, Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
+from .projection import projected
 from .reach import NETWORKS, admitted_network, network_of
 from .record_errors import worded
 lazy from . import machines
+lazy from .answer_clock import reached
 lazy from .certificate_expiry import served_by_proxies, serving_of
 lazy from .certificates import certificate_expires, served
 lazy from .containers.running import container_on, container_watchers
+lazy from .derived_inputs import sites_answered
 lazy from .expiry import days_until
 lazy from .exposure import public_name
 lazy from .hq_self import hq_service, listens_at
@@ -46,7 +49,7 @@ lazy from .inventory import record_identity
 lazy from .known_hosts import operator
 lazy from .request import path as request_path
 lazy from .service_declarations import declared_names
-lazy from .whereabouts import front_door, hands_on, holders, locate, machine_link, opened_by
+lazy from .whereabouts import Origin, front_door, holders, locate, machine_link, opened_by
 lazy from .zones import zone_names
 
 # How deep an alias chain is followed before the path stops saying more.
@@ -169,6 +172,7 @@ def routing(name: str, facet: str) -> Iterator[_Row]:
     return (row for kind in _kinds(facet) for row in _rows(kind).get(name, ()))
 
 
+@projected
 def routed_names() -> tuple[str, ...]:
     """Every name a DNS record HQ reads or declares answers for.
 
@@ -187,7 +191,7 @@ def _answers_at(name: str) -> bool:
     that hold no record (RFC 4592). Counted wherever one may answer, so a
     check that something answers here never takes it for unrouted."""
 
-    routed = read_once("paths.routed", lambda: frozenset(routed_names()))
+    routed = routed_names()
     labels = name.split(".")
     return name in routed or any(f"*.{'.'.join(labels[at:])}" in routed for at in range(1, len(labels)))
 
@@ -202,7 +206,7 @@ def unanswered(hostname: str) -> Reading:
         return Reading.unavailable(worded("What answers under a wildcard is unknown"))
     if _answers_at(name):
         return Reading.unmet()
-    if not any(in_zone(name, zone) for zone in read_once("paths.zones", zone_names)):
+    if not any(in_zone(name, zone) for zone in zone_names()):
         return Reading.unavailable(worded("That name is in no connected domain"))
     return Reading.met() if reads_every_route("dns", name=name) else Reading.unavailable()
 
@@ -329,10 +333,23 @@ def _path(name: str) -> ServicePath:
     if not is_hostname(name.removeprefix("*.")):
         return ServicePath(name, (), ("Not a host name.",))
     observed = observers(name)
-    routes = _to_hq(name, tuple(route for route in _routes(name, depth=0) if route.hops))
+    routes = _to_hq(name, tuple(route for route in _routes(name, depth=0) if route.hops) or _found(name))
     if routes:
         return ServicePath(name, routes, observed=observed)
     return ServicePath(name, (), _no_route(), observed=observed, unled=_unled(name))
+
+
+def _found(name: str) -> tuple[Route, ...]:
+    """The route to a site its server serves at a name no DNS record HQ reads
+    leads anywhere, from where the name led as that server last asked its sites."""
+
+    found = next(((led, at) for site, at, led in sites_answered() if site == name and led), None)
+    if found is None:
+        return ()
+    led, at = found
+    through = next((row.source.connection for row in routing(name, "proxy")), "")
+    dns = Hop("dns", "DNS", led, answer=led, source=HopSource(SERVER_KIND, through, at))
+    return (Route("DNS", (dns, *_from_answer(name, led, fronted=False, depth=0))),)
 
 
 def _unled(name: str) -> tuple[Route, ...]:
@@ -346,26 +363,24 @@ def _unled(name: str) -> tuple[Route, ...]:
 
 
 @projected
-def crossed() -> dict[tuple[str, str], frozenset[str]]:
-    """``{(machine, container): names}``: each container a request for a name
-    meets, a machine's reverse proxy on the way among them.
+def crossed() -> dict[tuple[str, str], dict[str, bool]]:
+    """``{(machine, container): {name: met as a sign-in}}``: each container a
+    request for a name meets, a machine's reverse proxy among them, and
+    whether it is the sign-in in front of the name's app.
 
-    From the paths themselves, so a route HQ only reads (a line of a
-    server's own files) counts as much as one it declares.
-    """
+    From the paths themselves, so a route HQ only reads (a line of a server's
+    own files) counts as much as one it declares."""
 
-    found: dict[tuple[str, str], set[str]] = {}
+    found: dict[tuple[str, str], dict[str, bool]] = {}
     for name in {*routed_names(), *(name for kind in _kinds("proxy") for name in _rows(kind))}:
         path = path_to(name)
         for route in (*path.routes, *path.unled):
-            machine = ""
-            for hop in route.hops:
-                if hop.step == "machine":
-                    machine = hop.name
-                met = hop.name if hop.step == "container" else front_door(machine) if hop.step == "ingress" else ""
+            for machine, hop in route.on_machines:
+                met = hop.name if hop.step in CONTAINERS else front_door(machine) if hop.step == "ingress" else ""
                 if machine and met:
-                    found.setdefault((machine, met), set()).add(name)
-    return {place: frozenset(names) for place, names in found.items()}
+                    names = found.setdefault((machine, met), {})
+                    names[name] = names.get(name, False) or hop.step == "sign_in"
+    return found
 
 
 def _no_route() -> tuple[str, ...]:
@@ -673,7 +688,7 @@ def _container_reading(name: str, host: str) -> tuple[HopSource | None, Listed[s
     found = container_on(machine, running)
     # The standing says what the deploy verified and more: a newer release
     # out, or an advisory against this version.
-    said = dotted(found.uptime, short_commit(found.commit), found.standing.summary if running.image else "")
+    said = dotted(found.uptime, short_commit(found.commit), found.standing.known if running.image else "")
     return HopSource(CONTAINER_KIND, running.connection_ref, running.observed_at), said
 
 
@@ -685,32 +700,50 @@ def _ingress(name: str, *, behind_edge: bool, on: str = "") -> list[Hop]:
         at = runs_on or on
         # Named for what serves it, on the machine the request had reached.
         door = "" if row.link else front_door(at)
+        provider = PROVIDERS[row.kind]
+        handles = "" if forwards_to else _told(row, provider.handles) or ""
         hop = Hop(
             "ingress",
             row.source.label,
             door or row.declaration or row.source.declared or at or row.source.connection or row.source.label,
             _container_page(at, door) if door else pointing_at(row.link, forwards_to),
-            detail=dotted(at, forwards_to) if door else forwards_to,
+            detail=dotted(at, forwards_to or handles) if door else forwards_to or handles,
             source=row.source,
             certificate=_served_certificate(name, row, "Origin" if behind_edge else "Served"),
-            admits=_admits(row),
+            admits=admitted_network(_told(row, provider.admits)),
+            does=handles,
         )
         # A route is one proxy's line, so its loopback is one machine's. Where no
         # login says which, it is the one reached only if a container answers there.
-        if not runs_on and locate(forwards_to, on=on).container:
+        asks, several = _told(row, provider.sign_ins) or (), _told(row, provider.several) or ()
+        if not runs_on and any(locate(each, on=on).container for each in (forwards_to, *asks, *several)):
             runs_on = on
-        return [hop, *_upstream(forwards_to, on=runs_on)]
+        return [
+            hop,
+            *(each for address in asks for each in _sign_in(address, on=runs_on)),
+            *(_shared(several, on=runs_on) if several else _upstream(forwards_to, on=runs_on)),
+        ]
     gap = _reading_gap(_kinds("proxy"))
     if gap:
         return [Hop("ingress", "Ingress", unread=gap)]
     return []
 
 
-def _admits(row: _Row) -> str:
-    """The network the proxy record admits requests from."""
+def _told[T](row: _Row, read: Callable[[Any], T] | None) -> T | None:
+    """What the proxy's provider reads of its record; None where it reads none."""
 
-    read = PROVIDERS[row.kind].admits
-    return admitted_network(read(row.record)) if read is not None and row.record is not None else ""
+    return read(row.record) if read is not None and row.record is not None else None
+
+
+def site_answered(name: str) -> tuple[bool, HopSource] | None:
+    """Whether the site answered through the proxy that serves ``name`` as its
+    record was read, and that reading; None where it was not asked, or that does not tell."""
+
+    row = next(routing(normalized_hostname(name), "proxy"), None)
+    if row is None or row.record is None or (read := PROVIDERS[row.kind].site_answered) is None:
+        return None
+    answered = read(row.record)
+    return None if answered is None else (answered, row.source)
 
 
 def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
@@ -722,13 +755,16 @@ def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
     if served is not None and served.unread:
         return Certificate(role, unread=f"{capfirst(role)} certificate not read: {served.unread}")
     if served is not None:
+        # One valid under a day is always about to end, and its server renews it.
+        renews = served.life is not None and served.life < timedelta(days=1)
+        brief = renews and served.expires_on is not None and not reached(served.expires_on)
         return Certificate(
             role,
             name=served.name,
             issuer=served.issuer,
             expiry=expiry_phrase(served.expires_on) if served.expires_on else "",
             source=row.source,
-            left=_days_left(served.expires_on),
+            left="" if brief else _days_left(served.expires_on),
         )
     reason = (
         f"{row.source.label} does not report the certificate it serves"
@@ -797,33 +833,51 @@ def _machine_hop(name: str) -> tuple[Hop, ...]:
     return (Hop("machine", "Machine", name, link, source=_machine_source(name)),) if name else ()
 
 
-def _upstream(address: str, *, on: str, by: str = "") -> list[Hop]:
-    """What a proxy on the machine ``on`` forwards to: through a sign-in, on to
-    the app behind it, once (``by`` is the sign-in it came from)."""
+def _container_hop(origin: Origin, *, signs_in: bool) -> Hop:
+    """A container a request meets: the app, or the sign-in in front of it."""
+
+    source, running = _container_reading(origin.container, origin.host)
+    return Hop(
+        "sign_in" if signs_in else "container",
+        "Sign-in" if signs_in else "Container",
+        origin.container,
+        _container_page(origin.host, origin.container),
+        source=source,
+        detail=running,
+    )
+
+
+def _sign_in(address: str, *, on: str) -> list[Hop]:
+    """The service a proxy on the machine ``on`` asks who is signed in, by its address where HQ places none."""
+
+    origin = locate(address, on=on)
+    if not origin.container:
+        return [Hop("sign_in", "Sign-in", address)]
+    return [*(_machine_hop(origin.host) if origin.host != on else ()), _container_hop(origin, signs_in=True)]
+
+
+def _shared(addresses: tuple[str, ...], *, on: str) -> list[Hop]:
+    """What a proxy forwards a name to where no one address answers all of it."""
+
+    named = [locate(address, on=on).container or address for address in addresses]
+    unread = "Each answers part of this site"
+    return [Hop("container", "Container", detail=get_text_list(named, "and"), unread=unread, shared=tuple(named))]
+
+
+def _upstream(address: str, *, on: str) -> list[Hop]:
+    """What a proxy on the machine ``on`` forwards to."""
 
     if not address:
         return []
     origin = locate(address, on=on)
     hops = [Hop("upstream", "Forwards to", address), *_machine_hop(origin.host)]
-    port = split_endpoint(address)[1]
-    if origin.host and not origin.container and (said := holders(origin.host, port)):
+    host, port = split_endpoint(address)
+    if origin.host and not origin.container and (said := holders(origin.host, port, at=host)):
         hops.append(
             Hop("container", "Container", unread=f"{get_text_list(list(said), 'and')} each answer on port {port}")
         )
     if origin.container:
-        source, running = _container_reading(origin.container, origin.host)
-        hops.append(
-            Hop(
-                "container",
-                "Container",
-                origin.container,
-                _container_page(origin.host, origin.container),
-                source=source,
-                detail=running,
-            )
-        )
-        if not by:
-            hops += _upstream(hands_on(origin.host, origin.container), on=origin.host, by=origin.container)
+        hops.append(_container_hop(origin, signs_in=False))
     return hops
 
 

@@ -1,17 +1,19 @@
 """A disabled section is gone from every surface at once, and comes back whole.
 
-Each switch is walked: with it off, every page the operator can reach is
-crawled over the example estate, which holds records of every section, and a
-link to a page that is not there fails the crawl. What the API, MCP, search
-and Notifications are composed from is read beside it, with what outlives the
-section: what the infrastructure raises, a request held about it, and a
-calendar entry that names one of its records.
+Every page left once all of them are disabled is crawled over the example
+estate, which holds records of every section, and a link to a page that is not
+there fails the crawl. Each switch is walked alone too: where records of the
+sections still enabled may name one of it, on their pages and each page those
+link to. What the API, MCP, search and Notifications are composed from is read
+beside it, with what outlives the section: what the infrastructure raises, a
+request held about it, and a calendar entry that names one of its records.
 """
 
 from django.test import TestCase, tag
 from django.urls import reverse
 from django.utils import timezone
 
+from hq.config.urls import SWITCHED
 from hq.domains.assets.models import Asset
 from hq.domains.calendars.models import Entry
 from hq.domains.control_plane.credential_reads import credential_permissions
@@ -94,10 +96,27 @@ class SectionsOffTests(Crawl, TestCase):
     def setUp(self):
         self.addCleanup(switched_on.hold, switched_on.EVERY)
 
+    def starts(self):
+        return {path for path in super().starts() if self.every or _switched(path)}
+
+    def follows(self, at, to):
+        return self.every or _switched(at)
+
+    def links_to_nothing_gone(self, *, every: bool) -> None:
+        """``every`` page left links to no page that is gone, or each a section still enabled may be named on."""
+
+        self.every = every
+        refused: list[str] = []
+        linked: dict[str, str] = {}
+        for path, page in self.crawl(refused):
+            linked |= dict.fromkeys(page.links, path)
+        self.assertGreater(len(linked), 50)
+        self.assertEqual({each: linked.get(each.partition(":")[0]) for each in refused}, {})
+
     def switch(self, group: str, *, on: bool) -> None:
         """Pressed on HQ's own page."""
 
-        sent = {"section": group, "on": "1" if on else "0", RETRY_KEY_FIELD: f"example-{group}-{on}"}
+        sent = {"section": group, "on": "1" if on else "0", RETRY_KEY_FIELD: f"example-{AuditLog.objects.count()}"}
         with self.captureOnCommitCallbacks(execute=True):
             self.assertRedirects(self.client.post(reverse("hq_sections"), sent), reverse("hq_self"))
 
@@ -139,19 +158,18 @@ class SectionsOffTests(Crawl, TestCase):
                     self.assertNotContains(self.client.get(entry.get_absolute_url()), linked_name)
                     cards = operating_snapshot(principal=web_principal(owner))["cards"]
                     self.assertEqual([card["id"] for card in cards if card["id"].startswith(tuple(gone))], [])
-                    refused: list[str] = []
-                    linked = {}
-                    for path, page in self.crawl(refused):
-                        linked |= dict.fromkeys(page.links, path)
-                    self.assertGreater(len(linked), 50)
-                    self.assertEqual({each: linked.get(each.partition(":")[0]) for each in refused}, {})
+                    self.links_to_nothing_gone(every=False)
 
                     self.switch(switch.group, on=True)
                     self.assertEqual(composed(), whole)
                     self.assertEqual(through_connections(), connected)
             self.assertEqual(Expense.objects.count(), records)
+            for switch in SWITCHES:
+                self.switch(switch.group, on=False)
+            self.links_to_nothing_gone(every=True)
+            self.assertFalse(set(filter(_switched, self.starts())))
             said = AuditLog.objects.filter(object_type="Sections").count()
-            self.assertEqual(said, 2 * len(SWITCHES))
+            self.assertEqual(said, 3 * len(SWITCHES))
 
     def test_a_new_install_has_none_of_them_until_one_is_switched_on(self):
         SectionChoice.objects.all().delete()
@@ -165,6 +183,12 @@ class SectionsOffTests(Crawl, TestCase):
                 set_section(SectionCommand(switch.group, on=True), principal=cli_principal())
         self.assertLess(before, set(sweep_verdict.clocks()))
         self.assertLessEqual(set(sweep_verdict.clocks()), set(ReadingDue.objects.values_list("kind", flat=True)))
+
+
+def _switched(path: str) -> bool:
+    """Whether ``path`` is a page of a section a switch disables."""
+
+    return path.startswith(tuple(f"/{prefix}" for prefix in SWITCHED))
 
 
 def _optional() -> set[str]:

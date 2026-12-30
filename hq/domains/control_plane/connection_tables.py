@@ -147,7 +147,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
     instance, spec, sight = row.connection.instance, row.group.spec, row.sight
     lines: list[Cell] = []
     if instance.endpoint:
-        lines.append(Cell(Code(instance.endpoint), readout=True, title=instance.endpoint))
+        lines.append(Cell(Code(instance.endpoint), readout=True))
     if starts:
         head, *rest = Listed(
             Cell(spec.label) if spec.label != instance.label else None,
@@ -238,13 +238,16 @@ def _state(row: Any) -> Cell:
     connection = row.connection
     instance = connection.instance
     line = None
+    below: tuple[Below, ...] = ()
     if row.read_requested_at:
         line = Cell(f"Refresh requested {when(row.read_requested_at)}", muted=True, shows="narrow-more")
-    elif said := connection.state_line:
+    elif (said := connection.state_line) and (name := connection.quiet_name):
+        below = (Below(name, (Cell(said),)),)
+    elif said:
         line = replace(
             Cell.toned(said, "serious", connection.state_url) if connection.says_fault else Cell(said),
             muted=True,
-            shows="more" if connection.state_line_quiet else "narrow-more",
+            shows="narrow-more",
         )
     # A connection nothing has tested was never checked or read, whenever it was reported.
     elif not instance.observed_at or connection.lifecycle is Lifecycle.UNPROBED:
@@ -255,4 +258,4 @@ def _state(row: Any) -> Cell:
         line = Cell(piece=reading_age(at=instance.observed_at), muted=True, shows="narrow-more")
     problems = (Cell.toned(counted(row.problems, "problem"), "attention", row.problems_url),) if row.problems else ()
     state = Cell.toned(row.state_label, row.lifecycle.tone, dot=True)
-    return replace(state, lines=(*((line,) if line else ()), *problems))
+    return replace(state, lines=(*((line,) if line else ()), *problems), below=below)

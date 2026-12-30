@@ -33,8 +33,14 @@
 .name-list { display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; max-width: 40rem; }
 /* Every editable row keeps a column for its Remove, so inputs line up whether
    or not a row has one (the spare row has nothing to remove). */
-.name-list-row { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: var(--space-3); width: 100%; }
-.name-list-row input { width: 100%; min-width: 0; }
+.name-list-row[hidden] { display: none; }
+.name-list-row:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: var(--space-3); width: 100%; }
+.name-list-row :is(input, select, textarea) { width: 100%; min-width: 0; }
+/* A row of several values, side by side where they fit. */
+.name-list-row.has-parts:not([hidden]) { display: flex; flex-wrap: wrap; align-items: end; }
+.name-list .name-list-row .name-list-cell { flex: 1 1 12rem; min-width: 0; margin-bottom: 0; }
+.name-list-cell :is(input, select, textarea) { font-weight: 400; }
+@media (scripting: enabled) { .name-list-row.is-spare:not([hidden]) { display: none; } }
 .name-list-add { margin-top: var(--space-1); }
 /* Says which values HQ can see for itself, beside the ones only this field
    records. Wraps under the input on a narrow screen rather than squeezing it. */
@@ -128,24 +134,6 @@ textarea.code {
 }
 
 .conn-peer-name { font-size: var(--text-md); font-weight: 600; }
-
-/* Which network the link rides over, with About on the same line. The
-   disclosure lends its parts to the line, so opening it leaves its summary
-   where it was pressed and what it holds takes the line below. */
-.conn-carriage { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); }
-/* A disclosure in a fact is a target of the least size on its own, so one
-   wrapped under another keeps it whatever the column's width. */
-.conn-carriage > details > summary {
-  cursor: pointer; font-size: var(--text-xs); color: var(--muted); padding: calc((var(--target-min) - 1lh) / 2) 0;
-}
-.conn-carriage > details { display: contents; }
-.conn-carriage > details > :not(summary) { flex-basis: 100%; }
-.conn-carriage > strong { font-weight: 600; }
-/* Riding over the internet is not a fault, so it is not red. It is the one
-   state where the path is public and the operator may want to look further,
-   which is what the accent marks. */
-.conn-carriage-internet > strong { color: var(--accent); }
-.conn-carriage.tone-attention > strong { color: var(--tone-mark); }
 
 /* ----- The check ladder (partials/_check_ladder.html) ------------------- */
 

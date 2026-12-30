@@ -67,11 +67,12 @@ def held(key: str, kind: str = REWRITE, *, seen: Ago | None = NOW, spec=None, st
     return make
 
 
-def box(name: str, seen: Ago = NOW, **spec):
-    """A container on example-host."""
+def box(name: str, seen: Ago | None = NOW, *, added: Ago = NOW, **spec):
+    """A container on example-host, which HQ has held since ``added``."""
 
     host = {"connection_ref": "example-portainer", "host": "example-host", "name": name}
-    return held(f"example-host-{name}", CONTAINER, seen=seen, spec={**host, **spec})
+    row = {"created_at": AT - added.age}
+    return held(f"example-host-{name}", CONTAINER, seen=seen, spec={**host, **spec}, **row)
 
 
 def lost(store: dict[str, str], *, beside: dict[str, str], steps: tuple[ByHand, ...]) -> Example:
@@ -575,19 +576,23 @@ EXAMPLES = (
         "never-observed",
         fires=(
             estate(
-                held("missing", seen=None),
-                held("seen"),
-                raises=offering(on("missing.example.com at 10.0.0.10")),
+                box("missing", seen=None, added=STALE),
+                box("seen"),
+                raises=(Raised(on("missing")),),
             ),
             # While its whole kind goes unread, that is what it follows from.
             estate(
-                held("missing", seen=None),
-                held("seen", seen=STALE),
-                raises=offering(on("missing.example.com at 10.0.0.10")),
+                box("missing", seen=None, added=ago(days=9)),
+                box("seen", seen=STALE),
+                raises=(Raised(on("missing")),),
             ),
         ),
         quiet=(
             HEALTHY,
+            # Its first apply has not finished, so no read could have found it.
+            estate(held("applying", seen=None, created_at=AT - STALE.age), held("seen")),
+            # Added since the last read.
+            estate(box("missing", seen=None), box("seen", seen=ago(minutes=5))),
             # Without a sibling read, the gap is the kind's, said once.
             estate(zone("one", seen=None), zone("two", seen=None), held("seen")),
             # A kind no sweep reads is never found by one.
@@ -604,7 +609,7 @@ EXAMPLES = (
             replace(OUT_OF_DATE, raises=offering(on("example-wildcard"))),
             # Each says why the record could not be checked, which is said beneath it.
             estate(
-                held("missing", seen=None, observed_generation=1),
+                held("missing", seen=None, observed_generation=1, created_at=AT - STALE.age),
                 held("seen"),
                 raises=offering(on("missing.example.com at 10.0.0.10")),
             ),

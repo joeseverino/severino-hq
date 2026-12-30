@@ -66,14 +66,6 @@
   }
 }
 
-// A choice (a box or a select) marked `data-submit-on-change`, or in a form
-// so marked, sends its form as it changes.
-document.addEventListener("change", (event) => {
-  const choice = event.target;
-  if (!choice.matches?.("select, input[type=checkbox], input[type=radio]")) return;
-  if (choice.closest("[data-submit-on-change]")) choice.form?.requestSubmit();
-});
-
 // Dense pages provide only stable section metadata and ordinary fragment
 // targets. HQ marks the section currently being read; links and history still
 // work as plain HTML when this enhancement is unavailable. The chrome's heights
@@ -184,15 +176,13 @@ document.addEventListener("click", (event) => {
 // The command center is an operator palette over the same authorization-aware
 // discovery used by the full search page. The normal GET form remains the
 // fallback: without JavaScript, or with no palette choice active, Enter searches
-// every record scope as usual. Its results are a region the input names
-// (`data-fragment-search`), which fragment.js answers as the person types;
-// the options in it are read as they stand, so an answer brings in options
-// that work at once.
+// every record scope as usual. Its results are a region, which fragment.js
+// asks for as the dialog opens and as the person types; the options in it are
+// read as they stand, so an answer brings in options that work at once.
 // eslint-disable-next-line no-restricted-syntax -- the frame's dialog, which no fragment holds
 document.querySelectorAll("dialog [data-command-center-form]").forEach((form) => {
   const dialog = form.closest("dialog");
   const input = form.querySelector("[data-command-center-input]");
-  const results = () => form.querySelector("[data-command-center-results]");
   const optionsOf = () => [...form.querySelectorAll("[data-command-center-option]")];
   let activeIndex = -1;
 
@@ -227,12 +217,6 @@ document.querySelectorAll("dialog [data-command-center-form]").forEach((form) =>
   form.addEventListener("focusin", choose);
   form.addEventListener("hq:fragment", () => setActive(-1, { scroll: false }));
 
-  const load = () => {
-    const url = new URL(form.action, window.location.href);
-    if (input.value.trim()) url.searchParams.set("q", input.value.trim());
-    hqFragment.swap(results(), { url }).catch((error) => hqFragment.fail(results(), error));
-  };
-
   document.addEventListener("keydown", (event) => {
     if (!(event.key?.toLowerCase() === "k" && (event.metaKey || event.ctrlKey))) return;
     // Pressed again, the key goes back to the box.
@@ -244,9 +228,7 @@ document.querySelectorAll("dialog [data-command-center-form]").forEach((form) =>
   dialog.addEventListener("toggle", () => {
     input.setAttribute("aria-expanded", String(dialog.open));
     setActive(-1, { scroll: false });
-    if (!dialog.open) return;
-    input.select();
-    load();
+    if (dialog.open) input.select();
   });
   input.addEventListener("input", () => setActive(-1, { scroll: false }));
   input.addEventListener("keydown", (event) => {
@@ -446,20 +428,28 @@ document.addEventListener("keydown", (event) => {
 // A list field's own controls. The rows are real inputs whether or not this
 // runs (one spare row is always rendered) so this only adds the
 // convenience of more rows and of dropping one without clearing it by hand.
+const ROWS = ".name-list-row:not([hidden])";
+const typedIn = (row) => [...row.querySelectorAll("input, select, textarea")];
 document.addEventListener("click", (event) => {
   const add = event.target.closest("[data-name-list-add]");
   if (add) {
     const list = add.closest("[data-name-list]");
-    const rows = list.querySelectorAll(".name-list-row");
-    const last = rows[rows.length - 1];
+    const last = [...list.querySelectorAll(ROWS)].at(-1);
     const row = last.cloneNode(true);
-    row.querySelector("input").value = "";
+    const inputs = typedIn(row);
+    inputs.forEach((input) => {
+      if (input.matches("select")) [...input.options].forEach((option, at) => { option.defaultSelected = option.selected = !at; });
+      else input.defaultValue = input.value = "";
+    });
+    row.dataset.row = "added";
+    row.classList.remove("is-spare");
     // The spare row has nothing to remove; a row added here does.
     if (!row.querySelector("[data-name-list-remove]")) {
       row.append(list.querySelector("template[data-name-list-remover]").content.firstElementChild.cloneNode(true));
     }
     last.after(row);
-    row.querySelector("input").focus();
+    inputs[0].focus();
+    reviewed(inputs[0].form);
     return;
   }
   const remove = event.target.closest("[data-name-list-remove]");
@@ -467,58 +457,52 @@ document.addEventListener("click", (event) => {
   const list = remove.closest("[data-name-list]");
   const row = remove.closest(".name-list-row");
   // Never leave nothing to type in: the last row empties rather than going.
-  if (list.querySelectorAll(".name-list-row").length > 1) row.remove();
-  else row.querySelector("input").value = "";
+  const inputs = typedIn(row);
+  const { form } = inputs[0];
+  if (list.querySelectorAll(ROWS).length < 2) inputs.forEach((input) => { input.value = ""; });
+  else if (row.dataset.row) row.remove();
+  else {
+    // One the server drew stands aside, unsent, so a form put back holds it.
+    row.dataset.row = "removed";
+    row.hidden = true;
+    inputs.forEach((input) => { input.disabled = true; });
+  }
+  reviewed(form);
 });
 
-
-// A form that is about to do something says so on the button that does it.
-// The consequence is declared by the provider and rendered onto the field, so
-// this reads it rather than knowing which fields matter.
-hqFragment.each("form.form", (form) => {
-  const effects = form.querySelectorAll("[data-change-effect]");
-  if (!effects.length) return;
-  const submit = form.querySelector('button[type="submit"], .form-actions button');
-  if (!submit) return;
-  const original = submit.textContent.trim();
-  const initial = new Map();
-  const inputs = () =>
-    [...effects].flatMap((field) => [...field.querySelectorAll("input, textarea, select")]);
-  inputs().forEach((input) => initial.set(input, input.value));
-
-  const review = () => {
-    // Rows can be added and removed, so a changed *count* is a change even
-    // when every surviving row still holds what it held.
-    const current = inputs();
-    const changed =
-      current.length !== initial.size ||
-      current.some((input) => !initial.has(input) || initial.get(input) !== input.value);
-    submit.textContent = changed ? "Save and apply" : original;
-    form.classList.toggle("has-change-effect", changed);
-  };
-  form.addEventListener("input", review);
-  form.addEventListener("click", () => setTimeout(review, 0));
-});
-
-// The box that makes a submission a preview, which changes nothing, sets the
-// confirmation of a change aside and says so on the button, as the server
-// draws them when the box arrives ticked. The server decides again as it
-// reads the post, so this only spares a press the browser would refuse.
-hqFragment.each("form.form", (form) => {
-  const preview = form.querySelector("[data-preview-words]");
-  const box = preview?.querySelector('input[type="checkbox"]');
-  const submit = form.querySelector('.form-actions button[type="submit"]');
-  if (!box || !submit) return;
-  box.addEventListener("change", () => {
-    submit.textContent = box.checked ? preview.dataset.previewWords : preview.dataset.changeWords;
-    form.querySelectorAll("[data-confirms]").forEach((confirmation) => {
-      confirmation.hidden = box.checked;
-      confirmation.querySelectorAll("input").forEach((input) => {
-        input.required = !box.checked;
-      });
-    });
+// What stands in a form apart from what the server drew (`hqEdits`) marks it
+// `data-changed`, and each field in it that says what changing it does, for as
+// long as it is so. The stylesheet pins the closing row by it and shows the
+// button's words for it. A preview changes nothing, so its box sets the
+// confirmation of a change aside, as the server draws it when the box arrives
+// ticked. The server decides again as it reads the post, so this only spares
+// a press the browser would refuse.
+const reviewed = (form) => {
+  const parts = [...form.querySelectorAll("[data-change-effect]")].map((field) => [field, [field]]);
+  [[form, [...form.elements]], ...parts].forEach(([part, fields]) =>
+    part.toggleAttribute("data-changed", hqEdits(fields).size > 0));
+  const preview = form.querySelector("[data-previews] input[type=checkbox]");
+  if (!preview) return;
+  form.querySelectorAll("[data-confirms]").forEach((confirmation) => {
+    confirmation.hidden = preview.checked;
+    confirmation.querySelectorAll("input").forEach((input) => { input.required = !preview.checked; });
   });
-});
+};
+for (const type of ["input", "change"]) {
+  document.addEventListener(type, ({ target: { form } }) => form && reviewed(form), true);
+}
+// An answer that drew a form again put back what was typed in it.
+hqFragment.each("form", reviewed);
+// A form as the server drew it, a list's rows with it.
+const putBack = (form) => {
+  form.querySelectorAll('[data-row="added"]').forEach((row) => row.remove());
+  form.querySelectorAll('[data-row="removed"]').forEach((row) => {
+    delete row.dataset.row;
+    row.hidden = row.querySelector("input").disabled = false;
+  });
+  form.reset();
+  reviewed(form);
+};
 
 // Cancel restores what was stored and closes, without asking the server for a
 // page it already has.
@@ -526,7 +510,7 @@ document.addEventListener("click", (event) => {
   const cancel = event.target.closest("[data-live-cancel]");
   if (!cancel) return;
   const form = cancel.closest("form");
-  if (form) form.reset();
+  if (form) putBack(form);
   const dialog = cancel.closest("dialog");
   // In a dialog, closing is the whole of cancelling; the link is for the page.
   if (dialog) {
@@ -535,13 +519,10 @@ document.addEventListener("click", (event) => {
   }
 });
 
-// A long form's closing row is pinned to the screen once there is something
-// to save: the first edit marks the form, and a press that only posts
-// another form (a row's posting button) is no edit and marks nothing.
-document.addEventListener("input", (event) => {
-  const form = event.target.form;
-  if (form?.querySelector(".save-bar")) form.dataset.changed = "";
-}, true);
+// A dialog closed any way (its button, Escape, a press outside it) forgets
+// what was typed in it, as Cancel does. A search (GET) keeps its words.
+document.addEventListener("close", ({ target }) =>
+  target.querySelectorAll?.("form[method=post]").forEach(putBack), true);
 
 // A block meant to be pasted somewhere else: its button copies it. One
 // listener for the page, so a block drawn later (a fragment, an opened row)
@@ -581,7 +562,8 @@ document.addEventListener("click", async (event) => {
   const body = panel.querySelector("[data-fragment-failure]");
   const title = pressed.querySelector("[data-notification-title]");
   panel.querySelector("h2").textContent = title.textContent;
-  if (address) await hqFragment.swap(body, { url: address, inner: true, busy: title }).catch((error) => hqFragment.fail(body, error));
+  body.dataset.fragment = address;
+  if (address) await hqFragment.swap(body, { busy: title }).catch((error) => hqFragment.fail(body, error));
   else body.append(pressed.querySelector("template").content.cloneNode(true));
   if (panel.isConnected) panel.showPopover();
 });

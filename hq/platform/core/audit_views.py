@@ -1,6 +1,7 @@
 """The audit log and one entry in it."""
 
 from collections.abc import Mapping
+from datetime import timedelta
 from functools import cached_property
 from typing import Any, override
 
@@ -17,6 +18,7 @@ from hq.platform.application.integration_specs import BEFORE_FIELD, SINCE_FIELD
 from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.linked import Linked
 from hq.platform.application.list_pages import ListPageMixin
+from hq.platform.application.moments import Span
 from hq.platform.application.page_body import History, Notice, Part, Section, changed
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import path_words, value_words
@@ -50,6 +52,7 @@ from .audit_words import (
     subject_reference,
     who,
 )
+from .facets import Timing
 from .models import AuditLog
 
 # ``?about=<key>``: the log narrowed to every row about one record.
@@ -75,7 +78,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
             history.COLUMNS, ("object_type", "created_at", "user__username", "action", "message"), strict=True
         )
     )
-    table_search_placeholder = "Search what changed, ids and messages…"
+    table_search_placeholder = "Search the log…"
     draws_records = True
 
     @override
@@ -92,7 +95,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
             actions.append(PageAction("All entries", listing, primary=not awaiting))
             actions.append(
                 PageAction(
-                    str(dotted("Needs your approval", waiting)),
+                    str(dotted("Held requests", waiting)),
                     f"{listing}?awaiting=1",
                     primary=awaiting,
                 )
@@ -234,6 +237,10 @@ def metadata_rows(metadata: Mapping[str, Any], said: Attribution) -> tuple[Fact,
     rows = []
     for key, value in sorted(metadata.items()):
         if key in stated:
+            continue
+        if key == Timing.key:
+            took = timedelta(milliseconds=value.get("duration_ms") or 0)
+            rows.append(Fact("Duration", Span(took) if took else None))
             continue
         kind = _NAMES.get(key)
         link = entity_link(kind, value) if kind is not None and isinstance(value, str) and value else None

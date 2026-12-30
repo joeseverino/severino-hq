@@ -13,7 +13,6 @@ from django.test import override_settings, tag
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import WHOLE, StoredPart
-from hq.platform.core.command_views import SAVES_BLANKS
 from hq.platform.core.testing import SignedInTestCase
 
 from ..action_links import READ_NOW_CAPABILITY, read_now_payload
@@ -27,7 +26,7 @@ from ..findings.derived import _estate, estate_findings, finding_key, raised_fin
 from ..findings.model import Finding, FindingRule, rule_of
 from ..findings.rules import rule_for
 from ..findings.steps import OfferedPress
-from ..markup_testing import Element, all_elements, text
+from ..markup_testing import Element, all_elements
 from ..notification_sources import finding_why, held_back, standings_of
 from ..notifications import item_key
 from ..projection import projection_scope
@@ -381,7 +380,7 @@ class EveryRuleTests(SignedInTestCase):
 
     def _opens_ready(self, press: ActionLink) -> None:
         """What ``press`` opens holds its target, where it is its command's own
-        form that takes one, and no warning that a blank field is saved."""
+        form that takes one."""
 
         page = self.client.get(press.url)
         spec = capability_spec(press.capability)
@@ -389,7 +388,6 @@ class EveryRuleTests(SignedInTestCase):
         with self.subTest(form=press.url):
             self.assertEqual(page.status_code, 200)
             self.assertLessEqual(named, {each.attrs.get("value") for each in all_elements(page) if _is_target(each)})
-            self.assertNotIn(SAVES_BLANKS, text(page))
 
 
 def _is_target(element: Element) -> bool:

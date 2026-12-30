@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path"
 	"strconv"
-	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -35,9 +34,8 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 	if asked == nil || asked.Body == "" {
 		return Result{}, &ProviderError{Message: "HQ said nothing of this change, so nothing was proposed"}
 	}
-	prefix := string(runtime.GitHubPullBranchProposal)
-	if !strings.HasPrefix(spec.Branch, prefix) || len(spec.Branch) == len(prefix) || strings.Contains(spec.Branch, "..") {
-		return Result{}, &ProviderError{Message: "a proposed change's branch is one of HQ's own, under " + prefix}
+	if err := ownBranch(spec.Branch, string(runtime.GitHubPullBranchProposal)); err != nil {
+		return Result{}, err
 	}
 	if _, ok := composeApp(spec.Path); !ok {
 		return Result{}, &ProviderError{Message: spec.Path + " is not an app's Compose file"}

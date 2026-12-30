@@ -74,12 +74,12 @@ func (d *Deployer) install(ctx context.Context, config []byte) error {
 		case absent != nil:
 			err = errors.Join(err, os.Remove(d.HostConfig))
 		default:
-			fmt.Fprintf(d.Out, "Putting %s back as it was, and HQ on it.\n", d.HostConfig)
+			fmt.Fprintf(d.Out, "Putting back the old %s and setting HQ up with it.\n", d.HostConfig)
 			err = errors.Join(err, d.configured(found), apply(ctx, putBackLog))
 		}
 		return err
 	}
-	fmt.Fprintln(d.Out, "Severino HQ installed, preflighted, and enabled.")
+	fmt.Fprintln(d.Out, "Severino HQ is installed and running.")
 	return d.probed(ctx)
 }
 
@@ -96,9 +96,12 @@ func (d *Deployer) Configure(ctx context.Context, candidate string) error {
 	}
 	config, err := ReadConfig(data)
 	if err != nil {
-		return fmt.Errorf("%s is left as it is: %s: %w; a field this release does not know is written once the release that adds it is deployed", d.HostConfig, candidate, err)
+		return fmt.Errorf("%s was not changed: %s: %w; if a newer release adds that field, deploy it first", d.HostConfig, candidate, err)
 	}
 	if err := d.unclaimed(config); err != nil {
+		return err
+	}
+	if err := d.admitsStill(config); err != nil {
 		return err
 	}
 	return d.install(ctx, data)
@@ -119,7 +122,7 @@ func (d *Deployer) unclaimed(config Config) error {
 	}
 	for _, name := range config.Settings.names() {
 		if _, claimed := held[name]; claimed {
-			return fmt.Errorf("nothing was changed: %s is set on the 1Password item %q, and HQ takes a setting from one place: change it there, or remove it there, run 'sudo systemctl start %s' and then this again", name, config.EnvItem, SecretsUnit)
+			return fmt.Errorf("nothing was changed: %s is already set in the 1Password item %q. Change it there, or remove it there, run 'sudo systemctl start %s', then run this again", name, config.EnvItem, SecretsUnit)
 		}
 	}
 	return nil
@@ -177,7 +180,7 @@ func (d *Deployer) probed(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf("%s failed: %s", unit, said))
 	}
 	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("HQ is set up and serves, and a signer cannot do its work: %w", err)
+		return fmt.Errorf("HQ is running, but it can't use a key it needs for Pocket ID: %w", err)
 	}
 	return nil
 }

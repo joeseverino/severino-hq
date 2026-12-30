@@ -3,7 +3,7 @@
 import hashlib
 import logging
 from collections.abc import Mapping
-from dataclasses import field
+from dataclasses import field, replace
 from datetime import datetime, timedelta
 from functools import partial
 from itertools import chain
@@ -42,14 +42,16 @@ from hq.platform.core.lapses import LEASE_SECONDS
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
-lazy from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput
+lazy from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput, WriteInput
 lazy from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND, GitHubGrantKept, GitHubMadeAs
+lazy from hq.domains.control_plane.provider_adapters.pocket_id import declared_callbacks
+lazy from hq.domains.control_plane.provider_adapters.portainer import StopInput
 lazy from hq.domains.control_plane.secret_shapes import struck
 
 from . import agent_access
 from .adoption import manages_through, observes_only
 from .automation_catalog import SourceCatalog
-from .claims import QUEUE_ORDER, Claiming, release_lapsed, stopped
+from .claims import QUEUE_ORDER, Claiming, own_ending, release_lapsed, stopped
 from .conditions import DRIFTED, PROBLEMS, Condition, holding, stamped
 from .infrastructure import controller_contract, resolved_spec, serialize_resource
 from .inventory import keep_stated, read_as, reads_since, strike_removed, tried_since
@@ -91,18 +93,15 @@ lazy from .automation_verdict import BEHIND, behind, next_ahead, run_overtaken, 
 lazy from .cadence import WORKER_WORK, ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .certificates import certificate_expires, served
-lazy from .dependency_updates import plan as dependency_updates
+lazy from .containers.standard import docker_carriers
+lazy from .dependency_updates import covered
 lazy from .findings.derived import auto_remediable
-lazy from .github_profile import plan as github_profiles
-lazy from .github_repositories import plan as github_repositories
 lazy from .landings import landing_body
 lazy from .linked_accounts import author, handed, keep_grant
 lazy from .moments import today
-lazy from .plugins import composition
 lazy from .reading_due import Clock, Reach, Row
 lazy from .resource_operations import RoutesInput, acting_for
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_events
-lazy from .section_declarations import load
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
 lazy from .sweep_verdict import rechecked
 
@@ -138,6 +137,8 @@ class ControllerReport:
     """Whom a change to git was merged on GitHub as; work that merged nothing there reports none."""
     renewal: Annotated[CertificateRenewal | MISSING, POINTER] = MISSING
     """When the certificate it is about is due, whether or not the work succeeded; other work reports none."""
+    unreachable: bool = False
+    """Nothing answered, so what failed may answer again with nobody acting on it."""
     limited: bool = False
     """Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next
     round of reads instead of ending.
@@ -218,6 +219,8 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
         pending["verification"] = verification
     if operation.resource is not None and operation.resource.renewal is not None:
         pending["renewal"] = operation.resource.renewal
+    if operation.resource is not None and operation.resource.callbacks is not None:
+        pending["callbacks"] = declared_callbacks(operation.resource)
     # A worker learns what to do from its claim alone: its declared input
     # (the bridge's ``Pending.input``) and nothing else of the row, a run's
     # the parameters and hosts it was asked and approved for, a try of the
@@ -230,17 +233,23 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
         OperationRequest.Action.PUBLISH: PublishInput,
         OperationRequest.Action.SAVE: SaveInput,
         OperationRequest.Action.PROPOSE: ProposeInput,
+        OperationRequest.Action.WRITE: WriteInput,
         OperationRequest.Action.MERGE: MergeInput,
     }
     if operation.resource is not None and operation.resource.kind == ACCOUNT_KIND:
         pending["input"] = handed(operation.resource)
+    if operation.action == OperationRequest.Action.STOP and operation.resource is not None:
+        spec = operation.resource.spec
+        pending["input"] = StopInput(carries_docker=(spec.get("host"), spec.get("name")) in docker_carriers())
     if (shape := inputs.get(operation.action)) is not None:
         named = shape.__required_keys__ | shape.__optional_keys__
         pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}
         if "body" in named:
             pending["input"]["body"] = landing_body(operation)
+            pending["opted_in"] = covered()
             # A proposal merges nothing, so it is handed no one's grant.
-            if operation.action != OperationRequest.Action.PROPOSE and (whose := author(acting_for(operation))):
+            proposes = operation.action in (OperationRequest.Action.PROPOSE, OperationRequest.Action.WRITE)
+            if not proposes and (whose := author(acting_for(operation))):
                 pending["author"] = whose
     return pending
 
@@ -882,6 +891,9 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
 
     if report.limited:
         return _next_round(operation, report)
+    if report.success and (own := own_ending(operation)):
+        # Its worker read the container it stopped, which HQ runs again since.
+        report = replace(report, message=own, conditions=[])
     result = {
         "message": report.message,
         "detail": report.detail,
@@ -900,8 +912,9 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
         if report.success:
             reading_due.settle(row, began, began + every)
         else:
-            # It is work somebody acts on, so its clock tries it no sooner.
-            reading_due.failed(row, began, Clock(every), soonest=every)
+            # What was refused is work somebody acts on, so its clock tries it no sooner.
+            soonest = reading_due.RETRY_SOONEST if report.unreachable else every
+            reading_due.failed(row, began, Clock(every), soonest=soonest)
     resource.conditions = stamped(resource.conditions, report.conditions)
     resource_fields: tuple[str, ...] = ("conditions",)
     if report.renewal is not MISSING:
@@ -973,8 +986,4 @@ def controller_registry() -> dict[str, Any]:
         "connection_credentials": sorted(CONNECTION_CREDENTIALS),
         "logging_in": sorted(LOGGING_IN),
         "extensions": [dict(source) for source in admitted_sources()],
-        "github_profiles": github_profiles(),
-        "github_repositories": github_repositories(),
-        "dependency_updates": dependency_updates(),
-        **{key: load(answer)() for descriptor in composition().sections for key, answer in descriptor.registry},
     }

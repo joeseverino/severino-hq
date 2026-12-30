@@ -58,43 +58,46 @@ laptop through the proxy, signed in with single sign-on only, with demo data
 switched on (`as_production()` in the example homelab), with static files
 collected and named by content as the image build does, so a new build is never
 read from a stale cache. A static host
-cannot do four things HQ relies on, and each is handled here, never in HQ:
+cannot do some things HQ relies on, and each is handled here, never in HQ:
 
 - **Partial page loads** send an `X-Fragment` header. The build saves each
-  response under `__fragments__/` and `demo.js` serves it from there.
+  response under `__fragments__/`, what a press
+  places among them (a Map card's details, a notification's panel), and
+  `demo.js` serves it from there.
 - **Addresses with a query** (a filter, a calendar day, Show all, a search,
   a page of a list, a Map node's details) are answered by HQ's server. The
   build saves each one a page links, each choice a filter offers (a checkbox,
-  a select's options), the first six pages of a list, each address a script
-  reads, and a search for each word of the name of everything the command
-  center offers (read from the declarations it searches), each word its box
+  a select's options), the first six pages of a list, and a search for each
+  word of the name of everything the command center offers, each word its box
   suggests and each word of the pages' names, under `__q/` and
-  `__fragments__/`, and
-  once more each address with a query those copies and the command
-  center's answers link (the months either side of today, a command a
-  search found), each page they link being crawled too (`_COPY_DEPTH`).
-  A static host answers an address with a query with the page at the
-  address without it, so each page holds the copies of its own address
-  with a query, and `demo-theme.js` opens the copy before the page draws or
-  asks for anything. Further
-  out, a day says only the days around today are saved. The command
-  center asks for the same searches as it is typed into. A word with no
-  saved search is answered as the nearest saved word, or, with none near, by
-  saying the demo has no search for the word typed, where HQ would say
-  nothing matches; the search page's own box is answered the same way as it
-  is typed into. Sorts are not
-  saved. A list's filter sends the order the list is drawn in with it, which
-  the build records for each list, so a filter keyed with that order opens
-  the same copy. A search within any other list is not saved: typing in it
-  says so and reloads nothing. On a page whose query has no copy, `demo.js`
-  says which kind it was ("The demo can't sort"). Each page
-  carries the policy HQ sends for its own route, so the API reference loads.
-- **Forms** have nowhere to post.
-  A read command's form (a lookup) says the demo can't run it,
-  any other form shows "Demo only: nothing was saved" as an HQ message, and
-  a post a script sends (a page asking for its readings as it opens) is
-  answered with nothing changed. Reset demo, in the user menu, clears
-  localStorage. The Demo data switch is locked on.
+  `__fragments__/`. It saves once more what those copies link (the months
+  either side of today, a command a search found), up to `_COPY_DEPTH`; a
+  trace of the Map is saved where a page links it. A static host answers an
+  address with a query with the page at the address without it, so each page
+  holds the copies of its own address, and `demo-theme.js` opens the copy
+  before the page draws or asks for anything. A word with no saved search is
+  answered with the nearest saved word. A list's filter sends the order the
+  list is drawn in with it, which the build records for each list, so a
+  filter keyed with that order opens the same copy. Each page carries the
+  policy HQ sends for its own route, so the API reference loads.
+- **Forms** have nowhere to post. `demo.js` answers every press itself. The
+  theme is the one thing it keeps, in localStorage, which Reset demo in the
+  user menu clears.
+
+`demo.js` is the one place an answer is decided. What the build saved is
+served. Anything else gets one of three sentences, in HQ's own message:
+
+| When | It says |
+| --- | --- |
+| A press would change something, or have HQ read or work | This is a demo, so nothing was changed. |
+| An address with a query has no saved copy (a sort, a page past the sixth, a search within a list, a further day) | The demo has no saved answer for that, so it shows what it has. |
+| A link leads to an address the example data made up | That address is an example, so there is nothing to open. |
+
+The page stays as it was in each case. A form whose change the demo cannot
+preview shows no preview and can be sent.
+
+A static host also cannot do these:
+
 - **Downloads** are sent by HQ as attachments, a header a static host can't
   send. Each is saved as a file, one with a query (a year's export) under
   `__downloads/`, and every link to it carries `download` with the name HQ
@@ -121,23 +124,26 @@ so Scalar does not offer GitHub Pages as one.
 
 ## What the checks hold (`tools/demo_check.py`)
 
-- Every address a page links or a script reads is a file in the demo, the
-  examples the Design page draws in shadow roots included, and so is every
-  address an example's form would send a press to.
-- Every address with a query a page links opens a saved copy, and so does
-  each one those copies and the command center's answers link. Next and
-  Prev under a list do on every saved page, filtered or sorted, up to the
-  sixth.
-- A row's Refresh and the dashboard's say the demo can't read it again,
-  never that the request failed or that something was saved. No page outside
-  the Design page draws work under way.
+- Every address a page links, a script reads or a filter asks is a file in
+  the demo, the examples the Design page draws in shadow roots included.
+- Every address with a query a page links, each choice of its filters, and
+  each one the copies of those and the command center's answers link opens a
+  saved copy, `#` or not. Next and Prev under a list do on every saved page,
+  filtered or sorted, up to the sixth. A trace of the Map linked from a copy
+  is left out, and says so. A Map card pressed shows its details.
+- Every form that posts, on every page it loads, is answered with the one
+  sentence and is not left sending. Every outside address the pages name
+  either leads somewhere or says it is an example.
+- A site's form can be sent once edited, the policy test stays open with its
+  answer, a filter asked with nothing chosen says nothing, and no page
+  outside the Design page draws work under way.
 - A filter ticked in a list's toolbar opens its saved copy, ticked, and
-  typing in the list's own search says the demo can't, leaving the page and
-  what was typed in place.
+  typing in the list's own search says there is no saved answer, leaving the
+  page and what was typed in place.
 - Every page that draws a class or script hook no earlier page drew (so
   each template is loaded at least once), and the main pages, load with no
   console error and nothing from another site. On the main pages
-  Reset demo is in the user menu and the Demo data switch is locked on.
+  Reset demo is in the user menu and the Demo data switch is on.
 - Every page is drawn in the reader's color scheme.
 - Every script on every page is a same-origin file its policy runs: a static
   page carries HQ's policy without the nonce and `'strict-dynamic'`, since a
@@ -169,13 +175,11 @@ so Scalar does not offer GitHub Pages as one.
   says the day the pages were saved, as HQ writes a day.
 - The command center opens from About the demo and from ⌘K with what it
   offers, finds each thing it offers by the first word of its name and
-  each word its box suggests as it is typed, and answers a word the demo
-  has no search for by saying so about that word, in the palette and on the
-  search page, whose own box answers as it is typed into.
+  each word its box suggests as it is typed, and answers a word with no
+  saved search by saying so, in the palette and on the search page, whose
+  own box answers as it is typed into.
 - The page at an address with a query opens its copy before it asks for
   anything.
-- A read's form says the demo can't run it, a write's that nothing was
-  saved, and neither is left sending.
 - Each export on Reports downloads under HQ's name for it.
 - `404.html` is HQ's not-found page, and the API document names a server.
 

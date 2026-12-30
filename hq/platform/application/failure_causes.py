@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from .check_refusals import Refused, refused
+from .ui import first_few
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.observations.github_pulls import JobFailure
@@ -84,6 +85,4 @@ def refused_by(*failed: JobFailure) -> Refused | None:
 def _annotated(said: JobFailure) -> str:
     """What a job's failure annotations say (``_failures``): the first few, then a count."""
 
-    shown = _failures(said)
-    more = f" and {len(shown) - _ANNOTATIONS_SHOWN} more" if len(shown) > _ANNOTATIONS_SHOWN else ""
-    return "; ".join(shown[:_ANNOTATIONS_SHOWN]) + more
+    return "; ".join(first_few(_failures(said), _ANNOTATIONS_SHOWN))

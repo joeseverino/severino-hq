@@ -702,12 +702,20 @@ def _record_groups(field: ReferenceField, principal: Principal) -> list[_Group]:
 
 def told_apart(named: Sequence[tuple[str, str, str]]) -> list[str]:
     """What each ``(heading, name, apart)`` is called in a form's list: its
-    name, with what tells it apart beside only a name another under its
-    heading shares."""
+    name, with its heading beside one that another heading's shares, since a
+    choice made shows no heading, and what tells it apart beside one that
+    another under its own shares."""
 
     shared = Counter((heading, name) for heading, name, _apart in named)
+    under = Counter(name for _heading, name in shared)
     return [
-        str(dotted(name, apart)) if shared[heading, name] > 1 and apart not in (name, "") else name
+        str(
+            dotted(
+                name,
+                heading if under[name] > 1 else "",
+                apart if shared[heading, name] > 1 and apart != name else "",
+            )
+        )
         for heading, name, apart in named
     ]
 

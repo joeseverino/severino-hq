@@ -72,7 +72,7 @@ EXAMPLES = (
                 ("on-nothing", "example-edge-2"),
                 raises=(
                     Raised(
-                        on("on-nothing on example-edge-2", "Uses a missing connection"),
+                        on("on-nothing certificate on example-edge-2", "Uses a missing connection"),
                         presses=("infrastructure.resource.update",),
                     ),
                 ),

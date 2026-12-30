@@ -190,7 +190,7 @@
           },
           "failure_log_identity": {
             "default": "",
-            "description": "The age identity that opens a failed run's sealed failure logs, and nothing else.",
+            "description": "An age key that opens the logs of failed runs.",
             "type": "string",
             "x-go-name": "FailureLogIdentity",
             "x-go-type": "secret.Value",
@@ -221,7 +221,7 @@
         "description": "The settings a connection of the git_repository shape arrives with.",
         "properties": {
           "read_token": {
-            "description": "HQ's token that only reads, which a server is handed to fetch its files with.",
+            "description": "The read-only token, which servers use to fetch their files.",
             "type": "string",
             "x-go-name": "ReadToken",
             "x-go-type": "secret.Value",
@@ -248,7 +248,7 @@
             }
           },
           "write_token": {
-            "description": "HQ's token that also writes, which no server is given.",
+            "description": "The token that can also write. No server gets it.",
             "type": "string",
             "x-go-name": "WriteToken",
             "x-go-type": "secret.Value",
@@ -291,6 +291,7 @@
             }
           },
           "username": {
+            "description": "The user to sign in as.",
             "type": "string",
             "x-go-name": "Username",
             "x-oapi-codegen-extra-tags": {
@@ -310,6 +311,7 @@
         "description": "The settings a connection of the oauth_client shape arrives with.",
         "properties": {
           "client_id": {
+            "description": "The OAuth client's ID.",
             "type": "string",
             "x-go-name": "ClientID",
             "x-oapi-codegen-extra-tags": {
@@ -339,6 +341,7 @@
         "description": "The settings a connection of the s3_bucket shape arrives with.",
         "properties": {
           "access_key_id": {
+            "description": "The access key's ID.",
             "type": "string",
             "x-go-name": "AccessKeyID",
             "x-oapi-codegen-extra-tags": {
@@ -393,7 +396,7 @@
             }
           },
           "host_key": {
-            "description": "The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says.",
+            "description": "The machine's host key, from its /etc/ssh/ssh_host_ed25519_key.pub.",
             "type": "string",
             "x-go-name": "HostKey",
             "x-oapi-codegen-extra-tags": {
@@ -410,7 +413,7 @@
           },
           "machine": {
             "default": "",
-            "description": "The machine a runner transport reaches, by its name in HQ.",
+            "description": "For a playbook login: the machine it signs in to, by its name in HQ.",
             "type": "string",
             "x-go-name": "Machine",
             "x-oapi-codegen-extra-tags": {
@@ -427,7 +430,7 @@
           },
           "profile": {
             "default": "",
-            "description": "The privilege profile a runner transport's login is: read, or a procedure's privilege.",
+            "description": "For a playbook login: read, or the privilege its playbooks name.",
             "type": "string",
             "x-go-name": "Profile",
             "x-oapi-codegen-extra-tags": {
@@ -436,7 +439,7 @@
           },
           "role": {
             "default": "",
-            "description": "What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through.",
+            "description": "caddy where HQ manages Caddy, or runner for playbooks.",
             "type": "string",
             "x-go-name": "Role",
             "x-oapi-codegen-extra-tags": {
@@ -444,7 +447,7 @@
             }
           },
           "user": {
-            "description": "The account to sign in as: hq-controller on a server HQ gives certificates and sites.",
+            "description": "The account to sign in as: hq-controller where HQ manages Caddy.",
             "type": "string",
             "x-go-name": "User",
             "x-oapi-codegen-extra-tags": {

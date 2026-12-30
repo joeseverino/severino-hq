@@ -24,7 +24,8 @@ import (
 // with the controller's own key (pocket_id_key.go), never the sign-in client
 // or a secret, and its token is asked for Pocket ID's API with the scopes HQ
 // declares (PocketIDScope) alone. Pocket ID refuses this client the grants of
-// its own API (protectBuiltInAPI), so HQ can reach only its own.
+// its own API (protectBuiltInAPI), so HQ can reach only its own. The callback
+// URLs of a sign-in proxy's client are written with a token of their own.
 
 const (
 	// Pocket ID answers at most this many items a page.
@@ -113,26 +114,72 @@ func (r *Registry) pocketIDAt(issuer, token string) *pocketidapi.ClientWithRespo
 // client registered by that id holds the key that signed it.
 var errPocketIDUnregistered = errors.New("HQ's key is not one Pocket ID takes")
 
-// pocketIDToken is a client-credentials token for Pocket ID's own API, read
-// once a sweep, the manager client proved by an assertion signed with the
-// manager's key (pocketIDManagerKey), never a secret.
-func (r *Registry) pocketIDToken(ctx context.Context, key pocketIDManagerKey, manager, issuer string) (string, error) {
-	needs := fmt.Sprintf("the client %s must hold %s As itself on Pocket ID's API", manager, runtime.PocketIDManagerScopes)
-	token, err := r.clientCredentials(ctx, "Pocket ID", issuer+" "+manager, issuer+"/api/oidc/token", needs, pocketIDSaid, func() (url.Values, error) {
+// errPocketIDUnpermitted is Pocket ID refusing a token of a scope the manager
+// does not hold.
+var errPocketIDUnpermitted = errors.New("HQ's manager client lacks a permission in Pocket ID")
+
+// pocketIDToken is a client-credentials token for scope on Pocket ID's own
+// API, read once a sweep, the manager client proved by an assertion signed
+// with the manager's key (pocketIDManagerKey), never a secret.
+func (r *Registry) pocketIDToken(ctx context.Context, key pocketIDManagerKey, manager, issuer string, scope runtime.PocketIDScope) (string, error) {
+	needs := fmt.Sprintf("the client %s must hold %s As itself on Pocket ID's API", manager, scope)
+	token, err := r.clientCredentials(ctx, "Pocket ID", issuer+" "+manager+" "+string(scope), issuer+"/api/oidc/token", needs, pocketIDSaid, func() (url.Values, error) {
 		assertion, err := key.assertion(ctx, r.Now())
 		return url.Values{
 			"client_id":             {manager},
 			"client_assertion_type": {pocketIDAssertionType},
 			"client_assertion":      {assertion},
 			"resource":              {issuer + "/api"},
-			"scope":                 {string(runtime.PocketIDManagerScopes)},
+			"scope":                 {string(scope)},
 		}, err
 	})
 	// An unknown client or key is invalid_client, 401 (RFC 6749 5.2).
 	if httpStatus(err) == http.StatusUnauthorized {
 		return "", errPocketIDUnregistered
 	}
+	// The token endpoint refuses in the form of RFC 6749 5.2, never in problem JSON.
+	var said struct {
+		Error string `json:"error"`
+	}
+	if refused := refusedBy(err); refused != nil && json.Unmarshal(refused.Body, &said) == nil && said.Error == "invalid_scope" {
+		return "", errPocketIDUnpermitted
+	}
 	return token, err
+}
+
+// pocketIDCallbacks makes each client's callback URLs the declared list where
+// they differ, with a token that may write clients and nothing else, and is
+// the clients it wrote. Without that permission it writes nothing, which it
+// says only where a declared address is missing. Only a client that holds a
+// sign-in proxy's addresses and no other is written, whatever was declared, so
+// the web process can move no other client's sign-in.
+func (r *Registry) pocketIDCallbacks(ctx context.Context, key pocketIDManagerKey, spec runtime.PocketIDAPISpec, clients map[string]pocketidapi.ClientWithAllowedGroupsDto) (wrote []string, unpermitted bool, err error) {
+	declared := runtime.CallbacksFrom(ctx)
+	for _, id := range slices.Sorted(maps.Keys(declared)) {
+		want, held := slices.Sorted(slices.Values(declared[id])), slices.Sorted(slices.Values(deref(clients[id].CallbackURLs)))
+		if len(held) == 0 || slices.Equal(held, want) || slices.ContainsFunc(slices.Concat(held, want), otherSignIn) {
+			continue
+		}
+		token, err := r.pocketIDToken(ctx, key, spec.Manager, spec.Issuer, runtime.PocketIDClientScope)
+		if errors.Is(err, errPocketIDUnpermitted) {
+			unpermitted = unpermitted || slices.ContainsFunc(want, func(address string) bool { return !slices.Contains(held, address) })
+			continue
+		}
+		if err != nil {
+			return wrote, false, err
+		}
+		if _, err := json200(r.pocketIDAt(spec.Issuer, token).PATCHApiAdminClientsIDWithResponse(ctx, id, pocketidapi.PATCHApiAdminClientsIDJSONRequestBody{CallbackURLs: &want})); err != nil {
+			return wrote, false, err
+		}
+		wrote = append(wrote, id)
+	}
+	return wrote, unpermitted, nil
+}
+
+// otherSignIn is whether a callback URL is any but a sign-in proxy's own.
+func otherSignIn(address string) bool {
+	at, err := url.Parse(address)
+	return err != nil || at.Scheme != "https" || at.Host == "" || at.RequestURI() != "/oauth2/callback"
 }
 
 // pocketIDFind is the one API whose resource is HQ's, or none.
@@ -311,13 +358,15 @@ func pocketIDUnusable(applied runtime.PocketIDAPIStatus, unusable *errPocketIDSi
 		Unusable: unusable.said, KeyCommand: unusable.command,
 	}, applied)
 	said := "HQ's manager key cannot be used: " + unusable.said + "."
-	return Result{Changed: status.Unusable != applied.Unusable, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "KeyUnusable", said)}, Message: said}
+	return degraded(status.Unusable != applied.Unusable, status, "KeyUnusable", said)
 }
 
 // pocketIDReconcile makes HQ's API as declared: made where Pocket ID has none,
 // its permission list replaced when it differs, and each grant written where
 // it differs, a client the last apply granted and the declaration no longer
-// names keeping only own_device.
+// names keeping only own_device. A sign-in proxy's client takes the callback
+// URLs declared for it last (pocketIDCallbacks), so one that fails leaves the
+// rest applied.
 // It signs as the manager with the manager's key (pocketIDManagerKeyOf), and
 // reports that key's public half and what holds it, which the operator
 // registers; until Pocket ID takes it, it writes nothing and says so. A key
@@ -337,7 +386,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 	// What Pocket ID was last read to hold is kept until it is read again.
 	keyed := pocketIDCarried(runtime.PocketIDAPIStatus{Accepted: applied.Accepted, Granted: applied.Granted, KeyID: public.kid, PublicKey: string(public.jwk), HeldBy: public.heldBy}, applied)
 	kid := public.kid
-	token, err := r.pocketIDToken(ctx, key, spec.Manager, spec.Issuer)
+	token, err := r.pocketIDToken(ctx, key, spec.Manager, spec.Issuer, runtime.PocketIDManagerScopes)
 	if unusable, ok := errors.AsType[*errPocketIDSigner](err); ok {
 		return pocketIDUnusable(applied, unusable), nil
 	}
@@ -345,11 +394,12 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 		// A key Pocket ID never took is a setup step the operator has not taken
 		// yet, never a fault; one it took and refuses now is.
 		if !applied.Registered || applied.KeyID != kid {
-			return result(kid != applied.KeyID, keyed, "Unregistered", "HQ's manager client is not registered in Pocket ID yet.", ""), nil
+			const said = "HQ's manager client is not registered in Pocket ID yet."
+			return result(kid != applied.KeyID, keyed, "Unregistered", said, said), nil
 		}
 		keyed.Registered, keyed.Refused = true, true
 		said := "Pocket ID took HQ's manager key before and refuses it now. Register it again with the values on the Connections page."
-		return Result{Changed: !applied.Refused, Status: keyed, Conditions: []Condition{condition(runtime.ConditionDegraded, "Refused", said)}, Message: said}, nil
+		return degraded(!applied.Refused, keyed, "Refused", said), nil
 	}
 	if err != nil {
 		return Result{}, err
@@ -462,11 +512,22 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 		return Result{}, err
 	}
 	status = reading.into(status)
+	wrote, unpermitted, err := r.pocketIDCallbacks(ctx, key, spec, clients)
+	for _, id := range wrote {
+		changes = append(changes, "wrote the callback URLs of "+id)
+	}
 	if took {
 		changes = append(changes, "took HQ's key")
 	}
-	if len(changes) == 0 {
-		return result(false, status, "Reconciled", "Up to date.", "Up to date."), nil
+	if err != nil {
+		return degraded(len(changes) > 0, status, "CallbacksUnwritten", "HQ couldn't update the callback URLs of your SSO sites: "+err.Error()), nil
 	}
-	return result(true, status, "Reconciled", "Pocket ID "+strings.Join(changes, "; ")+".", "Pocket ID updated."), nil
+	reason := "Reconciled"
+	if unpermitted {
+		reason = string(runtime.PocketIDCallbacksUnpermitted)
+	}
+	if len(changes) == 0 {
+		return result(false, status, reason, "Up to date.", "Up to date."), nil
+	}
+	return result(true, status, reason, "Pocket ID "+strings.Join(changes, "; ")+".", "Pocket ID updated."), nil
 }

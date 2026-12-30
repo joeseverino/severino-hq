@@ -47,7 +47,7 @@ from .held_answer import (
     serialize_approval,
     stands,
 )
-from .projection import read_once
+from .projection import projected
 from .record_errors import HostRefusal, PolicyError, RecordNotFound, Refused, worded
 from .references import Kind, Reference
 from .refusal_codes import Code
@@ -464,6 +464,14 @@ def _undecided(held: ApprovalRequest) -> Reading:
     return Reading.unmet(detail=f"That request is already {now.get_state_display().lower()}, so nothing was written")
 
 
+@projected
+def _stopped() -> frozenset[Any]:
+    """Which waiting requests an asker the brakes hold now asked for."""
+
+    waiting = ApprovalRequest.objects.filter(agent_access.held_askers(), state=ApprovalRequest.State.PENDING)
+    return frozenset(waiting.values_list("pk", flat=True))
+
+
 # What a held request must be for anyone to decide it, or its asker to take it back.
 DECIDABLE = (Need("request-undecided", _undecided, worded("That request is decided")),)
 # Pausing agents or blocking one stops what it already asked for, not only
@@ -626,14 +634,6 @@ def _decision_link(approval_id: Any, decision: str, refused: Refused | None = No
     press = Press(decision, {"approval_id": str(approval_id)}, name=decision, answered=(refused,))
     link = cast(ActionLink, offer(press, _DECIDER))
     return with_lead(link, leads=decision == APPROVE)
-
-
-def _stopped() -> frozenset[Any]:
-    """Which waiting requests an asker the brakes hold now asked for, one read
-    however many of them are drawn."""
-
-    waiting = ApprovalRequest.objects.filter(agent_access.held_askers(), state=ApprovalRequest.State.PENDING)
-    return read_once("approvals.stopped", lambda: frozenset(waiting.values_list("pk", flat=True)))
 
 
 def _refusal(principal: Principal, held: ApprovalRequest, decision: str) -> Refusal | None:
@@ -818,14 +818,12 @@ def for_audit_event(event) -> ApprovalRequest | None:
     return stored(ApprovalRequest)(event.object_id) if event.object_type == AUDIT_LABEL else None
 
 
+@projected
 def private_requests() -> frozenset[str]:
     """The id of each request whose command's record keeps something private."""
 
-    def read() -> frozenset[str]:
-        held = ApprovalRequest.objects.values_list("pk", "capability")
-        return frozenset(str(pk) for pk, name in held if capabilities.private_in_command(name) is not None)
-
-    return read_once("approvals.private_requests", read)
+    held = ApprovalRequest.objects.values_list("pk", "capability")
+    return frozenset(str(pk) for pk, name in held if capabilities.private_in_command(name) is not None)
 
 
 def baseline_of(resource: ManagedResource) -> dict[str, Any]:

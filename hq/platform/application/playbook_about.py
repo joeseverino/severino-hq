@@ -184,7 +184,7 @@ def change_facts(run: OperationRequest) -> tuple[Fact, ...]:
 
     told = changed_on(run)
     return tuple(
-        Fact(host if len(told) > 1 else "Changes", None, tuple(_line(*line) for line in lines))
+        Fact(host if len(told) > 1 else "Changes", None, tuple(_line(*line) for line in lines), own_row=True)
         for host, lines in told.items()
     )
 

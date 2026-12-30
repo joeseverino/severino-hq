@@ -36,7 +36,7 @@ from .asks import AskedAnswer, asked_read
 from .checks import Need
 from .github_public import RepositoryKey, repository_key
 from .labels import short_commit
-from .projection import iso, read_once
+from .projection import iso, projected
 from .tone import Tone
 lazy from . import derived_inputs, reading_due
 lazy from .app_updates import managed_by
@@ -73,6 +73,7 @@ def seen(outcome: str) -> JobState:
 _REPOSITORY = re.compile(REPOSITORY)
 
 
+@projected
 def owners() -> dict[str, list[RepositoryKey]]:
     """Each opted-in repository as ``owner/name``, by its owner, both sorted.
 
@@ -85,6 +86,12 @@ def owners() -> dict[str, list[RepositoryKey]]:
         if matched := _REPOSITORY.match(key := repository_key(url)):
             found.setdefault(matched[1], set()).add(key)
     return {owner: sorted(found[owner]) for owner in sorted(found)}
+
+
+def covered() -> list[RepositoryKey]:
+    """Each opted-in repository as ``owner/name``."""
+
+    return [name for names in owners().values() for name in names]
 
 
 class Updater(StrEnum):
@@ -106,7 +113,7 @@ class Updater(StrEnum):
 
 
 _UPDATER_WORDS = {
-    Updater.HQ: "HQ's run",
+    Updater.HQ: "HQ",
     Updater.RENOVATE: "Renovate",
     Updater.DEPENDABOT: "Dependabot",
     Updater.NONE: "Off",
@@ -218,13 +225,14 @@ class Run:
 def last_run(repository: str) -> Run | None:
     """The latest run that covered ``repository`` (a URL or ``owner/name``).
 
-    None when no run the reading holds named it. Read once per projection.
+    None when no run the reading holds named it.
     """
 
     key = repository_key(repository)
-    return read_once("dependency_updates.last_runs", _last_runs).get(key) if key else None
+    return _last_runs().get(key) if key else None
 
 
+@projected
 def _last_runs() -> dict[RepositoryKey, Run]:
     latest: dict[RepositoryKey, tuple[datetime, DependencyRunRecord]] = {}
     ended: dict[RepositoryKey, tuple[datetime, DependencyRunRecord]] = {}

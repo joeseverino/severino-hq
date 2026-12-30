@@ -63,7 +63,7 @@ type AdminNotes = Annotated[
 class ContactReviewCommand:
     status: ReviewStatus
     assigned_to: Assignee = ""
-    admin_notes: AdminNotes = ""
+    admin_notes: Annotated[AdminNotes, Field(title="Notes")] = ""
 
 
 class ContactSubmissionRow(TypedDict):

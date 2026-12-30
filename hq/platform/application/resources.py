@@ -23,6 +23,7 @@ from .integration_specs import PAGE_FIELD, SEARCH_FIELD, SORT_FIELD, ResourceSpe
 from .integration_validation import required_capability_names
 from .integrations import held_graph
 from .json_schemas import narrowed, sent_schema
+from .plugins import composition
 from .projection import MAX_PAGE_SIZE, PageScope, answering, paging, projection_scope
 from .record_errors import HostRefusal, RecordNotFound, Refused
 from .refusal_status import next_call
@@ -210,7 +211,12 @@ def resource_registry() -> dict[str, ResourceSpec]:
 
 
 def resource_search_definitions() -> tuple[SearchDefinition, ...]:
-    return tuple(held_graph().search.values())
+    """Every search a resource declares, a disabled section's too, so what holds its
+    words stands before it is enabled and while it is not."""
+
+    providers = (each.integration.resources for each in composition().off)
+    off = (spec.search for provider in providers if provider for spec in provider())
+    return (*held_graph().search.values(), *filter(None, off))
 
 
 def resource_search_capabilities() -> dict[str, tuple[Capability | str, ...]]:

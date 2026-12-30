@@ -59,7 +59,7 @@ class StandardTests(TestCase):
 
     def test_hqs_own_container_is_on_the_host_network_by_design_and_another_is_not(self):
         web = on_the_host_network()
-        with mock.patch("hq.platform.application.containers.standard.own_container", return_value=web):
+        with mock.patch("hq.platform.application.hq_self.own_container", return_value=web):
             own = web.hardening
 
         self.assertEqual(own.state_of("own-network"), INTENDED)

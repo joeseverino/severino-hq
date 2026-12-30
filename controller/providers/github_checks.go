@@ -42,11 +42,13 @@ func githubAside(run githubapi.WorkflowRun) bool {
 }
 
 // githubAsideSuites is the check suites of the runs githubAside sets apart,
-// whose checks are not the repository's word on the commit they ran at.
-func githubAsideSuites(runs []githubapi.WorkflowRun) map[int]bool {
+// and of each dispatched on another branch than the one read, whose checks are
+// not that branch's word on the commit they ran at.
+func githubAsideSuites(runs []githubapi.WorkflowRun, branch string) map[int]bool {
 	suites := map[int]bool{}
 	for _, run := range runs {
-		if githubAside(run) && run.CheckSuiteID != 0 {
+		elsewhere := run.Event == "workflow_dispatch" && run.HeadBranch != branch
+		if (elsewhere || githubAside(run)) && run.CheckSuiteID != 0 {
 			suites[run.CheckSuiteID] = true
 		}
 	}

@@ -1,18 +1,17 @@
 """Dashboard + audit-log views."""
 
-import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import timedelta
 from functools import cached_property
 from itertools import starmap
-from typing import Any, ClassVar, override
+from typing import Any, override
 
 from django import forms
 from django.conf import settings
 from django.contrib.auth.views import LoginView
 from django.http import Http404, HttpResponse, HttpResponseForbidden
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect
 from django.utils.text import get_text_list
 from django.views.generic import FormView, TemplateView, View
 
@@ -29,7 +28,7 @@ from hq.platform.application.agent_access import REMOVE_AGENT, SET_AGENT_ACCESS,
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
 from hq.platform.application.avatars import avatar_of
 from hq.platform.application.capabilities import command_spec
-from hq.platform.application.command_center import command_center
+from hq.platform.application.command_center import Results, command_center, ranked_results, record_results
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.command_targets import CommandTargetOption
 from hq.platform.application.demo import SET_DEMO
@@ -50,12 +49,11 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.search import global_search
 from hq.platform.application.security import Capability, safe_next, web_principal
 from hq.platform.application.short_lists import short_list
-from hq.platform.application.tables import Cell, DataTable, Fact, Piece, Row, RowEditor, quiet
+from hq.platform.application.tables import Cell, DataTable, Fact, Piece, Row, RowEditor, Said, quiet
 from hq.platform.application.tone import Tone
-from hq.platform.application.ui import PageNavigation, PageSection, counted
+from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url
-from hq.platform.application.web_writes import scripted
 from hq.platform.core.templatetags.value_tags import code_spans
 lazy from hq.platform.application import pocket_id_manager, section_choice
 lazy from hq.platform.application.connections import tables as connection_tables
@@ -190,6 +188,11 @@ def access_action(paused: bool) -> PageAction | None:
 def agent_actions(standing: agent_activity.AgentStanding, here: str) -> tuple[PageAction, ...]:
     """What may be done to one agent from its row: let it back in or block it, and remove it."""
 
+    if standing.for_people:
+        sends = {"delegated": "false", "next": here}
+        return _offered(
+            PageAction.of(Press(SET_AGENT_GRANT, standing.identity.client_id, sends=sends, variant="remove"))
+        )
     if not standing.called:
         return ()
     target = {"__target": standing.subject, "next": here}
@@ -210,8 +213,13 @@ def _grant(standing: agent_activity.AgentStanding, here: str) -> PageAction | No
 
     if standing.grant != "none" or not standing.identity.person_key:
         return None
-    sends = {"delegated": "true", "next": here}
-    return PageAction.of(Press(SET_AGENT_GRANT, standing.identity.client_id, sends=sends), primary=True)
+    return _grants(standing.identity.client_id, here, primary=True)
+
+
+def _grants(client: str, here: str, *, primary: bool = False) -> PageAction | None:
+    """The press that grants ``client`` on behalf of the people who sign in through it."""
+
+    return PageAction.of(Press(SET_AGENT_GRANT, client, sends={"delegated": "true", "next": here}), primary=primary)
 
 
 def grant_editor(standing: agent_activity.AgentStanding, form: Any) -> RowEditor | None:
@@ -219,7 +227,7 @@ def grant_editor(standing: agent_activity.AgentStanding, form: Any) -> RowEditor
     while HQ manages its API in Pocket ID and the agent is not blocked."""
 
     identity = standing.identity
-    if identity.person_key or identity.blocked_at or not standing.grant or form is None:
+    if identity.person_key or standing.for_people or identity.blocked_at or not standing.grant or form is None:
         return None
     client = identity.client_id
     held = agent_access.machine_grant(client)
@@ -309,6 +317,8 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
 
     @override
     def get_page_actions(self):
+        if not runs_here(SET_AGENT_GRANT):
+            return ()
         add = agent_guide.dialog(self.request.user)
         return (PageAction(add.title, reverse("agent_add"), primary=True, modal=add),)
 
@@ -377,12 +387,10 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             if standing.devices
         ]
         within = f"In {the_last(agent_activity.RECENT)}"
-        # An audit row names the client, however many people signed it in.
-        by_client = {standing.identity.client_id: standing for standing in self.standings}
         return (
             Section(
                 "Access",
-                self._band(by_client.values()),
+                self._band(),
                 id="agent-access",
                 lede="Every agent call is refused." if paused else "",
                 aside=Cell.toned("Paused", "attention", dot=True)
@@ -398,11 +406,28 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                 aside=within,
             ),
             Section(
+                "Other clients in Pocket ID",
+                agent_tables.clients(
+                    [
+                        (client, name, _offered(_grants(client, here)))
+                        for client, name in agent_activity.ungranted(self.standings)
+                    ]
+                ),
+                id="other-clients",
+                folded=True,
+            )
+            if runs_here(SET_AGENT_GRANT)
+            else None,
+            Section(
                 "Latest entries",
                 History(
                     groups=tuple(
-                        history.HistoryGroup(tuple(history.entries(list(standing.activity.latest))), standing.name)
-                        for standing in by_client.values()
+                        history.HistoryGroup(
+                            tuple(history.entries(list(standing.activity.latest))),
+                            standing.label,
+                            id=agent_tables.entries_id(standing),
+                        )
+                        for standing in self.standings
                         if standing.activity.latest
                     )
                 ),
@@ -418,7 +443,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             self._rules(),
         )
 
-    def _band(self, standings) -> Band:
+    def _band(self) -> Band:
         log = reverse("core:audit_list")
         return Band(
             (
@@ -430,7 +455,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                 ),
                 Fact(
                     f"Refused in {the_last(agent_activity.RECENT)}",
-                    sum(standing.activity.refused for standing in standings),
+                    sum(standing.activity.refused for standing in self.standings),
                     url=with_query(log, {"action": "denied"}),
                 ),
             )
@@ -444,8 +469,8 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                     standing,
                     agent_actions(standing, here),
                     grant_editor(standing, form),
-                    pocket_id_manager.agent_values(standing.identity.client_id, address)
-                    if standing.page and not standing.identity.person_key
+                    pocket_id_manager.agent_values(standing.identity.client_id, address, standing.in_force)
+                    if standing.page and not (standing.identity.person_key or standing.for_people)
                     else (),
                 )
                 for standing in self.standings
@@ -482,7 +507,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
 
 
 # Each group of places a search finds, by its key, with its heading, in the
-# order the page draws them.
+# order of groups that match equally well, records after them.
 DISCOVERY_GROUPS = {
     "estate": "Machines, services and domains",
     "pages": "Pages",
@@ -505,6 +530,12 @@ def _match(item: Mapping[str, Any]) -> Cell:
     return line if again else replace(line, lines=quiet(found))
 
 
+def _group_id(group: Results) -> str:
+    """A group's section id, which holds no dot or underscore as a record's scope may."""
+
+    return group.key.translate(str.maketrans("._", "--"))
+
+
 def _place(item: Any) -> tuple[Cell, ...]:
     """A place a search found: its name, a line of what it is, where its name
     does not say it, and a word or two of state."""
@@ -512,93 +543,50 @@ def _place(item: Any) -> tuple[Cell, ...]:
     return (Cell(item.label, item.url).beside(item.summary, *map(Cell.chip, filter(None, item.badges))),)
 
 
-# What an empty search page offers to start from, each a section whose id is
-# its key: what to do, then where to go.
+# What an empty search page offers to start from: what to do, and where to go.
 STARTING_GROUPS = ("commands", "pages")
-# The palette's order: what to do leads what to read.
-PALETTE_GROUPS = ("estate", "commands", "pages", "connections", "views", "checks")
-# What a search scope's name may hold besides what a fragment id does.
-SCOPE_ID = re.compile(r"[^a-z0-9-]+")
+MESSAGES = "messages"
 
 
 class SearchView(PageMixin, TemplateView):
     page_title = "Search"
     result_limit = 8
-    palette_search_limit = 3
-    palette_search_total_limit = 12
-    palette_result_limit = 25
     palette_group_limit = 5
-    palette_scope_priority: ClassVar[dict[str, int]] = {
-        "records": 0,
-        "projects": 1,
-        "content": 2,
-        "documentation": 3,
-        "assets": 4,
-        "expenses": 5,
-        "receipts": 6,
-        "audit": 100,
-    }
-
-    def _palette_groups(self, discovery, q):
-        remaining = self.palette_result_limit
-        # A group shares the list with the others only once something is asked.
-        group_limit = self.palette_group_limit if q else remaining
-        groups = []
-        for key in PALETTE_GROUPS:
-            label = DISCOVERY_GROUPS[key]
-            items = tuple(item for item in discovery[key] if item.url)[: min(group_limit, remaining)]
-            if items:
-                groups.append({"key": key, "label": label, "items": items})
-                remaining -= len(items)
-            if not remaining:
-                break
-        return groups
-
-    def _palette_search_groups(self, groups):
-        remaining = self.palette_search_total_limit
-        visible = []
-        ordered = sorted(
-            groups,
-            key=lambda group: self.palette_scope_priority.get(group["scope"], 20),
-        )
-        for group in ordered:
-            items = tuple(group["items"][:remaining])
-            if items:
-                visible.append({**group, "items": items})
-                remaining -= len(items)
-            if not remaining:
-                break
-        return visible
+    palette_result_limit = 25
 
     @cached_property
     def q(self) -> str:
         return self.request.GET.get("q", "").strip()
 
-    def _found(self, *, palette: bool = False) -> tuple[dict[str, tuple[Any, ...]], dict[str, Any]]:
-        """The places a search finds, each group's, and the records, no more
-        of them for the header's palette than it draws. With nothing asked,
-        the palette opens on every page as declared, and this page on every
-        command beside them."""
+    def _found(self, *, limit: int, starts: tuple[str, ...]) -> tuple[tuple[Results, ...], int]:
+        """What a search finds, its best group first, no more than ``limit``
+        records of one kind, and how many matches there are, each counted once.
+        With nothing asked it is the groups to start from, as declared."""
 
-        principal = web_principal(self.request.user)
-        records: dict[str, Any] = {"groups": [], "total": 0}
-        places = command_center(self.q, principal=principal)
-        if not self.q:
-            starts = ("pages",) if palette else STARTING_GROUPS
-            places = {**dict.fromkeys(DISCOVERY_GROUPS, ()), **{key: places[key] for key in starts}}
-        if len(self.q) >= (2 if palette else 1):
-            records = global_search(
-                self.q,
-                principal=principal,
-                limit_per_scope=self.palette_search_limit if palette else self.result_limit,
-                found=frozenset(item.url for item in places["estate"]),
-            )
-        return places, records
-
-    def _matches(self, places: Mapping[str, tuple[Any, ...]], records: Mapping[str, Any]) -> int:
-        """Every match, each counted once, that the page or the palette shows a part of."""
-
-        return (sum(map(len, places.values())) if self.q else 0) + records["total"]
+        principal, q = web_principal(self.request.user), self.q
+        # One scope, so records search and discovery share the machine and
+        # connection reads they both make.
+        with projection_scope():
+            places = command_center(q, principal=principal)
+            groups = [Results(key, label, places[key]) for key, label in DISCOVERY_GROUPS.items() if q or key in starts]
+            if not q:
+                return ranked_results(groups, q), 0
+            matches = sum(map(len, places.values()))
+            # One letter begins too many records' words to be a search of them.
+            if len(q) > 1:
+                records = global_search(
+                    q,
+                    principal=principal,
+                    limit_per_scope=limit,
+                    found=frozenset(item.url for item in places["estate"]),
+                )
+                groups += record_results(records)
+                matches += records["total"]
+        if is_on("hq.contacts"):
+            messages = inbox.search(q, limit=limit, reader=principal)
+            groups.append(Results(MESSAGES, "Messages", tuple(map(inbox.option, messages)), messages))
+            matches += len(messages)
+        return ranked_results(groups, q), matches
 
     @override
     def get(self, request, *args, **kwargs):
@@ -607,93 +595,54 @@ class SearchView(PageMixin, TemplateView):
         return super().get(request, *args, **kwargs)
 
     def _palette(self) -> dict[str, Any]:
-        """The header's search: the few of each group it draws, the estate leading records."""
+        """The header's search: the first few of each group, or every page while nothing is asked."""
 
-        # One scope, so records search and discovery share the machine and
-        # connection reads they both make.
-        with projection_scope():
-            places, records = self._found(palette=True)
-        groups = self._palette_groups(places, self.q)
-        found = self._palette_search_groups(records["groups"])
+        found, matches = self._found(limit=self.palette_group_limit, starts=("pages",))
+        most = self.palette_group_limit if self.q else self.palette_result_limit
+        remaining, groups = self.palette_result_limit, []
+        for group in found:
+            items = tuple(item for item in group.options if item.url)[: min(most, remaining)]
+            remaining -= len(items)
+            if items:
+                groups.append({"key": _group_id(group), "label": group.label, "items": items})
         return {
             "q": self.q,
-            "palette_estate": [group for group in groups if group["key"] == "estate"],
-            "palette_groups": [group for group in groups if group["key"] != "estate"],
-            "palette_search_groups": found,
-            "palette_count": sum(len(group["items"]) for group in (*groups, *found)),
-            "match_total": self._matches(places, records),
+            "palette_groups": groups,
+            "palette_count": self.palette_result_limit - remaining,
+            "match_total": matches,
         }
 
     @override
     def body(self):
-        with projection_scope():
-            places, records = self._found()
-        contacts = (
-            inbox.search(self.q, limit=self.result_limit, reader=web_principal(self.request.user))
-            if self.q and is_on("hq.contacts")
-            else []
-        )
-        total = self._matches(places, records) + len(contacts)
-        results = self._results(records["groups"], contacts)
+        found, matches = self._found(limit=self.result_limit, starts=STARTING_GROUPS)
         return (
             Filters(
                 search="Find anything",
                 query=self.q,
                 asks=True,
-                says=counted(total, "match", "matches") if total else None,
+                says=counted(matches, "match", "matches") if matches else None,
             ),
-            # Each place by the name a person knows it by, one line of what it
-            # is and a word of state.
-            *(
-                Section(
-                    label,
-                    short_list(
-                        "",
-                        map(_place, places[key]),
-                    ),
-                    id=key,
-                )
-                for key, label in DISCOVERY_GROUPS.items()
-            ),
-            # A way to each group of results, over them, once there are two.
-            Piece(
-                Partial.PAGE_NAVIGATION,
-                {
-                    "navigation": PageNavigation(
-                        tuple(PageSection(each.id, each.heading) for each in results), label="Result groups"
-                    )
-                },
-                words="Result groups",
-            )
-            if len(results) > 1
-            else None,
-            *results,
-            Empty("Nothing matches.") if self.q and not total else None,
+            *map(self._section, found),
+            Empty("Nothing matches.") if self.q and not matches else None,
         )
 
-    def _results(self, groups: list[dict], contacts: list) -> list[Section]:
-        """A section of record rows for each group that found something, the messages last."""
+    def _section(self, group: Results) -> Section:
+        """A group on the page: a place by its name, what it is and a word of
+        state; a record by its title, over where the words were found."""
 
-        audit = with_query(reverse("core:audit_list"), {"q": self.q})
-        sections = [
-            Section(
-                group["label"],
-                short_list(
-                    "",
-                    # An audit entry has no page of its own: its row opens the log at the same search.
-                    ((_match({**item, "url": item["url"] or audit}), item["timestamp"]) for item in group["items"]),
-                ),
-                id=f"scope-{SCOPE_ID.sub('-', group['scope'].lower()).strip('-')}",
+        more = None
+        rows: Iterable[tuple[Said, ...]]
+        if group.key == MESSAGES:
+            rows = map(inbox.line, group.rows)
+            more = Linked("Search messages", with_query(reverse("contacts:list"), {"q": self.q}))
+        elif group.rows:
+            rows = (
+                (_match({**row, "url": option.url}), row["timestamp"])
+                for row, option in zip(group.rows, group.options, strict=True)
             )
-            for group in groups
-            if group["count"]
-        ]
-        if contacts:
-            every = Linked("Search messages", with_query(reverse("contacts:list"), {"q": self.q}))
-            sections.append(
-                Section("Messages", short_list("", map(inbox.line, contacts)), id="scope-contacts", more=every)
-            )
-        return sections
+        else:
+            rows = map(_place, group.options)
+        return Section(group.label, short_list("", rows), id=_group_id(group), more=more)
 
 
 class ConnectionPageView(PageMixin, TemplateView):
@@ -721,10 +670,24 @@ class ConnectionPageView(PageMixin, TemplateView):
         # asks for those that are due once it is showing.
         return PageVisit("page", "connection") if worth_asking("page", "connection") else None
 
+    def _address(self) -> tuple[Fact, ...] | Cell:
+        """What HQ holds of the public address this request's link crosses from, asking no one."""
+
+        peering, principal = self.request_path.connection.peering, web_principal(self.request.user)
+        address = peering.address if peering and peering.public else ""
+        try:
+            return address_facts(address, stored_address(address, principal=principal))
+        except Exception as error:  # noqa: BLE001 - every failure is said in the one refusal shape, a denial recorded
+            recorded = principal if ADDRESS_DENIALS.admits(actor=principal.actor, capability=LOOK_UP_ADDRESS) else None
+            return Cell(refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).said, muted=True)
+
+    regions = frozendict({"public_address": _address})
+
     @override
     def body(self):
         checks = estate_security_checks(connection_catalog(principal=web_principal(self.request.user)))
-        return tuple(connection_tables.panel(self.request_path, checks, connected(self.request.user.pk or 0)))
+        address = self.asked("public_address", "Show details", "Couldn't load details.")
+        return connection_tables.panel(self.request_path, checks, connected(self.request.user.pk or 0), address)
 
 
 class HQView(PageMixin, TemplateView):
@@ -741,9 +704,8 @@ class HQView(PageMixin, TemplateView):
 
     @override
     def status(self):
-        tone, said = self.hq.status
-        first = f"#hq-{self.hq.parts[0]}-heading" if self.hq.parts else ""
-        return (Cell.toned(said, tone, "#problems-here" if self.problems() else first),)
+        tone, said, url = self.hq.status
+        return (Cell.toned(said, tone, url),)
 
     @override
     def problems(self):
@@ -837,49 +799,11 @@ ADDRESS_DENIALS = RowCap(
 )
 
 
-def lookup_action(address: str, reading: Any) -> dict[str, PageAction | None]:
-    """The fragment's press that looks ``address`` up, or again beside its ``reading``."""
-
-    mode = AGAIN if reading else FIRST
-    return {"lookup": PageAction.of(Press(LOOK_UP_ADDRESS, sends={"address": address}, variant=mode))}
-
-
-class PublicAddressView(View):
-    """What the public internet says about one address, as a fragment: what
-    HQ already holds, asking no one. Its press asks again (``AddressFragmentLookUpView``)."""
-
-    template_name = "core/_public_address.html"
-
-    def get(self, request):
-        address = request.GET.get("address", "")
-        context = {"address": address, "reading": None}
-        principal = web_principal(request.user)
-        try:
-            context["reading"] = reading = stored_address(address, principal=principal)
-            context["facts"] = address_facts(reading) if reading else ()
-        except Exception as error:  # noqa: BLE001 - every failure is said in the one refusal shape, a denial recorded
-            recorded = principal if ADDRESS_DENIALS.admits(actor=principal.actor, capability=LOOK_UP_ADDRESS) else None
-            context["failure"] = refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).said
-        return render(request, self.template_name, context | lookup_action(address, context["reading"]))
-
-
 class AddressLookUpView(CommandPress):
-    """Ask the public internet about one address again, storing what it says,
-    then back to the page it was asked from."""
+    """Ask the public internet about one address, storing what it says, then
+    back to the page it was asked from."""
 
     submits = LOOK_UP_ADDRESS
+    runs = ((LOOK_UP_ADDRESS, FIRST), (LOOK_UP_ADDRESS, AGAIN))
     fixed = frozendict({"refresh": "true"})
     success_url_name = "connection"
-
-
-class AddressFragmentLookUpView(AddressLookUpView):
-    """The public-address fragment's own look-up: its script is answered with
-    the fragment, which the page it was pressed on loads on its own."""
-
-    runs = ((LOOK_UP_ADDRESS, FIRST), (LOOK_UP_ADDRESS, AGAIN))
-
-    @override
-    def went_to(self, answer):
-        if scripted(self.request):
-            return with_query(reverse("tool_public_address"), {"address": self.request.POST.get("address", "")})
-        return super().went_to(answer)

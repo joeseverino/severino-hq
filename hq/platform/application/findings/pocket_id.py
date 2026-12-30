@@ -9,6 +9,8 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters.pocket_id import (
     API_RECORD as POCKET_ID_API,
     BUILT_IN_POLICY,
+    CALLBACK_SCOPE,
+    CALLBACKS_UNPERMITTED,
     PocketIDAPIStatus,
     PocketIDClient,
     PocketIDPolicy,
@@ -17,6 +19,7 @@ from hq.domains.control_plane.provider_adapters.pocket_id import (
 from hq.platform.core import sign_in_key
 
 from .. import agent_access
+from ..conditions import holding
 from ..labels import capfirst
 from ..moments import when_exact
 from ..projection import projected
@@ -171,9 +174,12 @@ def pocket_id_roles(status: PocketIDAPIStatus) -> tuple[tuple[str, PocketIDClien
     return ((POCKET_ID_SIGN_IN, status.sign_in_client), (POCKET_ID_MANAGER, status.manager_client))
 
 
-def pocket_id_left(status: PocketIDAPIStatus, sign_in: sign_in_key.Standing) -> tuple[PocketIDLeft, ...]:
+def pocket_id_left(
+    status: PocketIDAPIStatus, sign_in: sign_in_key.Standing, *, unpermitted: bool
+) -> tuple[PocketIDLeft, ...]:
     """Everything left to set in Pocket ID, by its owner: HQ's sign-in client
-    (held to ``sign_in``, the key HQ signs in with now), its manager client,
+    (held to ``sign_in``, the key HQ signs in with now), its manager client
+    (``unpermitted`` where a site's callback URL waits on a permission of its),
     the default policy, then each agent's own policy."""
 
     if not status.read:
@@ -191,6 +197,15 @@ def pocket_id_left(status: PocketIDAPIStatus, sign_in: sign_in_key.Standing) -> 
                 *_pocket_id_replay(client, subject, owner),
                 *_pocket_id_secrets(client, subject, owner),
             ]
+    if unpermitted:
+        step = Do(
+            "On the client's Access tab, open Advanced, choose Pocket ID, select this permission As itself, and press "
+            "Save access. HQ needs it to let people sign in to your SSO sites.",
+            value=CALLBACK_SCOPE.api,
+            label="Permission",
+        )
+        claim = "Some SSO sites can't sign people in"
+        found.append(PocketIDLeft("manager:callbacks", POCKET_ID_MANAGER, claim, (step,), drifted=False))
     found += _pocket_id_claims(status.policy, "default-policy", POCKET_ID_DEFAULT_POLICY)
     for agent in status.agents:
         found += _pocket_id_claims(agent.policy, f"agent:{agent.client}", f"{agent.client}'s claim-mapping policy")
@@ -216,7 +231,8 @@ def pocket_id_reading() -> PocketIDReading | None:
     if resource is None:
         return None
     status = agent_access.applied(resource)
-    return PocketIDReading(resource, status, pocket_id_left(status, sign_in_key.standing()))
+    unpermitted = any(each.get("reason") == CALLBACKS_UNPERMITTED for each in holding(resource.conditions))
+    return PocketIDReading(resource, status, pocket_id_left(status, sign_in_key.standing(), unpermitted=unpermitted))
 
 
 def _pocket_id_drifted(estate: FindingEstate) -> tuple[Finding, ...]:

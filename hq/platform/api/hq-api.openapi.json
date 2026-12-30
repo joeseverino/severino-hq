@@ -5399,6 +5399,11 @@
         },
         "type": "object"
       },
+      "AcceptedReason": {
+        "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+        "title": "Reason",
+        "type": "string"
+      },
       "ActionLink": {
         "additionalProperties": false,
         "description": "One safe route from observed state to an existing HQ use case.",
@@ -7028,7 +7033,7 @@
                 "$ref": "#/components/schemas/AssetInfrastructure",
                 "default": "",
                 "maxLength": 300,
-                "title": "This is"
+                "title": "Tracked in HQ as"
               },
               "item_name": {
                 "$ref": "#/components/schemas/AssetName",
@@ -7676,7 +7681,7 @@
               "infrastructure": {
                 "$ref": "#/components/schemas/AssetInfrastructure",
                 "maxLength": 300,
-                "title": "This is"
+                "title": "Tracked in HQ as"
               },
               "item_name": {
                 "$ref": "#/components/schemas/AssetName",
@@ -7842,7 +7847,7 @@
         "description": "One row of the log: what was done to what, and by whom.",
         "properties": {
           "action": {
-            "description": "What was done: `created`, `updated`, `deleted`, `login`, `logout`, `login_failed`, `uploaded`, `exported`, `imported`, `done`, `failed`, `settings_changed`, `viewed`, `denied` or `observed`.",
+            "description": "What was done: `created`, `updated`, `deleted`, `login`, `logout`, `login_failed`, `uploaded`, `exported`, `imported`, `done`, `problem_found`, `failed`, `settings_changed`, `viewed`, `denied` or `observed`.",
             "type": "string"
           },
           "action_label": {
@@ -8548,7 +8553,7 @@
               "ends_on": {
                 "$ref": "#/components/schemas/CalendarEntryEndsOn",
                 "default": null,
-                "title": "Until day",
+                "title": "Last day",
                 "x-hq-rules": [
                   "It cannot end before it starts."
                 ]
@@ -8662,7 +8667,7 @@
         "title": "Calendar entry ends on"
       },
       "CalendarEntryInterval": {
-        "description": "2 with weekly is every other week. The gap between repeats.",
+        "description": "2 for every other week. The gap between repeats.",
         "maximum": 366,
         "minimum": 1,
         "type": "integer"
@@ -8747,7 +8752,7 @@
               },
               "ends_on": {
                 "$ref": "#/components/schemas/CalendarEntryEndsOn",
-                "title": "Until day",
+                "title": "Last day",
                 "x-hq-rules": [
                   "It cannot end before it starts."
                 ]
@@ -8825,7 +8830,7 @@
         "type": "string"
       },
       "CalendarEntryWeekdays": {
-        "description": "Weekly only. The days of the week it falls on, Monday as 0. Empty otherwise.",
+        "description": "The days of the week a weekly one falls on, Monday as 0. Empty otherwise.",
         "items": {
           "enum": [
             0,
@@ -9862,7 +9867,7 @@
       },
       "ChallengesCleared": {
         "additionalProperties": false,
-        "description": "The left-over challenge records whose deletion was asked for.",
+        "description": "The leftover challenge records whose deletion was asked for.",
         "properties": {
           "message": {
             "$ref": "#/components/schemas/CallMessage"
@@ -11925,7 +11930,8 @@
             "description": "A field left out keeps its value.",
             "properties": {
               "admin_notes": {
-                "$ref": "#/components/schemas/AdminNotes"
+                "$ref": "#/components/schemas/AdminNotes",
+                "title": "Notes"
               },
               "assigned_to": {
                 "$ref": "#/components/schemas/Assignee"
@@ -12236,13 +12242,13 @@
             "description": "The container and the hardening check whose fix to propose.",
             "properties": {
               "address": {
-                "description": "The container, as `machine:container`.",
+                "description": "Such as docker-host-01:immich.",
                 "maxLength": 200,
                 "pattern": "^[^:\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+:[^:\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+$",
                 "type": "string"
               },
               "check": {
-                "description": "The check it fails, by its id.",
+                "description": "Such as not-privileged.",
                 "maxLength": 60,
                 "pattern": "^[a-z][a-z-]*$",
                 "type": "string"
@@ -13156,7 +13162,7 @@
       },
       "ContentSaved": {
         "additionalProperties": false,
-        "description": "The content item as saved, and whether the call created it.",
+        "description": "The writeup or page as saved, and whether the call created it.",
         "properties": {
           "content": {
             "$ref": "#/components/schemas/ContentRecord"
@@ -13367,7 +13373,7 @@
         "type": "object"
       },
       "ContentUpdateTarget": {
-        "description": "The content item, by its slug.",
+        "description": "The writeup or page, by its slug.",
         "examples": [
           "example-slug"
         ],
@@ -14289,19 +14295,6 @@
         },
         "type": "object"
       },
-      "DeclaredHostUnitSpec": {
-        "properties": {
-          "kind": {
-            "const": "host.unit",
-            "description": "What type of record it is.",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/HostUnitSpec"
-          }
-        },
-        "type": "object"
-      },
       "DeclaredMachineSpec": {
         "properties": {
           "kind": {
@@ -14697,11 +14690,11 @@
         "type": "string"
       },
       "DocNotes": {
-        "description": "No runbook text or secrets. Notes for the index only.",
+        "description": "Keep runbook text and secrets out of these notes. Notes for the index only.",
         "type": "string"
       },
       "DocSensitivity": {
-        "description": "Restricted docs never reach an agent. Who may read it.",
+        "description": "Agents see only public and internal docs. Who may read it.",
         "enum": [
           "public",
           "internal",
@@ -14822,7 +14815,7 @@
               "last_reviewed": {
                 "$ref": "#/components/schemas/LastReviewed",
                 "default": null,
-                "title": "Last changed"
+                "title": "Last reviewed"
               },
               "notes": {
                 "$ref": "#/components/schemas/DocNotes",
@@ -14910,6 +14903,7 @@
                 "default": "",
                 "description": "The system or service it is about.",
                 "maxLength": 120,
+                "title": "System",
                 "type": "string"
               },
               "title": {
@@ -15362,7 +15356,7 @@
                 "title": "Confirm the delete"
               },
               "manifest": {
-                "description": "The documentation records to sync, one per doc.",
+                "description": "JSON, as the API reference shows it. The documentation records to sync, one per doc.",
                 "items": {
                   "$ref": "#/components/schemas/ManifestEntry"
                 },
@@ -15543,7 +15537,7 @@
               },
               "last_reviewed": {
                 "$ref": "#/components/schemas/LastReviewed",
-                "title": "Last changed"
+                "title": "Last reviewed"
               },
               "notes": {
                 "$ref": "#/components/schemas/DocNotes",
@@ -15622,6 +15616,7 @@
               "system_service": {
                 "description": "The system or service it is about.",
                 "maxLength": 120,
+                "title": "System",
                 "type": "string"
               },
               "title": {
@@ -16348,7 +16343,7 @@
         "type": "string"
       },
       "ExpenseAbout": {
-        "description": "If no related record says. The record it was for, as a `type:key` reference; empty for none.",
+        "description": "Only if no record above covers it. The record it was for, as a `type:key` reference; empty for none.",
         "type": "string",
         "x-hq-reference": {
           "field": "about",
@@ -16422,7 +16417,7 @@
                 "$ref": "#/components/schemas/ExpenseAbout",
                 "default": "",
                 "maxLength": 300,
-                "title": "Also for"
+                "title": "For"
               },
               "business_purpose": {
                 "$ref": "#/components/schemas/BusinessPurpose",
@@ -17104,7 +17099,7 @@
               "about": {
                 "$ref": "#/components/schemas/ExpenseAbout",
                 "maxLength": 300,
-                "title": "Also for"
+                "title": "For"
               },
               "business_purpose": {
                 "$ref": "#/components/schemas/BusinessPurpose",
@@ -17976,7 +17971,7 @@
               "reason": {
                 "description": "The reason it is open, in one line. HQ adds its full stop.",
                 "examples": [
-                  "People read their notes there."
+                  "Reverse proxy to the wiki."
                 ],
                 "maxLength": 160,
                 "pattern": "^[A-Za-z0-9][^\\n]{0,158}\\.?$",
@@ -18051,6 +18046,29 @@
         "required": [
           "ok",
           "error"
+        ],
+        "type": "object"
+      },
+      "FormValue": {
+        "additionalProperties": false,
+        "description": "What one input of a form is given.",
+        "properties": {
+          "name": {
+            "description": "The input.",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value as text, `true` or `false` for a boolean.",
+            "maxLength": 1000,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
         ],
         "type": "object"
       },
@@ -18288,6 +18306,39 @@
           "data"
         ],
         "type": "object"
+      },
+      "HardeningCheck": {
+        "enum": [
+          "confined",
+          "health-checked",
+          "memory-limited",
+          "no-devices",
+          "no-docker-socket",
+          "no-new-privileges",
+          "no-powerful-capability",
+          "no-system-path-writable",
+          "not-privileged",
+          "not-root",
+          "own-network",
+          "own-process-namespace",
+          "ports-bound"
+        ],
+        "type": "string",
+        "x-enumDescriptions": {
+          "confined": "Not confined by seccomp and AppArmor",
+          "health-checked": "No health check",
+          "memory-limited": "No memory limit",
+          "no-devices": "Has a host device",
+          "no-docker-socket": "Mounts the Docker socket",
+          "no-new-privileges": "Can gain privileges",
+          "no-powerful-capability": "Has an extra kernel capability",
+          "no-system-path-writable": "Can write a system path",
+          "not-privileged": "Runs privileged",
+          "not-root": "Runs as root",
+          "own-network": "On the host network",
+          "own-process-namespace": "Shares the host's process list",
+          "ports-bound": "Publishes a port on every interface"
+        }
       },
       "HeaderAddressPart": {
         "additionalProperties": false,
@@ -19243,30 +19294,6 @@
         },
         "type": "object"
       },
-      "HostUnitSpec": {
-        "additionalProperties": false,
-        "description": "One unit HQ's release installs, by name, asked only not to have\nfailed, since its unit file is the release's and HQ does not edit it.",
-        "properties": {
-          "failure": {
-            "const": "",
-            "default": "",
-            "description": "The failed state systemd reports for the unit, with its result. A declaration leaves it empty.",
-            "title": "Failure",
-            "type": "string"
-          },
-          "unit": {
-            "description": "The unit's name, as systemd knows it.",
-            "maxLength": 255,
-            "pattern": "^(?:[A-Za-z0-9:_.@-]|\\\\x[0-9a-f]{2})+\\.(?:service|socket|mount|automount|swap|target|path|timer|slice)$",
-            "title": "Unit",
-            "type": "string"
-          }
-        },
-        "required": [
-          "unit"
-        ],
-        "type": "object"
-      },
       "HqImportRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
@@ -19291,6 +19318,7 @@
               "check_only": {
                 "default": false,
                 "description": "Check the import without saving anything.",
+                "title": "Preview",
                 "type": "boolean"
               },
               "projects": {
@@ -19701,7 +19729,7 @@
           "infrastructure": {
             "$ref": "#/components/schemas/AssetInfrastructure",
             "maxLength": 300,
-            "title": "This is"
+            "title": "Tracked in HQ as"
           },
           "item_name": {
             "$ref": "#/components/schemas/AssetName",
@@ -20119,7 +20147,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The Access name, by its hostname.",
+            "description": "The Access hostname, by its name.",
             "examples": [
               "example-slug"
             ],
@@ -20491,10 +20519,6 @@
               {
                 "$ref": "#/components/schemas/DeclaredCloudflareAccessNamesSpec",
                 "title": "Declared cloudflare access names spec"
-              },
-              {
-                "$ref": "#/components/schemas/DeclaredHostUnitSpec",
-                "title": "Declared host unit spec"
               }
             ],
             "description": "The command: the fields its input schema names.",
@@ -20711,10 +20735,6 @@
               {
                 "$ref": "#/components/schemas/DeclaredCloudflareAccessNamesSpec",
                 "title": "Declared cloudflare access names spec"
-              },
-              {
-                "$ref": "#/components/schemas/DeclaredHostUnitSpec",
-                "title": "Declared host unit spec"
               }
             ],
             "description": "A field left out keeps its value.",
@@ -22687,7 +22707,7 @@
             "$ref": "#/components/schemas/ManagedResourceRow/properties/public_effect"
           },
           "spec": {
-            "description": "What HQ expects of it, in the shape its type takes; empty for a type whose settings HQ withholds.",
+            "description": "Its settings, in the shape its type takes; empty for a type whose settings HQ withholds.",
             "type": "object"
           },
           "status": {
@@ -22780,6 +22800,7 @@
           "github.delivery",
           "github.pull_request",
           "github.proposal",
+          "github.workflow",
           "github.deployment",
           "github.firewall_path",
           "portainer.container",
@@ -22809,7 +22830,7 @@
           "caddy.route": "Proxy host",
           "cloudflare.access_names": "Access application names",
           "cloudflare.dns_record": "Public DNS record",
-          "cloudflare.workers_dev": "Worker off workers.dev",
+          "cloudflare.workers_dev": "workers.dev address",
           "cloudflare.zone": "Domain",
           "cloudflare.zone_tls": "Domain TLS settings",
           "github.delivery": "HQ deploys",
@@ -22817,6 +22838,7 @@
           "github.firewall_path": "Firewall path",
           "github.proposal": "Proposed change",
           "github.pull_request": "Pull request",
+          "github.workflow": "Form",
           "host.unit": "HQ unit",
           "machine": "Machine",
           "network": "Network",
@@ -23459,7 +23481,7 @@
         "type": "object"
       },
       "ManagedResourceSpec": {
-        "description": "What HQ expects of it, in the shape its type takes.",
+        "description": "Its settings, as JSON. The API reference lists each type's fields.",
         "type": "object"
       },
       "ManifestArticleDocType": {
@@ -24072,7 +24094,7 @@
         "type": "string"
       },
       "ManifestTopic": {
-        "description": "For site content, its topic in a line.",
+        "description": "For site content, its description in a line.",
         "type": "string"
       },
       "ManifestVaultDocId": {
@@ -25122,7 +25144,7 @@
         "type": "object"
       },
       "OperationAction": {
-        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins`, `merge`, `propose`, `publish` or `save`.",
+        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins`, `merge`, `propose`, `publish`, `save` or `write`.",
         "type": "string"
       },
       "OperationAsked": {
@@ -27170,26 +27192,11 @@
         "properties": {
           "by_design": {
             "additionalProperties": {
-              "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
-              "type": "string"
+              "$ref": "#/components/schemas/AcceptedReason"
             },
-            "description": "Such as {\"not-root\": \"It binds port 53.\"}, each check with its reason.",
+            "description": "Each check its job requires it to fail, by its id, and why, such as It binds port 53.",
             "propertyNames": {
-              "enum": [
-                "confined",
-                "health-checked",
-                "memory-limited",
-                "no-devices",
-                "no-docker-socket",
-                "no-new-privileges",
-                "no-powerful-capability",
-                "no-system-path-writable",
-                "not-privileged",
-                "not-root",
-                "own-network",
-                "own-process-namespace",
-                "ports-bound"
-              ]
+              "$ref": "#/components/schemas/HardeningCheck"
             },
             "title": "Accepted failures",
             "type": "object"
@@ -32246,6 +32253,54 @@
         "title": "Repository",
         "type": "string"
       },
+      "RepositoryFormStartRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The form to send, by its repository and its file, and what each of its inputs is given.",
+            "properties": {
+              "form": {
+                "description": "Such as new-app. Its file's name before `.hq.yml`, a repository's `forms` says each.",
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+                "type": "string"
+              },
+              "repository": {
+                "description": "As owner/name. The repository that holds it.",
+                "maxLength": 140,
+                "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+                "type": "string"
+              },
+              "values": {
+                "default": [],
+                "description": "A value for each input. One left out takes its default.",
+                "items": {
+                  "$ref": "#/components/schemas/FormValue"
+                },
+                "maxItems": 25,
+                "type": "array"
+              }
+            },
+            "required": [
+              "repository",
+              "form"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
       "RepositoryPage": {
         "description": "The repository's page.",
         "type": "string"
@@ -35644,7 +35699,7 @@
             "description": "When it came to stand so, an ISO 8601 date-time; null when unsaid."
           },
           "state": {
-            "description": "Its state in one word: `off`, `drifted`, `under_way`, `degraded`, `pending`, `unseen`, `stale`, `working`, `recorded`, `unread`, `away` or `stopped`.",
+            "description": "Its state in one word: `off`, `drifted`, `under_way`, `degraded`, `pending`, `applying`, `unseen`, `stale`, `working`, `recorded`, `unread`, `away` or `stopped`.",
             "type": "string"
           },
           "tone": {
@@ -36183,6 +36238,7 @@
           "github.pull_request",
           "github.repository",
           "github.webhook",
+          "github.workflow",
           "github.workflow_run",
           "host.boot",
           "host.edge_reboot",
@@ -36250,7 +36306,7 @@
           "cloudflare.redirect": "Redirect",
           "cloudflare.tunnel": "Tunnel",
           "cloudflare.worker": "Worker",
-          "cloudflare.workers_dev": "Worker off workers.dev",
+          "cloudflare.workers_dev": "workers.dev address",
           "cloudflare.zone": "Domain",
           "cloudflare.zone_tls": "Domain TLS settings",
           "dns.reverse": "Reverse DNS",
@@ -36268,20 +36324,21 @@
           "github.pull_request": "Pull request",
           "github.repository": "GitHub repository",
           "github.webhook": "GitHub App webhook",
+          "github.workflow": "Form",
           "github.workflow_run": "GitHub workflow run",
           "host.boot": "Restart check",
-          "host.edge_reboot": "Pending restart on a server",
+          "host.edge_reboot": "Pending restart of other servers",
           "host.filesystem": "Disk space",
           "host.firewall": "Host firewall",
           "host.health": "Host health",
           "host.perimeter": "Open-port test",
-          "host.reboot": "Pending restart",
+          "host.reboot": "Pending restart of HQ's machine",
           "host.rehearsal": "Release rehearsal",
           "host.render_status": "Credentials refresh",
           "host.tailnet_lock": "Tailnet lock",
           "host.unit": "HQ unit",
           "machine": "Machine",
-          "machine.telemetry": "Machine figures",
+          "machine.telemetry": "Machine load",
           "network": "Network",
           "nws.forecast": "Weather forecast",
           "pki.authority": "Certificate authority",
@@ -37550,6 +37607,9 @@
           "status_label": {
             "$ref": "#/components/schemas/TopologyRecord/properties/status_label"
           },
+          "status_url": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/status_url"
+          },
           "subtitle": {
             "$ref": "#/components/schemas/TopologyRecord/properties/subtitle"
           },
@@ -37575,6 +37635,7 @@
           "summary",
           "status",
           "status_label",
+          "status_url",
           "detail",
           "url",
           "kind_key",
@@ -37733,7 +37794,12 @@
           },
           "status_label": {
             "default": "",
-            "description": "How it stands, in the words a page shows beside it.",
+            "description": "How it stands, in the words a page shows beside it: the open problem about it, or how many, if any.",
+            "type": "string"
+          },
+          "status_url": {
+            "default": "",
+            "description": "Where the open problems `status_label` says are shown. Empty when it says none.",
             "type": "string"
           },
           "subtitle": {
@@ -37780,6 +37846,7 @@
           "summary",
           "status",
           "status_label",
+          "status_url",
           "detail",
           "url",
           "kind_key",
@@ -37951,7 +38018,7 @@
         "type": "object"
       },
       "Undoes": {
-        "description": "The publish to undo. By its `operation.id`. The name then points where it did before that publish. Empty for none.",
+        "description": "The publish to undo, by its `operation.id`. The name then points where it did before that publish. Empty for none.",
         "pattern": "^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?$",
         "title": "Undoes",
         "type": "string"
@@ -39665,7 +39732,7 @@
     }
   },
   "info": {
-    "description": "HQ's versioned machine API, over the same capabilities the web UI, CLI and MCP run. Derived from HQ's routes and its capability, resource and domain registries.\n\nWhat `x-hq-effect` says running it does:\n\n- `read`: Changes nothing.\n- `read_request`: Asks for a fresh reading, which the controller takes with its own credentials; changes nothing it reads.\n- `remote_write`: Changes a record in HQ or in a connected service.\n- `infrastructure_change`: Changes a live system HQ manages, such as a DNS record, a proxy route or a container.\n- `destructive`: Stops or deletes something; running it again does not bring it back.",
+    "description": "HQ's versioned machine API, over the same capabilities the web UI, CLI and MCP run. Derived from HQ's routes and its capability, resource and domain registries.\n\nWhat `x-hq-effect` says running it does:\n\n- `read`: Changes nothing.\n- `read_request`: Asks for a fresh reading, which the controller takes with its own credentials; changes nothing it reads.\n- `remote_write`: Changes a record in HQ or in a connected service.\n- `infrastructure_change`: Changes a live system HQ manages, such as a DNS record, a proxy host or a container.\n- `destructive`: Stops or deletes something; running it again does not bring it back.",
     "title": "Severino HQ machine API",
     "version": "2"
   },
@@ -41232,7 +41299,7 @@
             ]
           }
         ],
-        "summary": "Remove a calendar",
+        "summary": "Unsubscribe from a calendar",
         "tags": [
           "hq.calendar"
         ],
@@ -41605,7 +41672,7 @@
             ]
           }
         ],
-        "summary": "Fix hardening check",
+        "summary": "Fix a hardening check",
         "tags": [
           "hq.records"
         ],
@@ -41679,7 +41746,7 @@
             ]
           }
         ],
-        "summary": "Add a content item",
+        "summary": "Add a writeup or page",
         "tags": [
           "hq.content"
         ],
@@ -41753,7 +41820,7 @@
             ]
           }
         ],
-        "summary": "Delete a content item",
+        "summary": "Delete a writeup or page",
         "tags": [
           "hq.content"
         ],
@@ -41827,7 +41894,7 @@
             ]
           }
         ],
-        "summary": "Edit a content item",
+        "summary": "Edit a writeup or page",
         "tags": [
           "hq.content"
         ],
@@ -43481,7 +43548,7 @@
     },
     "/api/v2/capabilities/infrastructure.resource.remove/": {
       "post": {
-        "description": "Delete what this record describes where it runs, then the record in HQ.",
+        "description": "Delete it where it runs, then its record in HQ.",
         "operationId": "infrastructureResourceRemoveV2",
         "parameters": [
           {
@@ -44219,7 +44286,7 @@
             ]
           }
         ],
-        "summary": "Remove left-over challenge records",
+        "summary": "Remove leftover challenge records",
         "tags": [
           "hq.records"
         ],
@@ -44229,7 +44296,7 @@
     },
     "/api/v2/capabilities/infrastructure.zone.tls.update/": {
       "post": {
-        "description": "Raise a domain's encryption mode and minimum TLS version to the strongest another domain uses.",
+        "description": "Match a domain's encryption mode and minimum TLS version to your strongest domain's.",
         "operationId": "infrastructureZoneTlsUpdateV2",
         "parameters": [
           {
@@ -44294,7 +44361,7 @@
             ]
           }
         ],
-        "summary": "Raise a domain's TLS settings",
+        "summary": "Strengthen a domain's TLS settings",
         "tags": [
           "hq.records"
         ],
@@ -44654,7 +44721,7 @@
             ]
           }
         ],
-        "summary": "Choose pins",
+        "summary": "Choose pinned items",
         "tags": [
           "hq.dashboard"
         ],
@@ -45403,6 +45470,81 @@
         "x-hq-effect": "read"
       }
     },
+    "/api/v2/capabilities/repository.form.start/": {
+      "post": {
+        "description": "Start a workflow a repository offers as a form: it writes a change, and HQ merges it once its checks pass.",
+        "operationId": "repositoryFormStartV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositoryFormStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CallUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Start a repository's workflow",
+        "tags": [
+          "hq.forms"
+        ],
+        "x-hq-capability": "repository.form.start",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/section.set/": {
       "post": {
         "description": "Enable or disable a section of HQ for everyone. Its records are kept.",
@@ -45930,7 +46072,7 @@
     },
     "/api/v2/capabilities/tailnet.reach.allow/": {
       "post": {
-        "description": "Allow a connection Tailscale blocks that a reading needs.",
+        "description": "Allow the connections Tailscale blocks when HQ checks a certificate.",
         "operationId": "tailnetReachAllowV2",
         "parameters": [
           {
@@ -45995,7 +46137,7 @@
             ]
           }
         ],
-        "summary": "Allow a blocked Tailscale connection",
+        "summary": "Allow a blocked certificate check",
         "tags": [
           "hq.records"
         ],
@@ -46145,7 +46287,7 @@
             ]
           }
         ],
-        "summary": "Read a page again",
+        "summary": "Refresh a page",
         "tags": [
           "hq.connections"
         ],
@@ -46239,6 +46381,7 @@
                 "receipt.delete",
                 "receipt.update",
                 "report.year_summary.export",
+                "repository.form.start",
                 "section.set",
                 "service.caddyfile.approve",
                 "service.publish",
@@ -47107,7 +47250,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "title": "No date or cost",
+              "title": "Missing a date or cost",
               "type": "boolean"
             },
             "style": "form"
@@ -47423,6 +47566,7 @@
                   "exported",
                   "imported",
                   "done",
+                  "problem_found",
                   "failed",
                   "settings_changed",
                   "viewed",
@@ -47431,7 +47575,7 @@
                 ],
                 "type": "string"
               },
-              "maxItems": 15,
+              "maxItems": 16,
               "minItems": 1,
               "title": "Action",
               "type": "array"
@@ -48433,7 +48577,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "title": "No source document",
+              "title": "No documents",
               "type": "boolean"
             },
             "style": "form"
@@ -50721,7 +50865,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "title": "Active, nothing written yet",
+              "title": "Active, missing a writeup or document",
               "type": "boolean"
             },
             "style": "form"
@@ -50760,7 +50904,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "title": "Updated by HQ's run",
+              "title": "Updated by HQ",
               "type": "boolean"
             },
             "style": "form"
@@ -51976,6 +52120,7 @@
                 "github.delivery",
                 "github.pull_request",
                 "github.proposal",
+                "github.workflow",
                 "github.deployment",
                 "github.firewall_path",
                 "github.account",
@@ -52020,6 +52165,7 @@
                   "github.delivery",
                   "github.pull_request",
                   "github.proposal",
+                  "github.workflow",
                   "github.deployment",
                   "github.firewall_path",
                   "github.account",
@@ -52046,7 +52192,7 @@
                 ],
                 "type": "string"
               },
-              "maxItems": 27,
+              "maxItems": 28,
               "minItems": 1,
               "title": "Type",
               "type": "array"
@@ -54548,6 +54694,12 @@
       "kind": "nav",
       "name": "hq.firewalls",
       "summary": "Firewalls"
+    },
+    {
+      "description": "A change a repository's own workflow writes, started from a form its file declares.",
+      "kind": "nav",
+      "name": "hq.forms",
+      "summary": "Forms"
     },
     {
       "description": "How many machines, services, domains and connections you have, and what renews next.",

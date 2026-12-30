@@ -44,10 +44,11 @@
 //   data-fragment-auto        on a form: sent by the page itself while it
 //                             is showing and the form is in view
 //   data-fragment-entries     a list's parts, answered together, each answer
-//                             an entry Back and Forward answer too
+//                             an entry Back and Forward answer too. One inside
+//                             another is answered with it
 //
-// A search field asks as the reader types, in its list's parts or in the
-// region its form holds.
+// A list's filter bar asks as a choice is made and once typing pauses. A
+// search anywhere else asks as it is typed, in the region its form holds.
 //
 // A button that posts a form from outside it (`{% button %}` with `post`) needs none of
 // these: it is answered in the nearest region with an id it sits in that is
@@ -159,11 +160,16 @@ const hqFragment = (() => {
     }
   };
 
+  // A question HQ never answers (a network that went away takes the answer
+  // with it, and nothing says so) ends here, so what waits for its turn at the
+  // address is asked. A write is never ended: it may have acted.
+  const UNANSWERED_MS = 60_000;
   const read = async (url, { name, method, body, signal, validator }) => {
     const headers = {};
     if (name) headers["X-Fragment"] = name;
     if (validator) headers["If-None-Match"] = validator;
-    const response = await hqFetch(url, { method, body, headers, signal, credentials: "same-origin" });
+    const until = method ? signal : AbortSignal.any([signal, AbortSignal.timeout(UNANSWERED_MS)]);
+    const response = await hqFetch(url, { method, body, headers, signal: until, credentials: "same-origin" });
     if (response.status === 304) return { response, page: null };
     if (!response.ok) throw await failed(response);
     return { response, page: parse(await response.text()) };
@@ -209,7 +215,10 @@ const hqFragment = (() => {
       const value = element.getAttribute("value");
       return `button[formaction="${CSS.escape(posts)}"]${value ? `[value="${CSS.escape(value)}"]` : ""}`;
     }
-    if (element.name) return `[name="${CSS.escape(element.name)}"]`;
+    // Boxes of one name are told apart by the value each sends.
+    if (element.name) {
+      return `[name="${CSS.escape(element.name)}"]${element.matches("[type=checkbox], [type=radio]") ? `[value="${CSS.escape(element.value)}"]` : ""}`;
+    }
     if (element.getAttribute("rel")) return `a[rel="${CSS.escape(element.getAttribute("rel"))}"]`;
     const href = element.getAttribute("href");
     if (href) return `a[href="${CSS.escape(href)}"]`;
@@ -366,7 +375,6 @@ const hqFragment = (() => {
   //   name               the part asked for; the region's own by default
   //   background         true for a question nobody pressed anything to ask,
   //                      which waits for one somebody did
-  //   inner              the answer becomes the region's content, not the region
   //   strict             false lets a selector's matches differ in number: what
   //                      the answer no longer has is removed
   //   busy               the element marked busy; the regions by default
@@ -377,16 +385,19 @@ const hqFragment = (() => {
   //                      focused one by default
   //   page               the answer is the page, the region found in it by
   //                      its id; anything else is shown as the page
-  //   gone               a region of the page's main, outside a dialog, that
-  //                      the answered page no longer draws has left it:
+  //   gone               a live region of the page's main, outside a dialog,
+  //                      that the answered page no longer draws has left it:
   //                      `hq:gone` is told to it, then it is removed
   //   sent               the form being sent, whose fields take the answer's
   //                      values; every other field the reader changed keeps
   //                      what they typed
+  //   returns            the reader went back to an answer: every field reads
+  //                      as it did there, whatever was typed since
   //
   // Resolves true when the answer was placed, false when it was unchanged or
   // a newer answer stands where it would go.
-  // Rejects when it could not be had, with nothing on the page touched.
+  // Rejects when it could not be had, with nothing on the page touched but,
+  // with `gone`, the parts the answer did hold.
   const swap = async (target, options = {}) => {
     const groups = regionsOf(target);
     const regions = groups.flat();
@@ -427,7 +438,7 @@ const hqFragment = (() => {
     out.add(question);
     busy.forEach((element) => element.setAttribute("aria-busy", "true"));
     try {
-      const held = single && !options.method ? shown.get(single) : null;
+      const held = regions.length === 1 && !options.method ? shown.get(regions[0]) : null;
       // A question a newer one ended is answered by that one: nothing failed.
       const { response, page } = await read(url, {
         name: options.name ?? (names.size === 1 ? [...names][0] : ""),
@@ -439,7 +450,10 @@ const hqFragment = (() => {
         if (error.name === "AbortError") return {};
         throw error;
       });
-      if (!page || question.controller.signal.aborted) return false;
+      // The reader's question that ended one out for several parts answers
+      // only the part they pressed in.
+      if (question.controller.signal.aborted) return rereads && regions.length > 1 ? askAgain() : false;
+      if (!page) return false;
       const landed = response.redirected ? response.url : url;
       let answers;
       try {
@@ -451,14 +465,7 @@ const hqFragment = (() => {
         }
         // A press is answered with the page it was made on, never a bare part.
         if (options.page && !(single?.id && page.getElementById(single.id))) throw new Error("not this page");
-        // Only a part of the page's own main can have left it: one in a
-        // dialog or outside main is drawn from an answer of its own.
-        const ours = single?.closest("main") && !single.closest("dialog");
-        if (options.gone && ours && !page.getElementById(single.id) && page.querySelector("main")) {
-          if (single.dispatchEvent(new CustomEvent("hq:gone", { bubbles: true, cancelable: true }))) single.remove();
-          return true;
-        }
-        answers = options.inner ? [[...page.body.childNodes]] : pair(target, page);
+        answers = pair(target, page);
         // Matches that differ in number are not the page this one was: nothing
         // is touched.
         if (!single && options.strict !== false) {
@@ -483,21 +490,24 @@ const hqFragment = (() => {
       }
       options.before?.(page);
       const memo = focusOf(regions, options.focus);
-      const edits = hqEdits(regions, options.sent);
+      if (memo && options.returns) memo.text = null;
+      const edits = options.returns ? [] : hqEdits(regions, options.sent);
       const said = new Set(statusesOf(regions));
       const at = [window.scrollX, window.scrollY];
       let roots = [];
-      if (options.inner) {
-        single.replaceChildren(...answers[0]);
-        roots = [single];
-      } else if (single) {
+      let missing = false;
+      if (single) {
         roots = place(single, answers[0]);
       } else {
         groups.forEach((group, index) => {
           group.forEach((region, position) => {
             const fresh = answers[index][position];
             if (fresh) roots.push(...place(region, [fresh]));
-            else region.remove();
+            else if (!options.gone) region.remove();
+            // Only a part of the page's own main can have left it: one in a
+            // dialog or outside main is drawn from an answer of its own.
+            else if (!region.matches("main [data-fragment-live]:not(dialog *)") || !page.querySelector("main")) missing = true;
+            else if (region.dispatchEvent(new CustomEvent("hq:gone", { bubbles: true, cancelable: true }))) region.remove();
           });
         });
       }
@@ -514,6 +524,7 @@ const hqFragment = (() => {
       // technology does not hear: what changed is said for it.
       speak(statusesOf(roots).filter((line) => !said.has(line)).join(" "));
       arrived(roots);
+      if (missing) throw new Error("no region");
       return true;
     } finally {
       out.delete(question);
@@ -544,29 +555,51 @@ const hqFragment = (() => {
     stream = null;
   };
 
-  // The regions a change names, each asked for once: those one address
-  // answers are found in one answer by their ids.
-  const refresh = (names) => {
-    const due = lives().filter((region) => names.has(region.dataset.fragmentLive));
-    const asked = new Map();
-    due
-      .filter((region) => !due.some((other) => other !== region && other.contains(region)))
-      .forEach((region) => {
-        const url = region.dataset.fragment || window.location.href;
-        const key = region.id ? `${url} ${region.dataset.fragmentName || ""}` : region;
-        asked.set(key, [...(asked.get(key) || []), region]);
+  // What is asked again with nobody pressing anything: a change heard, a
+  // moment come, a page's own work ended. An address answers one such
+  // question at a time, so a burst never has the server build one page
+  // several times at once: what asks meanwhile is asked once more, together,
+  // as that answer lands. `target` is a region, which has an id, or a
+  // selector for a part of this page. Settles as its question does.
+  const turns = new Map();
+  const reread = (target) => {
+    const [address, selector] =
+      target instanceof Element ? [target.dataset.fragment || "", `#${CSS.escape(target.id)}`] : ["", target];
+    const turn = turns.get(address) || { ended: Promise.resolve(), next: null };
+    turns.set(address, turn);
+    if (!turn.next) {
+      const due = new Set();
+      const answer = turn.ended.then(() => {
+        turn.next = null;
+        return ask(address, due);
       });
-    asked.forEach((regions) => {
-      const [first] = regions;
-      const asking =
-        regions.length === 1
-          ? swap(first, { background: true, gone: true })
-          : swap(
-              regions.map((region) => `#${CSS.escape(region.id)}`),
-              { url: first.dataset.fragment || window.location.href, background: true, strict: false },
-            );
-      asking.catch(() => {});
-    });
+      turn.next = { due, answer };
+      turn.ended = answer.catch(() => {});
+    }
+    turn.next.due.add(selector);
+    return turn.next.answer;
+  };
+  const outermost = (regions) =>
+    regions.filter((region) => !regions.some((other) => other !== region && other.contains(region)));
+  // One answer holds every part where one of them is asked for with no name,
+  // which the whole page answers. Parts that each have a name are asked for
+  // one after another, since the page is more than they come to.
+  const ask = async (address, due) => {
+    const parts = new Map([...due].map((selector) => [document.querySelector(selector), selector]));
+    parts.delete(null);
+    const outer = outermost([...parts.keys()]);
+    const whole = outer.some((part) => !part.dataset.fragmentName);
+    let failure = null;
+    for (const group of Map.groupBy(outer, (part) => whole || part.dataset.fragmentName).values()) {
+      const options = { url: address, background: true, strict: false, gone: true };
+      await swap(group.map((part) => parts.get(part)), options).catch((error) => { failure = error; });
+    }
+    if (failure) throw failure;
+  };
+
+  const refresh = (names) => {
+    outermost(lives().filter((region) => names.has(region.dataset.fragmentLive)))
+      .forEach((region) => reread(region).catch(() => {}));
   };
 
   const listen = () => {
@@ -606,30 +639,26 @@ const hqFragment = (() => {
       timed.add(region);
       hqEvery(() => {
         if (region.isConnected && region.matches("[data-fragment-live]")) {
-          swap(region, { background: true, gone: true }).catch(() => {});
+          reread(region).catch(() => {});
         }
         return false;
       }, { ms: Number(region.dataset.fragmentUntil) * 1000 });
     });
   };
 
-  // Placeholders: fetched once, when somebody could be reading them. One
-  // inside a closed disclosure or dialog waits for it to open. An empty
-  // answer leaves nothing behind.
+  // Placeholders: fetched when somebody could be reading them. One inside a
+  // closed disclosure or dialog waits for it to open, and is asked again each
+  // time it opens for as long as its answer keeps the attribute (Command
+  // Center's results). An empty answer leaves nothing behind.
   const closed = (slot) => slot.closest("details:not([open]), dialog:not([open])");
-  const load = async (slot) => {
-    if (slot.dataset.fragmentLoading) return;
-    slot.dataset.fragmentLoading = "true";
-    try {
-      await swap(slot, { background: true });
-    } catch (error) {
+  const load = (slot) =>
+    swap(slot, { background: true }).catch((error) => {
       fail(slot, error);
       if (!slot.childElementCount) slot.remove();
-    }
-  };
+    });
   const reveal = (root) => {
     hqWithin(root, "[data-fragment-load]").forEach((slot) => {
-      if (!closed(slot)) load(slot);
+      if (!closed(slot) && !slot.matches("[aria-busy=true]")) load(slot);
     });
   };
 
@@ -640,7 +669,7 @@ const hqFragment = (() => {
   // does not ask again. A tab brought back, or a disclosure or dialog
   // opened, asks again, which costs nothing if what it asks for is fresh.
   const autoSent = new Set();
-  const autoKey = (form) => `${form.action} ${regionFor(form)?.id}`;
+  const autoKey = (form) => `${hqSends(form).address} ${regionFor(form)?.id}`;
   const send = (root) => {
     if (document.visibilityState !== "visible") return;
     hqWithin(root, "form[data-fragment-auto]").forEach((form) => {
@@ -649,7 +678,7 @@ const hqFragment = (() => {
       const key = autoKey(form);
       if (autoSent.has(key)) return;
       autoSent.add(key);
-      swap(region, { url: form.action, method: "POST", body: new FormData(form), background: true })
+      swap(region, { url: hqSends(form).address, method: "POST", body: new FormData(form), background: true })
         .catch(() => {});
     });
   };
@@ -678,7 +707,7 @@ const hqFragment = (() => {
     if (control.dataset.fragmentTarget) return document.getElementById(control.dataset.fragmentTarget);
     if (control.dataset.fragmentTarget === "") return control.closest("[data-fragment]");
     const region = control.closest("[data-fragment-links]");
-    const address = control.href || control.action;
+    const address = control.matches("form") ? hqSends(control).address : control.href;
     // Within such a region only what opens its own page again opens in
     // place: a record's own page is a page.
     if (!region || new URL(address, window.location.href).pathname !== window.location.pathname) return null;
@@ -695,10 +724,15 @@ const hqFragment = (() => {
   // A list's parts (`data-fragment-entries`: its toolbar and its results)
   // are answered together by what opens their page again from inside them,
   // a link or the toolbar's question, each answer an entry of its own.
-  const ENTRIES = "[data-fragment-entries]";
+  const ENTRIES = "[data-fragment-entries]:not([data-fragment-entries] *)";
   // The address a question (a GET form) asks: its fields in place of the query.
   const question = (action, fields) => `${action.split("?")[0]}?${new URLSearchParams(fields)}`;
-  const entries = (url, options) => swap(ENTRIES, { url, strict: false, title: true, ...options });
+  // What was typed goes with whatever is asked first, so its own pause asks nothing more.
+  let typing = null;
+  const entries = (url, options) => {
+    typing?.();
+    return swap(ENTRIES, { url, strict: false, title: true, ...options });
+  };
   const turn = (url, options) => entries(url, options).catch(() => window.location.assign(url));
   const turnsAt = (control, address) =>
     control.closest(ENTRIES) && new URL(address, window.location.href).pathname === window.location.pathname;
@@ -712,7 +746,7 @@ const hqFragment = (() => {
     if (event.navigationType !== "traverse" || !event.canIntercept || event.hashChange) return;
     if (!document.querySelector(ENTRIES)) return;
     const url = event.destination.url;
-    event.intercept({ focusReset: "manual", scroll: "after-transition", handler: () => turn(url) });
+    event.intercept({ focusReset: "manual", scroll: "after-transition", handler: () => turn(url, { returns: true }) });
   });
 
   // A region's own link (`data-fragment-links`, `data-fragment-target`),
@@ -727,9 +761,11 @@ const hqFragment = (() => {
     const region = declared ? regionFor(link) : null;
     if (region) {
       event.preventDefault();
-      // Any failure falls through to the navigation the link already is.
-      swap(region, { url: link.href, history: region.dataset.fragmentHistory }).catch(() => {
-        window.location.assign(link.href);
+      // A failure is the region's line where it has one, with the page the
+      // link leads to, and the navigation the link already is where not.
+      swap(region, { url: link.href, history: region.dataset.fragmentHistory }).catch((error) => {
+        if (!region.dataset.fragmentFailure) window.location.assign(link.href);
+        else fail(region, { ...error, link: { href: link.href, label: "Open the page" } });
       });
     } else if (!declared && turnsAt(link, link.href)) {
       event.preventDefault();
@@ -737,14 +773,13 @@ const hqFragment = (() => {
     }
   });
 
-  // A search asks as the reader types, once they pause: a list's, whose
-  // answer replaces the search before it rather than adding to Back (the
-  // field of the same name on the page then, which an answer may have
-  // replaced: the list's own search or a typed filter), or one whose form
-  // holds the region it is answered in (Command Center's). A form that
-  // writes asks as any field of it changes, where the page has a region that
-  // answers it as filled.
-  let typing = null;
+  // A list's filter bar asks as a choice is made, as its form sent would, and
+  // once typing pauses, an answer that replaces the search before it rather
+  // than adding to Back (from the field of the same name on the page then,
+  // which an answer may have replaced). A field the bar sends nothing by is
+  // the page's own. A search whose form holds the region it is answered in
+  // (Command Center's) asks there. A form that writes asks as any field of it
+  // changes, where the page has a region that answers it as filled.
   const filled = (form, region) => {
     // A hidden field is asked with where the page's address named it: the rest are the write's own.
     const named = new URLSearchParams(window.location.search);
@@ -761,7 +796,7 @@ const hqFragment = (() => {
   weighed();
   const search = (typed) => {
     const field = typed.isConnected ? typed : document.querySelector(`${ENTRIES} input[type=search][name="${CSS.escape(typed.name)}"]`);
-    const url = field?.form && question(field.form.action, new FormData(field.form));
+    const url = field?.form && question(hqSends(field.form).address, new FormData(field.form));
     const region = field?.form.querySelector("[data-fragment]");
     if (!url) return;
     if (field.closest(ENTRIES)) {
@@ -773,7 +808,7 @@ const hqFragment = (() => {
   };
   document.addEventListener("input", (event) => {
     const field = event.target;
-    const answers = field.form?.method === "post" && document.querySelector("[data-fragment-asks]");
+    const answers = field.form && hqSends(field.form).posts && document.querySelector("[data-fragment-asks]");
     if (answers) {
       typing?.();
       typing = hqEvery(() => {
@@ -782,10 +817,22 @@ const hqFragment = (() => {
       }, { ms: 150 });
       return;
     }
-    if (!field.matches?.("input[type=search]") || !field.form) return;
-    if (!field.closest(ENTRIES) && !field.form.querySelector("[data-fragment]")) return;
-    typing?.();
-    typing = hqEvery(() => search(field) ?? false, { ms: 150 });
+    if (!field.form || !field.name) return;
+    const listed = field.closest(ENTRIES) && !hqSends(field.form).posts;
+    if (listed && field.matches("select, [type=checkbox], [type=radio]")) {
+      field.form.requestSubmit();
+    } else if (field.matches("[type=search]") && (listed || field.form.querySelector("[data-fragment]"))) {
+      typing?.();
+      typing = hqEvery(() => search(field) ?? false, { ms: 150 });
+    }
+  });
+  // A bar's moment is several parts, each of which reads as a whole moment
+  // while the next is typed: it asks once the keyboard leaves its fields.
+  const MOMENT = "form[method=get] [type=datetime-local]";
+  document.addEventListener("focusout", ({ target, relatedTarget }) => {
+    if (!target.matches?.(MOMENT) || !target.closest(ENTRIES) || relatedTarget?.matches(MOMENT)) return;
+    const moments = [...target.form.querySelectorAll(MOMENT)];
+    if (moments.some((field) => field.value !== field.defaultValue)) target.form.requestSubmit();
   });
 
   // Every submit keeps the button's label, size, focus and posted value.
@@ -819,15 +866,16 @@ const hqFragment = (() => {
   // the keyboard stays where it pressed.
   const submit = async (form, submitter, region) => {
     const body = new FormData(form, submitter);
-    // What the button says of where and how it sends overrides its form's.
-    const posting = (submitter?.hasAttribute("formmethod") ? submitter.formMethod : form.method) === "post";
-    const action = submitter?.hasAttribute("formaction") ? submitter.formAction : form.action;
-    const url = posting ? action : question(action, body);
+    const { address, posts: posting } = hqSends(form, submitter);
+    const url = posting ? address : question(address, body);
     const pressed = submitter && !form.contains(submitter) ? submitter : null;
     // The one form a press posts was drawn with the page's first address; a
     // region answered in place since may have moved it (a month paged), and
-    // the press comes back to where the reader is now.
-    if (pressed && body.has("next")) body.set("next", window.location.pathname + window.location.search);
+    // the press comes back to where the reader is now, or to the page a region
+    // of another's is read from (the connection, in the header's dialog).
+    if (pressed && body.has("next")) {
+      body.set("next", region.dataset.fragment || window.location.pathname + window.location.search);
+    }
     // A press's region is the page's, whose status lines are other forms'.
     const status =
       form.querySelector("[data-fragment-status]") || (pressed ? null : region.querySelector("[data-fragment-status]"));
@@ -907,9 +955,10 @@ const hqFragment = (() => {
     const form = event.target;
     if (event.defaultPrevented || !(form instanceof HTMLFormElement)) return;
     const region = submittedTo(form, event.submitter);
-    if (!region && form.method === "get" && turnsAt(form, form.action)) {
+    const { address, posts } = hqSends(form);
+    if (!region && !posts && turnsAt(form, address)) {
       event.preventDefault();
-      turn(question(form.action, new FormData(form, event.submitter)), { history: "push" });
+      turn(question(address, new FormData(form, event.submitter)), { history: "push" });
       return;
     }
     if (!region && !form.hasAttribute("data-submit-busy")) return;
@@ -947,6 +996,6 @@ const hqFragment = (() => {
   listen();
   send(document.documentElement);
 
-  return { swap, fail, each };
+  return { swap, reread, fail, each };
 })();
 window.hqFragment = hqFragment;

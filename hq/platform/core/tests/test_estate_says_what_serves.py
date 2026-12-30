@@ -20,11 +20,11 @@ from hq.platform.application.service_context import missing_facets
 from hq.platform.application.service_list import listed_service, listed_services, serialize_service
 from hq.platform.application.topology import topology_as_told
 from hq.platform.application.topology_lenses import apply_lens, lens_for
-from hq.platform.application.whereabouts import ports_held
+from hq.platform.application.whereabouts import holders, ports_held
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.docker import FRONT_DOOR
-from hq.platform.core.example_estate.loopback import TRAPPED_PORT
-from hq.platform.core.example_estate.names import BUILT, EDGE, EDGE_PROXY, MACHINE
+from hq.platform.core.example_estate.loopback import DEVICE_NAME, LOOPBACK, SHARED_PORT, TRAPPED_PORT, TWIN
+from hq.platform.core.example_estate.names import BUILT, EDGE, EDGE_PROXY, LAN, MACHINE
 from hq.platform.core.example_estate.testing import sign_in, throwaway_media
 
 ANSWERED = {"served", "external", "redirect", "ingress"}
@@ -47,7 +47,10 @@ class WhatServesWhatTests(TestCase):
         serving = {at: found.names for at, found in served_by().items()}
         sites = dict(served_sites())
         apps = {(item.machine.name, item.running.name): item for item in running_containers()}
-        for service in listed_services():
+        listed = listed_services()
+        with self.subTest("a name for a device nothing serves is a record alone"):
+            self.assertNotIn(DEVICE_NAME, {service.hostname for service in listed})
+        for service in listed:
             route = service.path.primary
             if route is None:
                 continue
@@ -90,6 +93,10 @@ class WhatServesWhatTests(TestCase):
         about = {whole.holding(each.subject) for each in raised_findings(principal=cli_principal()) if each.asks}
         self.assertTrue(about - {""})
         self.assertLessEqual(about - {""}, shown)
+        for node in whole.nodes:
+            if node.status_url:
+                with self.subTest("the page its words lead to says the problem", node=node.id):
+                    self.assertContains(self.client.get(node.status_url), "data-notification-row")
 
     def test_a_container_says_how_docker_last_found_it_and_holds_a_port_only_while_it_runs(self):
         records = {
@@ -124,8 +131,11 @@ class WhatServesWhatTests(TestCase):
                     self.assertEqual([rule for rule, part in raised if part == at[1]], [])
                 self.assertNotContains(self.client.get(item.url), "Mark as intended")
         self.assertTrue(stopped)
-        with self.subTest("one port, one container"):
-            self.assertEqual({at: names for at, names in held.items() if len(names) > 1}, {})
+        for (machine, port), names in held.items():
+            with self.subTest("one port of one address, one container", machine=machine, port=port):
+                self.assertEqual({*holders(machine, port, at=LOOPBACK), *holders(machine, port, at=LAN)}, names)
+                self.assertLessEqual(len(holders(machine, port, at=LOOPBACK)), 1)
+                self.assertLessEqual(len(holders(machine, port, at=LAN)), 1)
         named = {name for _machine, name in records}
         for at, port in tailnet_ports().items():
             with self.subTest(port=at):
@@ -137,14 +147,16 @@ class WhatServesWhatTests(TestCase):
     def test_a_port_opened_from_elsewhere_names_no_app_published_on_loopback_alone(self):
         machine = machine_index().named(MACHINE)
         ports = ports_and_ways_out(machine).ports
-        opened = [port for port in ports if "trap" in [path["target"]["name"] for path in port["paths"]]]
+        opened = [port for port in ports if "honeypot" in [path["target"]["name"] for path in port["paths"]]]
         self.assertIn(TRAPPED_PORT, [port["port"] for port in opened])
         self.assertEqual([port["containers"] for port in opened], [[]] * len(opened))
         (own,) = of_container(machine, BUILT).ports
         self.assertEqual((own["port"], own["state"], own["paths"]), (TRAPPED_PORT, "this machine only", []))
+        shared = [port["containers"] for port in ports if port["port"] == SHARED_PORT]
+        self.assertEqual(shared, [[TWIN], ["forgejo"]])
         # A path from the machine itself reaches loopback.
         (panel,) = of_container(machine, "portainer").ports
-        self.assertEqual([path["target"]["container"] for path in panel["paths"]], ["portainer"])
+        self.assertEqual({path["target"]["container"] for path in panel["paths"]}, {"portainer"})
 
     def test_a_record_asks_for_attention_only_where_something_is_wrong_with_it(self):
         asking = {
@@ -159,12 +171,12 @@ class WhatServesWhatTests(TestCase):
         self.assertNotRegex(page, r"\d needs? attention")
 
     def test_a_name_is_routed_by_every_container_its_request_meets_before_the_one_that_answers(self):
-        routed = {
-            (at, name)
+        met = {
+            (does, at, name)
             for at, found in served_by().items()
             for does, names in found.through
             for name in names
-            if does == "routes"
+            if does != "resolves"
         }
 
         for service in listed_services():
@@ -172,6 +184,7 @@ class WhatServesWhatTests(TestCase):
             if route is None or not any(hop.step == "ingress" for hop in route.hops):
                 continue
             on = next(hop.name for hop in route.hops if hop.step == "machine")
-            before = {(each.machine, each.container) for each in route.forwards[:-1]} | {(on, PROXIES[on])}
+            before = {("signs_in", (at, hop.name)) for at, hop in route.on_machines if hop.step == "sign_in"}
+            before.add(("routes", (on, PROXIES[on])))
             with self.subTest(name=service.hostname):
-                self.assertEqual({at for at, name in routed if name == service.hostname}, before)
+                self.assertEqual({(does, at) for does, at, name in met if name == service.hostname}, before)

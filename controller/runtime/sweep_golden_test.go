@@ -40,7 +40,7 @@ func goldenVerdict(arrangement string) SweepVerdict {
 
 // A pass does what each verdict HQ derives says: a verdict not due does
 // nothing, and one due runs the steps it names and reads the kinds as it
-// names them.
+// names them, by the plan it came with.
 func TestASweepDoesWhatEachGoldenVerdictSays(t *testing.T) {
 	verdicts, err := goldenVerdicts()
 	if err != nil {
@@ -58,6 +58,9 @@ func TestASweepDoesWhatEachGoldenVerdictSays(t *testing.T) {
 					t.Fatalf("a pass not due read %+v, probed %d times, read analytics %d times", p.Told, p.ProbeCalls, p.AnalyticsCalls)
 				}
 				return
+			}
+			if !reflect.DeepEqual(&p.Plan, verdict.Plan) {
+				t.Errorf("read by %+v, told %+v", p.Plan, verdict.Plan)
 			}
 			read := []ResourceKind{}
 			for i, told := range p.Told {

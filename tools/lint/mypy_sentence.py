@@ -94,7 +94,6 @@ COUNTING = {
     COUNTED: ("one", "many"),
     "hq.platform.application.ui.agreed": ("one", "many"),
     "hq.platform.application.card_items.Counted": ("one", "many"),
-    "hq.platform.application.page_parts.SectionPart": ("noun", "nouns"),
 }
 # The words a rule pluralizes, declared once beside ``counted_forms``.
 PLURALIZED = "hq.platform.application.ui.PLURALIZED"

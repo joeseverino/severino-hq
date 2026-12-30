@@ -78,10 +78,14 @@ CONNECTION_AUDIT_TYPE = "Connection"
 # That of an event about work the controller does.
 OPERATION_AUDIT_TYPE = "Infrastructure operation"
 
+# That of an event about what HQ kept of one of its releases.
+SNAPSHOT_AUDIT_TYPE = "Release snapshot"
+
 # Machine records of HQ looking, as (action, object type). The only events
 # `prune_routine` removes, after SEVERINO_AUDIT_ROUTINE_DAYS.
 ROUTINE_EVENTS: frozenset[tuple[str, str]] = frozenset(
-    (AuditLog.Action.OBSERVED, looked) for looked in (CONNECTION_AUDIT_TYPE, OPERATION_AUDIT_TYPE, "Background job")
+    (AuditLog.Action.OBSERVED, looked)
+    for looked in (CONNECTION_AUDIT_TYPE, OPERATION_AUDIT_TYPE, SNAPSHOT_AUDIT_TYPE, "Background job")
 )
 # The security record: people, access and change. Never pruned.
 SECURITY_ACTIONS: frozenset[str] = frozenset(
@@ -96,6 +100,7 @@ SECURITY_ACTIONS: frozenset[str] = frozenset(
         AuditLog.Action.EXPORTED,
         AuditLog.Action.IMPORTED,
         AuditLog.Action.DONE,
+        AuditLog.Action.PROBLEM_FOUND,
         AuditLog.Action.FAILED,
         AuditLog.Action.SETTINGS_CHANGED,
         AuditLog.Action.VIEWED,
@@ -174,6 +179,20 @@ def derived_fields(object_type: str) -> frozenset[str]:
     return frozenset[str]().union(
         *(_derived(model) for model, label in _AUDITED_MODELS.items() if label == object_type)
     )
+
+
+@cache
+def field_titles(object_type: str) -> dict[str, str]:
+    """What the models whose rows are stored as ``object_type`` call each
+    field they name in words of their own, as its form and page do."""
+
+    return {
+        field.name: capfirst(str(field.verbose_name))
+        for model, label in _AUDITED_MODELS.items()
+        if label == object_type
+        for field in model._meta.fields
+        if field.verbose_name != field.name.replace("_", " ")
+    }
 
 
 def private_fields(object_type: str) -> frozenset[str]:
@@ -745,12 +764,14 @@ def last_set(record: Model, name: str) -> AuditLog | None:
 @dataclass(frozen=True, slots=True)
 class Outcome:
     """How a piece of work ended: ``seconds`` how long it took where that was
-    measured, ``facets`` what it measured of itself, ``routine`` an end of work
+    measured, ``problem`` whether it finished and left something wrong,
+    ``facets`` what it measured of itself, ``routine`` an end of work
     only HQ asked for that changed nothing, and ``filed_under`` its row's type where no audit registration names one."""
 
     message: str
     seconds: float | None = None
     ok: bool = True
+    problem: bool = False
     routine: bool = False
     facets: tuple[Facet, ...] = ()
     detail: dict[str, Any] = field(default_factory=dict)
@@ -767,6 +788,8 @@ def work_ended(row: Model | None, outcome: Outcome) -> AuditLog | None:
     return _record(
         AuditLog.Action.FAILED
         if not outcome.ok
+        else AuditLog.Action.PROBLEM_FOUND
+        if outcome.problem
         else AuditLog.Action.OBSERVED
         if outcome.routine
         else AuditLog.Action.DONE,
@@ -789,7 +812,7 @@ def _signed_in(context: OperationContext) -> Any:
     # asgiref compares a variable's values when it restores a context
     # (``asgiref.sync._restore_context``), and comparing the lazy user would
     # load it from the session on the event loop's thread.
-    return signed_in(request_context.current()) or (context.person() if context.person else None)
+    return context.person() if context.person else signed_in(request_context.current())
 
 
 def bound_who() -> Attribution:

@@ -26,7 +26,9 @@ type actionCase struct {
 	With replies `json:"with"`
 	// Input is what the operation binds to, where its action is held to one.
 	Input *runtime.Pending_Input `json:"input"`
-	// Plan is what HQ declares to the controller, where the case is about it.
+	// Callbacks is what HQ hands an apply of its API in Pocket ID beside its spec.
+	Callbacks map[string][]string `json:"callbacks"`
+	// Plan is what HQ plans, where the case is about it.
 	Plan json.RawMessage `json:"plan"`
 	// Sends is each write in order: its request, its body, and what holds it,
 	// if anything: the version it names, or what its GitHub token grants.
@@ -102,9 +104,9 @@ func TestEveryActionWritesOnlyWhatDiffers(t *testing.T) {
 
 func (c actionCase) holds(t *testing.T, key actionKey) {
 	// The bubble's clock passes whatever an action waits for.
-	run := func(controller *Controller, seen Object) (result Result, err error) {
+	run := func(e *estate, controller *Controller, seen Object) (result Result, err error) {
 		synctest.Test(t, func(t *testing.T) {
-			ctx := runtime.WithPending(t.Context(), runtime.Pending{Operation: &runtime.Operation{ID: "asked"}, Input: c.Input, Verification: &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}})
+			ctx := runtime.WithPending(t.Context(), runtime.Pending{Operation: &runtime.Operation{ID: "asked"}, OptedIn: e.plan.OptedIn, Input: c.Input, Callbacks: c.Callbacks, Verification: &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}})
 			result, err = controller.runAction(ctx, key.kind, key.action, c.Spec, seen)
 		})
 		return result, err
@@ -116,7 +118,7 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 	}
 	installed := func() *estate {
 		e := newEstate(t, c.With)
-		e.declare(c.Plan)
+		e.plans(c.Plan)
 		return e
 	}
 	// What it changes was read before by the same controller, as it stood then.
@@ -124,14 +126,14 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 	controller, now := e.controller(), e.answers
 	e.answers = newEstate(t).answers
 	if read := controller.readers[string(key.kind)]; read != nil {
-		sweep, done := controller.BeginSnapshot(t.Context())
+		sweep, done := controller.BeginSnapshot(t.Context(), e.plan)
 		if report := controller.readKind(sweep, read); !report.OK {
 			t.Fatalf("read %+v", report)
 		}
 		done()
 	}
 	e.answers, e.asked = now, nil
-	applied, err := run(controller, c.Seen)
+	applied, err := run(e, controller, c.Seen)
 	if (err == nil) != (c.Error == "") || err != nil && !strings.Contains(err.Error(), c.Error) {
 		t.Fatalf("applied: %v, want %q", err, c.Error)
 	}
@@ -162,7 +164,7 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 	made := e.requests()
 	if c.Again == "" {
 		seen, _ := asJSON(applied.Status).(map[string]any)
-		if again, err := run(controller, seen); err != nil || again.Changed || len(e.wrote(len(made))) > 0 {
+		if again, err := run(e, controller, seen); err != nil || again.Changed || len(e.wrote(len(made))) > 0 {
 			t.Errorf("applied again: %+v, %v, sent %v", again, err, e.wrote(len(made)))
 		}
 	}
@@ -171,7 +173,7 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 			bad.fault.request = request
 			own := installed()
 			own.fault = &bad.fault
-			left, err := run(own.controller(), c.Seen)
+			left, err := run(own, own.controller(), c.Seen)
 			if wrote := own.wrote(0); err == nil && without[request] && (len(wrote) == 0 || len(wrote) == len(c.Sends)) {
 				continue
 			} else if c.Apart && (err != nil || left.Conditions[0].Type == runtime.ConditionDegraded) {
@@ -239,7 +241,7 @@ func TestAKindReadsWhatItsProviderAnswers(t *testing.T) {
 			t.Run(kind+" "+c.Case, func(t *testing.T) {
 				t.Parallel()
 				e := newEstate(t, c.With)
-				e.declare(c.Plan)
+				e.plans(c.Plan)
 				var report runtime.KindReport
 				if provider, probed := strings.CutPrefix(kind, "probe "); probed {
 					report = e.probed(provider)

@@ -74,7 +74,10 @@ FEED_ADDRESS = r'^(?:https|webcals?)://[!"$-.0-9;->A-Z^-~]+(?::[0-9]*)?(?:[/?#][
 # feed that lists only recent days still leaves its past on the calendar.
 KEPT_AFTER = timedelta(days=400)
 SUBSCRIPTION = Target(
-    noun="subscribed calendar", find=stored(ManagedResource, "key", kind=SUBSCRIPTION_KIND), resource="calendar"
+    noun="subscribed calendar",
+    find=stored(ManagedResource, "key", kind=SUBSCRIPTION_KIND),
+    resource="calendar",
+    called=lambda subscribed: subscribed.spec["name"],
 )
 
 
@@ -140,7 +143,7 @@ def _subscribed(name: str) -> ManagedResource:
 ROOM = Need(
     "subscription-room",
     lambda _subject: ManagedResource.objects.filter(kind=SUBSCRIPTION_KIND).count() < SUBSCRIPTIONS,
-    worded(f"HQ subscribes to {SUBSCRIPTIONS} calendars at most. Remove one first"),
+    worded(f"HQ subscribes to {SUBSCRIPTIONS} calendars at most. Unsubscribe from one first"),
 )
 
 

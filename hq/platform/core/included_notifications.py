@@ -34,11 +34,8 @@ NOTIFICATIONS = _part(
     - what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
       facts that answer its title (a version, a count, an error, when), never why its rule matters,
       and nothing where the title says it all. At rest it takes two lines at most, at every width, and one
-      longer than a line of words reads whole once its row's toggle opens it. A held request's says what is asked,
-      the whole change its buttons decide one press away. A row of work (a workflow's instance, or
-      one whose step stands somewhere) whose title links to the work's page has its phrase cut to
-      the room left there, whole on that page; where not even a few words fit, the presses take the
-      next line. Away from Notifications it folds nothing;
+      longer than a line of words reads whole once its row's toggle opens it. An approval's says what is asked,
+      whole at every width. Away from Notifications a row of work folds nothing;
     - after the phrase, as its next words with no dot, once out of date, how old the reading it is drawn from is
       (`Finding.observed_at`). An out-of-date reading never asserts a live condition: its owner
       says what was read, in the past tense, as a notice. Since when (`Finding.since`) is said in
@@ -144,9 +141,9 @@ NOTIFICATIONS = _part(
     **The Notifications page is grouped by what each item asks of its reader** (`decisions.doing`, read from
     the item's own presses, hold and wait, never its rule's fallback remedy): the urgent first,
     whatever they ask, then Run (a press HQ carries out), Approve (a held request or a press that
-    approves a change), Yours (only the reader can do it, outside HQ) and Waiting (work under way, or
-    a time it settles by itself, whatever it offers meanwhile), each headed by its short noun and count
-    (`notifications.by_doing`), their order in Notifications kept within each. A refused press asks nothing, so
+    approves a change), Yours (only the reader can do it, outside HQ), Waiting (work under way, or
+    a time it settles by itself, whatever it offers meanwhile) and Done (work that ended well), each
+    headed by its short noun and how many of it wait on their reader (`notifications.by_doing`), their order in Notifications kept within each. A refused press asks nothing, so
     its row is Yours, and a request decided elsewhere (a deploy held for its reviewer) is held, so
     Approve. No action needed, then Dismissed, follow as one list each. The machine reads carry the
     same class as `doing`. Filters that match nothing offer a way back; they never say

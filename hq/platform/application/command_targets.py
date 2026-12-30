@@ -11,6 +11,7 @@ from hq.platform.core.errors import UpstreamUnavailable
 
 from .capabilities import CapabilitySpec
 from .command_fields import among, named_records, referred
+from .command_target import Stored, Target
 from .contracts import route_url
 from .entity_links import kind_label, named_record
 from .field_masks import WHOLE_RECORD
@@ -75,15 +76,34 @@ def capability_target_options(
     """List local authorized targets, or ``None`` when the spec is not listable."""
 
     if (kind := spec.target) is not None and kind.names is not None:
-        names = kind.names() if principal.permits(kind.reads or Capability.READ) else None
-        return None if names is None else tuple(CommandTargetOption(name, name) for name in sorted(names))
+        if not principal.permits(kind.reads or Capability.READ):
+            return None
+        called = kind.called or str
+        offered = tuple(CommandTargetOption(name, called(name)) for name in sorted(kind.names()))
+        # One HQ takes by any name (``find=str``) is typed where HQ read none to offer.
+        return offered or (None if kind.find is str else ())
     if kind is None or not spec.subject_resource:
         return None
+    resource = held_graph().resources.get(spec.subject_resource)
+    if isinstance(kind.find, Stored) and resource and resource.listing and not resource.lists_its_records:
+        return _stored_options(kind, kind.find) if resource.permitted_to(principal) else None
     return resource_options(
         spec.subject_resource,
         principal=principal,
         query=dict(kind.query),
     )
+
+
+def _stored_options(kind: Target, find: Stored) -> tuple[CommandTargetOption, ...]:
+    """Every row a command's target is found among, for one whose resource
+    lists something else (a calendar's days, not its entries)."""
+
+    rows = {str(getattr(row, find.lookup)): row for row in find.rows()}
+    called = references.told_apart(
+        [("", kind.name_of(row), kind.apart(row) if kind.apart else value) for value, row in rows.items()]
+    )
+    options = (CommandTargetOption(value, label) for value, label in zip(rows, called, strict=True))
+    return tuple(sorted(options, key=lambda option: option.label.casefold()))
 
 
 def as_here(spec: CapabilitySpec) -> CapabilitySpec:
@@ -247,10 +267,17 @@ def with_requested_target(
 def capability_target_initial(spec: CapabilitySpec, target: str, *, principal: Principal) -> dict[str, Any]:
     """Hydrate declared command fields from one authorized local target."""
 
-    if not spec.subject_resource or not spec.target_initial_fields:
+    kind = spec.target
+    if kind is None or not spec.target_initial_fields:
         return {}
-    detail = get_resource(spec.subject_resource, target, principal=principal)
-    source = detail.get("resource", detail)
+    if kind.holds is not None:
+        record = kind.drawn(target) if principal.permits(kind.reads or Capability.READ) else None
+        source = kind.holds(record) if record is not None else {}
+    elif spec.subject_resource:
+        detail = get_resource(spec.subject_resource, target, principal=principal)
+        source = detail.get("resource", detail)
+    else:
+        return {}
     if not isinstance(source, dict):
         return {}
     initial = {field: source[field] for field in spec.target_initial_fields if field in source}

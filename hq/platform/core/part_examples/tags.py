@@ -25,6 +25,7 @@ lazy from hq.platform.application.approval_review import (
     grouped,
     settled,
 )
+lazy from hq.platform.application.approval_subjects import ToRun
 lazy from hq.platform.application.approvals import APPROVE, DECISIONS, MOVED, NO_OFFER, Offer, _decision_link
 lazy from hq.platform.application.asks import DONE, QUEUED, RUNNING, Ask, Standing
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
@@ -190,7 +191,12 @@ def _approval(
         "decided_by": decided_by,
         "tone": "attention" if pending else "",
         "preview": shown,
-        "warnings": ("The check playbook can read changed files beyond its playbook and roles.",) if pending else (),
+        "warnings": (
+            "The check playbook can read changed files beyond its playbook and roles.",
+            ToRun("To start it again, run:", 'ssh example-host-01 "sudo docker start app"'),
+        )
+        if pending
+        else (),
         "ends": ends,
         **following(shown, work),
         "resource_url": applies_url,
@@ -962,9 +968,7 @@ def _every_kind() -> DataTable:
             *head.cells[1:4],
             Cell(
                 parts=Listed(
-                    Listed(
-                        Cell("Up 1 week,"), Cell("healthy", muted=True, title="An example health check"), join="spaced"
-                    ),
+                    Listed(Cell("Up 1 week,"), Cell("healthy", muted=True), join="spaced"),
                     Cell("example check", muted=True, shows="narrow-more"),
                 )
             ),
@@ -984,7 +988,6 @@ def _every_kind() -> DataTable:
         (
             Cell(
                 "example-host-04",
-                title="An example host",
                 parts=Listed(Cell.chip("Edge"), join="spaced"),
                 below=(
                     tables.Below("", (Cell("An example note kept for the open line."),)),
@@ -1147,12 +1150,14 @@ def _long_identifiers() -> DataTable:
 def _short_list() -> DataTable:
     """Records that speak for themselves: one with what is said of it, its
     state and its presses, a thing HQ links with a long name, one leaving HQ,
-    one with no page, and one found by its own words."""
+    one with no page that opens on a tool's own words, and one found by its
+    own words."""
 
     def press(label: str, **given: Any) -> PageAction:
         return PageAction._built(label=label, url="/example/group/", method="post", **given)
 
     document = "An example document with a title long enough to wrap"
+    failed = (tables.Below("", readout="error: the example store refused the connection"),)
     presses = (press("↓", sends={"action": "down"}, title="Move down"), press("Remove", danger=True))
     found = Found((("Runs the nightly ", False), ("backup", True), ("s for example-host-one.", False)))
     return short_list(
@@ -1169,7 +1174,7 @@ def _short_list() -> DataTable:
             ),
             (Cell.of(EntityLink(document, "/example/document/", kind="document")), date(2026, 11, 2)),
             (Cell("Example docs").leading_to("https://example.com/"), "An example note"),
-            (Cell("Example connection").beside("Reads the example store", Cell.chip("Reads accounts")),),
+            (Cell("Example connection", below=failed).beside("Reads the example store", Cell.chip("Reads accounts")),),
             (Cell("Example backup host", "/example/host/", lines=quiet(found)), date(2026, 11, 3)),
         ),
     )

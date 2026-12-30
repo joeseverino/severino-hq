@@ -134,6 +134,10 @@ class SliceTests(unittest.TestCase):
         self.assertEqual(body["content"], {"application/json": {"schema": {}}})
         self.assertNotIn("schemas", result["components"])
 
+    def test_a_sent_body_can_say_only_the_properties_named(self):
+        with self.assertRaisesRegex(SystemExit, "keep names"):
+            self.run_slice('sends = ["read"]\n[bodies]\nread = ["absent"]\n')
+
     def test_the_slice_keeps_the_servers_and_refuses_a_spec_without_any(self):
         result = self.run_slice('[decodes]\nread = ["answer"]\n')
         self.assertEqual(result["servers"], [{"url": "https://api.example.com"}])

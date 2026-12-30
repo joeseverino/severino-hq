@@ -78,7 +78,7 @@ class ExampleEstateTests(TestCase):
         with seeds.built("showcase") as owner:
             cls.user = owner
         # One more request failed, since the running release went live.
-        ((*request, _age, view),) = failures.FAILURES
+        (*request, _age, view) = failures.FAILURES[0]
         failures.raised(owner, ((*request, timedelta(hours=2), view),))
         client = Client()
         sign_in(client, owner)
@@ -334,6 +334,12 @@ class ExampleEstateTests(TestCase):
             state=State.QUEUED, completed_at=None, claimed_by="", claimed_at=None
         )
         self.assertEqual([live(url) for url in (self.machine, self.procedure)], ["run", "run"])
+
+    def test_the_bell_is_drawn_again_while_a_row_it_counts_can_be_answered(self):
+        for url in (reverse("notifications"), reverse("dashboard")):
+            with self.subTest(url):
+                (bell,) = select(self.page(url), "id", "notification-count")
+                self.assertEqual(bell.attrs.get("data-fragment-live"), "notifications")
 
     def test_the_queue_keeps_only_the_urgency_it_is_asked_for(self):
         every = self.page(reverse("notifications")).context["view"].notified[0]

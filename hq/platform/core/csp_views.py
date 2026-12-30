@@ -68,12 +68,10 @@ _KEYWORDS = frozenset(
         "javascript",
         "ws",
         "wss",
-        "chrome-extension",
-        "moz-extension",
-        "safari-extension",
-        "safari-web-extension",
     }
 )
+# The schemes a browser serves an extension's own files under.
+_EXTENSIONS = frozenset({"chrome-extension", "moz-extension", "safari-extension", "safari-web-extension"})
 
 
 # A Trusted Types policy's name as the policy grammar spells one (CSP's
@@ -104,6 +102,17 @@ def _directive(violation: dict) -> str:
     # The legacy violated-directive carries the directive's value after its name.
     name = named.split(maxsplit=1)[0].lower() if named.strip() else ""
     return name if name in _governed() else ""
+
+
+def _an_extensions(violation: dict) -> bool:
+    """Whether a browser extension broke the policy, not HQ's page: the script
+    running then (its source file; CSP Level 3, 2.4.1) or what was refused is
+    a file of one. A Trusted Types policy is told by that script alone, since
+    its name says nothing of who chose it. A report that names neither may be
+    HQ's own, and is kept."""
+
+    named = (violation.get(key) for key in ("source-file", "sourceFile", "blocked-uri", "blockedURL"))
+    return any(str(value or "").strip().partition(":")[0].lower() in _EXTENSIONS for value in named)
 
 
 def _blocked(violation: dict) -> str:
@@ -170,7 +179,7 @@ def csp_report(request):
 
     for violation in _csp_violations(payload)[:10]:
         directive = _directive(violation)
-        if not directive:
+        if not directive or _an_extensions(violation):
             continue
         record_violation(
             directive=directive,

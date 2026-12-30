@@ -6,7 +6,6 @@ from typing import Any, override
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
-from hq.platform.application import agent_activity
 from hq.platform.application.agent_devices import placement_socket
 from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.findings.steps import ByHand
@@ -14,7 +13,7 @@ from hq.platform.application.page_body import Empty, Section
 from hq.platform.application.page_reads import Remedy
 from hq.platform.application.pages import PageDialog, PageMixin
 from hq.platform.application.pieces import Partial
-from hq.platform.application.security import web_principal
+from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import Cell, Piece
 lazy from hq.platform.application import pocket_id_manager
 lazy from hq.platform.application.findings.derived import offered
@@ -23,6 +22,8 @@ lazy from hq.platform.mcp import address as mcp_address
 TITLE = "Add an agent"
 # Where the steps that enable agent access are written down.
 ENABLING = ("AI.md", "let-an-agent-in")
+# Where one the operator wrote is registered, and what its author has to know.
+OWN = ("API.md", "an-agent-of-your-own")
 
 
 def off() -> Empty:
@@ -55,8 +56,8 @@ def _signed_in(address: str) -> Iterator[Section]:
     yield Section(
         "Another agent",
         _code(address),
-        lede="Pocket ID must allow the agent's metadata document.",
-        aside=Cell("Caller guide", docs_url(*agent_activity.CLIENT_SETUP), external=True),
+        lede="If Pocket ID refuses it, allow its client metadata URL there.",
+        aside=Cell("An agent of your own", docs_url(*OWN), external=True),
     )
 
 
@@ -77,7 +78,9 @@ def guide(user: Any) -> tuple[Section | Empty, ...]:
     alone = "Service agent"
     itself = offered(pocket_id_manager.agent_steps(), web_principal(user))
     steps = _steps(alone, itself) if itself else Cell("Register HQ's manager client", pocket_id_manager.manager_url())
-    return *_signed_in(address), Section(alone, steps, id="add-itself", folded=True, lede="A nightly job, a bot")
+    return *_signed_in(address), Section(
+        alone, steps, id="add-itself", folded=True, lede="For scripts and scheduled jobs"
+    )
 
 
 def dialog(user: Any) -> PageDialog:
@@ -88,6 +91,7 @@ class AddAgentView(PageMixin, TemplateView):
     """The guide on a page of its own, for a new tab or a link from the docs."""
 
     page_title = TITLE
+    required_capability = Capability.GOVERN_AGENTS
     page_trail = (("Agents", reverse_lazy("agent_policy")),)
 
     @override

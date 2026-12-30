@@ -18,7 +18,7 @@ from .. import tailnet
 from ..absence import NotRead
 from ..checks import Standing
 from ..display_words import Code
-from ..labels import Listed, capfirst, dotted, human_bytes
+from ..labels import Listed, capfirst, dotted, human_bytes, system_name
 from ..pieces import Partial
 from ..reach import NETWORKS, network_of, on_link_networks
 from ..routes import reverse
@@ -146,10 +146,6 @@ class Connection:
     @property
     def untrusted_forwarding(self) -> bool:
         return self.facts.untrusted_forwarding
-
-    @property
-    def serving_basis(self) -> str:
-        return self.facts.serving.basis
 
     @property
     def presence(self) -> Any:
@@ -380,7 +376,7 @@ class Connection:
                 "Device",
                 _named(
                     self.device_name,
-                    Cell(device.os, muted=True),
+                    Cell(system_name(device.os), muted=True),
                     Cell("From the proxy's header" if reported else "", muted=True),
                 )
                 if device
@@ -390,7 +386,7 @@ class Connection:
             Fact("Tags", codes(device.tags or ()) if device else None),
             Fact("Signed in via", who.route and Listed(capfirst(who.route), Code(who.provider), join="spaced")),
             Fact("Groups", codes(who.groups)),
-            Fact("Rights", "Superuser" if who.superuser else "Staff" if who.staff else "Standard"),
+            Fact("Role", who.role),
             Fact("Last sign-in", who.last_sign_in),
             Fact("Session until", who.session_expires),
         )
@@ -400,12 +396,11 @@ class Connection:
         """How the request is carried, each part left out where no reading says it."""
 
         peering, presence = self.peering, self.presence
-        measured_by = Cell(self.measurement_label, name=True, title=capfirst(self.serving_basis))
-        carriage = Cell(piece=Piece(Partial.CARRIAGE, {"peering": peering}, words=peering.label)) if peering else None
+        measured_by = Cell(self.measurement_label, name=True)
         return (
             Fact("Path", Cell(self.path_label, name=True)),
             Fact("Measured by", measured_by if self.observer else None),
-            Fact("Connection", carriage),
+            Fact("Connection", Cell(Phrase(peering.label, peering.tone), name=True) if peering else None),
             Fact("WireGuard endpoint", presence and Code(presence.direct_endpoint)),
             Fact("Last handshake", self.handshake if presence else None),
             Fact("Node traffic", self.carried),
@@ -528,20 +523,13 @@ def _serving_device_resolution(
     for address in own_addresses(served):
         device = tailnet.device_at(address, known)
         if device is not None:
-            return ServingDeviceResolution(device, verified=True, basis="found by an address on this machine")
+            return ServingDeviceResolution(device, verified=True)
     placed = hq_machine(machines_index(), (), {}, served_at=served, devices=known.values())
-    for machine, basis in (
-        (machine_index().named(placed), "found by the machine HQ is recorded on"),
-        (own_machine(), "found by the machine HQ's hostnames point to"),
-    ):
+    # The machine HQ is recorded on, else the one its hostnames point to.
+    for machine in (machine_index().named(placed), own_machine()):
         if machine is not None and machine.presence is not None:
-            return ServingDeviceResolution(machine.presence, verified=True, basis=basis)
-    observer = tailnet.observer(known)
-    return ServingDeviceResolution(
-        observer,
-        verified=False,
-        basis="assumed from the machine that read the tailnet" if observer else "not found",
-    )
+            return ServingDeviceResolution(machine.presence, verified=True)
+    return ServingDeviceResolution(tailnet.observer(known), verified=False)
 
 
 def machine_at(addresses: Iterable[str]) -> str:

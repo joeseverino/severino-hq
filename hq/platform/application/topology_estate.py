@@ -200,7 +200,7 @@ def _zone_edges(nodes, edges, resources, zones: tuple[str, ...]) -> None:
 
 
 # What a service node is called under its name, by the service's mark.
-_SERVICE_SUBTITLES = {"observed": "Service not in HQ"}
+_SERVICE_SUBTITLES = {"observed": "Service with no record"}
 
 
 def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:
@@ -214,8 +214,8 @@ def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:
             subtitle=(
                 own.label if service.is_hq and own is not None else _SERVICE_SUBTITLES.get(service.mark, "Service")
             ),
-            status=service.base_health.tone,
-            status_label=service.base_health.label,
+            status=service.health.tone,
+            status_label=service.health.label,
             serves_site=service.path.serves_site,
             detail=service.faults[0] if service.faults else "",
             url=service.url,
@@ -535,6 +535,13 @@ def _serving_edges(nodes, edges, estate: _Estate) -> None:
         for key, serving in served_by().items()
         for does, names in serving.through
         for name in names
+    ]
+    # A site several apps answer claims none of them as its own.
+    found += [
+        (Kind.SERVICE.of(name), "runs_in", key)
+        for key, serving in served_by().items()
+        for name in serving.names
+        if path_to(name).shared
     ]
     for source, kind, key in found:
         container = declared.get(container_key(*key))

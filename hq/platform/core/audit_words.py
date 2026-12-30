@@ -10,6 +10,7 @@ and one about a record that holds a private field (``private_fields``) tells a
 demo what was done, to what kind of thing, and none of that field's values.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 from django.core.exceptions import ValidationError
@@ -19,6 +20,8 @@ from hq.platform.application.labels import short_digests
 from hq.platform.application.payload_words import ChangeRow, Entry, path_words, value_words
 from hq.platform.application.ui import counted
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
+lazy from hq.domains.control_plane.models import CapabilityRule
+lazy from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD
 lazy from hq.domains.reports.services import EXPORT
 lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.agent_access import DECLARE
@@ -31,14 +34,22 @@ lazy from hq.platform.application.approvals import (
 lazy from hq.platform.application.automation_heads import PREVIEW_HEAD
 lazy from hq.platform.application.automation_sources import SCAN
 lazy from hq.platform.application.doors import Attribution, by_name
+lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.outbound_work import job_names
 lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.release_snapshots import TAKE
 lazy from hq.platform.application.security import MCP_OPERATION, is_agent
 lazy from hq.platform.core.demo_mode import showing_demo
 
-lazy from .audit import audited_labels, audited_subjects, derived_fields, private_fields, subject_of
-lazy from .models import AuditLog
+lazy from .audit import (
+    audited_labels,
+    audited_subjects,
+    derived_fields,
+    field_titles,
+    private_fields,
+    subject_of,
+)
+lazy from .models import AgentDevice, AgentIdentity, AuditLog
 
 # What a value whose words never reach the log is stored as.
 REDACTED = "«redacted»"
@@ -64,16 +75,17 @@ def change_rows(object_type: str, changes: Any) -> tuple[ChangeRow, ...]:
     if not isinstance(changes, dict):
         return ()
     derived = derived_fields(object_type)
-    return _rows({field: change for field, change in changes.items() if field not in derived})
+    titles = field_titles(object_type)
+    return _rows({field: change for field, change in changes.items() if field not in derived}, titles)
 
 
-def _rows(changes: dict[str, Any]) -> tuple[ChangeRow, ...]:
+def _rows(changes: dict[str, Any], titles: Mapping[str, str]) -> tuple[ChangeRow, ...]:
     rows: list[ChangeRow] = []
     for field, change in changes.items():
-        named = path_words((str(field),))
+        named = titles.get(field) or path_words((str(field),))
         if isinstance(change, dict):
             rows.extend(
-                _row(path_words((str(field), Entry(0, inner))) if inner else named, pair)
+                _row(path_words((Entry(0, inner),)) if inner else named, pair)
                 for inner, pair in change.items()
                 if isinstance(pair, list) and len(pair) == 2
             )
@@ -92,7 +104,7 @@ def _row(field: str, pair: list[Any]) -> ChangeRow:
 
 
 def changes_said(object_type: str, changes: Any) -> str:
-    """What a row's ``changes`` moved, in one short line: "State: queued to claimed"."""
+    """What a row's ``changes`` moved, in one short line: "State: claimed, was queued"."""
 
     return _said(change_rows(object_type, changes))
 
@@ -186,7 +198,25 @@ def called(row: AuditLog) -> str:
 
     if withheld(row):
         return NAME_WITHHELD
-    return row.type_label if masked(row) else by_name(row.object_repr)
+    return row.type_label if masked(row) else _agents_named(row, row.object_repr)
+
+
+def _agents_named(row: AuditLog, text: str, *clients: str) -> str:
+    """``text`` of ``row`` with ``clients``, and the agent and device its record is of, by name (``by_name``)."""
+
+    labels, called = audited_labels(), row.object_repr
+    first, last = called.partition(" ")[0], called.rpartition(" ")[2]
+    device = bool(last) and row.object_type == labels[AgentDevice]
+    if device or row.object_type == labels[AgentIdentity]:
+        clients += (first,)
+    elif row.object_type == labels[CapabilityRule]:
+        clients += (last,)
+    elif isinstance(row.metadata, dict) and row.metadata.get("subject") == API_RECORD:
+        # Each grant of HQ's API is filed under its client's id. The metadata is
+        # read, since every row that is named holds it (``AuditLog.subject``).
+        clients += (*text.split(),)
+    said = by_name(text, *clients)
+    return said.replace(last, entity_link(Kind.DEVICE, last).label) if device else said
 
 
 def changed_in(row: AuditLog) -> tuple[ChangeRow, ...]:
@@ -232,13 +262,13 @@ def message_of(row: AuditLog) -> str:
     metadata = row.metadata if isinstance(row.metadata, dict) else {}
     # The agent that acted, whose id may be any word: told by its door, so no row reads who its person is.
     agent = str(metadata.get("actor") or "") if is_agent(str(metadata.get("interface") or "")) else ""
-    said = by_name(row.message, agent)
+    said = _agents_named(row, row.message, agent)
     changes = metadata.get("changes")
     if not isinstance(changes, dict):
         return said
     if said and derived_fields(row.object_type) & changes.keys():
-        # A list of changes opens with the first one's name.
-        said = "" if any(said.startswith(each.named) for each in _rows(changes)[:1]) else said
+        # A list of changes opens with the first one's name, as rows that hold HQ's own fields stored it.
+        said = "" if any(said.startswith(each.named) for each in _rows(changes, {})[:1]) else said
     return said or changes_said(row.object_type, changes)
 
 

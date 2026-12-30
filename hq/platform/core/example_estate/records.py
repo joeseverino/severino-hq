@@ -49,35 +49,35 @@ PROJECTS = (
         "photo-library",
         "photo-library",
         "https://photos.example.com/",
-        "Every family photo in one place, backed up off site, instead of in three cloud accounts.",
+        "Immich for the family's photos, backed up off site every night.",
     ),
     (
         "Media server",
         "media-server",
         "media-server",
         "https://streaming.example.com/",
-        "Films and music streamed to the TV and the phone from the shelf in the hall.",
+        "Jellyfin for films and music on the TV and phones.",
     ),
     (
         "Self-hosted git",
         "self-hosted-git",
         "git-server",
         "https://git.example.com/",
-        "A git server for private work, mirrored to GitHub every night.",
+        "Forgejo for private repositories, mirrored to GitHub every night.",
     ),
     (
         "Tailnet hardening",
         "tailnet-hardening",
         "homelab",
         "",
-        "Every service reachable over the tailnet only, behind lock, with one grant per thing that needs it.",
+        "Homelab services reachable only over Tailscale, with tailnet lock on and least-privilege grants.",
     ),
     (
         "Offsite backups",
         "offsite-backups",
         "backups",
         "",
-        "A nightly encrypted copy of the server's volumes to cloud storage, restored once a quarter to prove it works.",
+        "Nightly encrypted restic backup of the server's volumes to Backblaze B2, with a restore test every quarter.",
     ),
     ("Dotfiles", ARCHIVED, ARCHIVED, "", "The shell and editor settings every machine shares."),
 )
@@ -92,26 +92,26 @@ STACKS = {
 WRITEUPS = (
     (
         "why-a-control-panel",
-        "Why the homelab has a control panel",
+        "Why I built a control panel for my homelab",
         "hq",
         40,
-        "One place that knows every host, route and certificate.",
+        "One inventory of the homelab's hosts, routes and certificates.",
         "Django, Go",
     ),
     (
         "photos-off-the-cloud",
-        "Moving forty thousand photos off the cloud",
+        "Migrating 40,000 photos to Immich",
         "photo-library",
-        150,
-        "Forty thousand photos moved home, and how they stay backed up.",
+        115,
+        "Moving photos from cloud accounts to Immich, with a nightly offsite backup.",
         "Immich",
     ),
     (
         "media-server-on-the-tv",
-        "A media server the TV finds by itself",
+        "Running Jellyfin for the TV",
         "media-server",
         210,
-        "A media server the living room finds without a setup screen.",
+        "Jellyfin in Docker, set up so devices on the LAN discover it.",
         "Jellyfin",
     ),
     (
@@ -119,23 +119,23 @@ WRITEUPS = (
         "Mirroring a private git server to GitHub",
         "self-hosted-git",
         95,
-        "A self-hosted git server that mirrors to GitHub on every push.",
+        "Setting up Forgejo with a nightly mirror to GitHub.",
         "Forgejo",
     ),
     (
         "tailnet-only",
-        "Closing every port but the tailnet",
+        "Exposing homelab services only over Tailscale",
         "tailnet-hardening",
         60,
-        "Every service reachable only over the tailnet.",
+        "Moving services behind Tailscale instead of opening ports to the internet.",
         "Tailscale",
     ),
     (
         "restored-backups",
-        "Backups you have actually restored",
+        "Testing restores from offsite backups",
         "offsite-backups",
         25,
-        "A backup counts once it has been restored.",
+        "A restic backup to Backblaze B2, and the quarterly restore that tests it.",
         "restic, Backblaze B2",
     ),
 )
@@ -151,7 +151,7 @@ RUNBOOKS = (
         20,
     ),
     ("rb-rotate-tailnet-keys", "Rotate the tailnet lock signing keys", "tailscale", ("tailnet-hardening",), 140, 45),
-    ("rb-public-site", "Publish the public site and answer its contact form", "homelab", ("hq",), 380, 200),
+    ("rb-public-site", "Publish the public site and reply to contact messages", "homelab", (), 380, 200),
     (
         "rb-upgrade-containers",
         "Upgrade a container to a new release",
@@ -229,7 +229,11 @@ def _about(model, projects: tuple[str, ...], **fields):
 def calendar():
     today = timezone.localdate()
     Entry.objects.create(
-        title="Restore test from offsite backup", starts_on=today + timedelta(days=2), starts_at=time(19)
+        title="Test a restore from the offsite backup",
+        starts_on=today + timedelta(days=2),
+        starts_at=time(19),
+        repeat="monthly",
+        interval=3,
     )
     Entry.objects.create(
         title="Patch the host", starts_on=today - timedelta(weeks=26), repeat="weekly", weekdays="5", starts_at=time(9)
@@ -257,14 +261,14 @@ def _subscribed(today):
         {
             "uid": "assignment-1@example.com",
             "starts": day(3),
-            "title": "Essay due [EX-101]",
+            "title": "Problem set due [EX-101]",
             "url": "https://lms.example.com/courses/101/assignments/1",
         },
         {
-            "uid": "exam-2@example.com",
+            "uid": "quiz-2@example.com",
             "starts": f"{day(6)}T15:00:00Z",
             "ends": f"{day(6)}T17:00:00Z",
-            "title": "Midterm exam [EX-101]",
+            "title": "Quiz [EX-101]",
             "location": "Room 4",
         },
         {
@@ -281,7 +285,7 @@ def _subscribed(today):
             "ends": f"{day(8)}T15:00:00Z",
             "title": "Weekly section [EX-204]",
         },
-        {"uid": "break-4@example.com", "starts": day(12), "ends": day(17), "title": "Winter break"},
+        {"uid": "break-4@example.com", "starts": day(12), "ends": day(17), "title": "Reading week"},
     ]
     team = [
         {
@@ -309,20 +313,16 @@ def _subscribed(today):
 # The server as an asset, by its slug.
 SERVER_ASSET = "sff-server"
 SERVER = (430, "eBay", "Small form factor server", "hardware", "389.00", 80)
-# How long ago each monthly storage bill was paid since the backups started.
-STORAGE = (2, 32, 62, 92, 122)
+# How many monthly storage bills were paid since the backups started, the last two days ago.
+STORAGE_BILLS = 5
 # What running the host has cost, each filed with its receipt: an expense's
 # fields, whether it bought the server, and the project it went to by slug.
+# The offsite storage is beside it (``_storage``).
 SPENDING = (
     (*SERVER, True, None),
     (120, "Newegg", "2 TB backup drive", "hardware", "79.99", 50, False, "offsite-backups"),
     # Renewed a year before the registration next runs out.
-    (365 - RENEWS_IN.days, "Cloudflare", "example.com renewal", "domains", "10.44", 100, False, None),
-    # Storage is billed monthly; the backups hold family photos as well as the lab's volumes.
-    *(
-        (days, "Backblaze", "Offsite backup storage", "hosting", "6.00", 50, False, "offsite-backups")
-        for days in STORAGE
-    ),
+    (365 - RENEWS_IN.days, "Cloudflare", "example.com renewal", "domains", "10.46", 100, False, None),
     (3, "APC", "Replacement UPS battery", "hardware", "54.99", 80, False, None),
     # A refund is a negative cost.
     (100, "Newegg", "2 TB backup drive return", "hardware", "-79.99", 50, False, "offsite-backups"),
@@ -331,6 +331,26 @@ SPENDING = (
 # written about it and no record beside it, so its page is its facts alone.
 SWITCH_ASSET = "hallway-switch"
 SWITCH = (300, "8-port gigabit switch", "networking")
+
+
+def _storage(today):
+    """The storage bills, on one day of each month, a day every month has; the
+    backups hold family photos as well as the lab's volumes."""
+
+    last = today - timedelta(days=2)
+    months = last.year * 12 + last.month - 1
+    for month in range(months, months - STORAGE_BILLS, -1):
+        paid = last.replace(year=month // 12, month=month % 12 + 1, day=min(last.day, 28))
+        yield (
+            (today - paid).days,
+            "Backblaze",
+            "Offsite backup storage",
+            "hosting",
+            "6.95",
+            50,
+            False,
+            "offsite-backups",
+        )
 
 
 def money():
@@ -352,7 +372,7 @@ def money():
         infrastructure_name=MACHINE,
     )
     asset.related_projects.set(Project.objects.exclude(slug__in=("offsite-backups", ARCHIVED)))
-    for *fields, bought, project in SPENDING:
+    for *fields, bought, project in (*SPENDING, *_storage(today)):
         spent = expense(*fields, project=project, asset=asset if bought else None)
         receipt(spent, related_expense=spent)
     days, name, category = SWITCH

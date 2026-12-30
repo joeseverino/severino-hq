@@ -40,7 +40,7 @@ class ZoneInsightTests(TestCase):
     def test_services_are_counted_of_this_domain_alone_and_open_onto_the_list(self):
         sweep()
         for name in ("h0.example.com", "h1.example.com", "app.other.example"):
-            declare(name.replace(".", "-"), "adguard.rewrite", {"domain": name, "answer": "10.0.0.1"})
+            declare(name.replace(".", "-"), "adguard.rewrite", {"domain": name, "answer": "pages.example.net"})
 
         card = self.card("Services")
 

@@ -2,10 +2,16 @@
 reads, what a worker's report says of a run, and the orders each walk opens on."""
 
 import json
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager, nullcontext
+from copy import deepcopy
 from datetime import datetime, timedelta
 from hashlib import sha1
 
 from hq.domains.control_plane.models import OperationRequest
+from hq.platform.core.example_estate.names import FORMS
+from hq.platform.core.isolation_testing import Process
+from hq.platform.core.testing import thrown_away
 
 from ..github_estate_testing import check_runs
 from .procedures import APP as ELSEWHERE, BACK, HOST_APPLY, MACHINE, READY
@@ -203,6 +209,7 @@ class Git:
                 }
                 for server, files in self.folders.items()
             ],
+            "forms": FORMS,
         }
 
 
@@ -326,6 +333,13 @@ _ASKED_AGAIN = (
     ("the_folder_is_read_again",),
 )
 
+# A form's workflow started, run, and the commit it left opened as a pull request.
+_WRITTEN = (
+    ("controller_writes_the_form", True),
+    ("github_ends_a_run", "success"),
+    ("controller_writes_the_form", True),
+)
+
 # Where an example opens: events of the walk's own, each with what it is given, in
 # an order the walk alone seldom takes, so each promise is asked where it could break.
 OPENINGS = {
@@ -349,7 +363,39 @@ OPENINGS = {
         ("worker_reports_a_run", "task_failed"),
         ("person_presses_the_first", "head_apply:"),
     ),
-    "a site approved, its name written, then taken out": _TAKEN_OUT,
+    "a form whose checks fail, pass when run again, and whose merge is then applied": (
+        *_IN_SYNC,
+        ("form_is_sent", "person"),
+        *_WRITTEN,
+        ("github_checks_the_form", "failing"),
+        ("github_checks_the_form", "passing"),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", True),
+        *_PREVIEWED,
+        ("person_presses_the_first", "head_apply:"),
+        *_PREVIEWED[1:],
+    ),
+    "an agent's form whose run failed, sent again by a person, which GitHub refuses": (
+        ("form_is_sent", "agent"),
+        ("person_decides", DECISIONS[0]),
+        *_WRITTEN[:1],
+        ("github_ends_a_run", "failure"),
+        ("controller_writes_the_form", True),
+        ("form_is_sent", "person"),
+        ("controller_writes_the_form", False),
+        ("time_passes", 25 * 60),
+    ),
+    "a form whose checks failed, sent again in place of it, whose merge GitHub refuses": (
+        ("form_is_sent", "person"),
+        *_WRITTEN,
+        ("github_checks_the_form", "failing"),
+        ("form_is_sent", "person"),
+        *_WRITTEN,
+        ("github_checks_the_form", "passing"),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", False),
+        ("form_is_sent", "agent"),
+    ),
     "a site approved and taken out, whose server's next load is cancelled": (
         *_TAKEN_OUT,
         ("a_caddyfile_lands",),
@@ -364,6 +410,7 @@ OPENINGS = {
         ("person_presses_the_first", "site:"),
         ("controller_publishes", "loads"),
         ("site_is_changed", "person", "publish"),
+        ("controller_publishes", "loads"),
     ),
     "a site undone once its Caddyfile was approved, before a worker loads it": (
         *_PUBLISHED,
@@ -377,6 +424,13 @@ OPENINGS = {
         *_PUBLISHED,
         ("the_caddyfile_goes_back", False),
         ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+        # And again, as HQ's own ask, which serves it, is under way.
+        *_PUBLISHED,
+        ("the_caddyfile_goes_back", True),
+        ("controller_takes_a_publish",),
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
         ("controller_publishes", "loads"),
     ),
     "a site served, taken out while the Caddyfile waits, and put back once that was": (
@@ -448,6 +502,18 @@ OPENINGS = {
         ("controller_publishes", "loads"),
         ("every_server_holds_git",),
     ),
+    "a site whose Caddyfile is approved with a setup, and loaded by that alone": (
+        *_IN_SYNC,
+        ("a_commit_lands", "more"),
+        *_PUBLISHED,
+        *_PREVIEWED,
+        ("person_applies_the_preview",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("controller_publishes", "loads"),
+    ),
     "a site approved while HQ asks for it again by itself": (
         *_IN_SYNC,
         *_PUBLISHED,
@@ -510,7 +576,7 @@ OPENINGS = {
         ("worker_reports_a_run", "succeeded"),
         ("time_passes", 6 * 60),
     ),
-    "a path rolled back twice while its preview waits past its time": (
+    "a path rolled back twice while its preview waits past its time, then changed by an agent": (
         *_SAVED,
         ("person_rolls_back",),
         ("worker_scans_the_head",),
@@ -519,6 +585,13 @@ OPENINGS = {
         ("worker_arrives",),
         ("a_commit_lands", "more"),
         ("person_rolls_back",),
+        # The second is cancelled, then the first ends too, which was never the second asked again.
+        ("person_cancels_a_run",),
+        ("worker_reports_what_hq_refuses",),
+        # The request waits on, past when how the last change ended has been shown.
+        ("path_is_changed", "agent", "port"),
+        ("worker_arrives",),
+        ("time_passes", 16),
     ),
     "a path applied, whose report HQ refuses, then its next head applied, which leaves out what the machine has": (
         *_SAVED,
@@ -829,7 +902,7 @@ OPENINGS = {
         ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
     ),
-    "an approved apply of a head reported long after HQ gave it up": (
+    "an approved apply of a head reported long after HQ gave it up, and its preview then not turned down": (
         ("github_reads_the_playbooks_head", HEADS[0]),
         ("worker_scans_the_head",),
         ("worker_arrives",),
@@ -842,6 +915,13 @@ OPENINGS = {
         ("time_passes", 61),
         ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
+        ("preview_is_rejected", "person"),
+        # Previewed again by a person, its playbook then adopted anew: HQ previews it no more, and a person may.
+        ("person_previews_the_head",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("person_decides_the_scan", "automation.source.adopt"),
+        ("person_presses_the_first", "head_apply:"),
     ),
     "a head's preview turned down while an agent's apply of it waits, its playbook then adopted anew": (
         ("github_reads_the_playbooks_head", HEADS[0]),
@@ -915,3 +995,34 @@ OPENINGS = {
         ("worker_scans_the_head",),
     ),
 }
+
+
+def walk_each(walk, openings: Mapping[str, tuple] = OPENINGS, at: int = 0) -> None:
+    """Every opening of ``openings``, which are one up to ``at``, walked on
+    from there by ``walk``: an event several open on happens, and is judged,
+    once, and each way they part starts from where it left HQ."""
+
+    onward: dict[tuple, dict[str, tuple]] = {}
+    for name, events in openings.items():
+        for event in events[at : at + 1]:
+            onward.setdefault(event, {})[name] = events
+    for (event, *given), sharing in onward.items():
+        with _apart(walk) if len(onward) > 1 else nullcontext(), walk.test.subTest(openings=[*sharing]):
+            getattr(walk, event)(*given)
+            walk.promises_hold()
+            walk_each(walk, sharing, at + 1)
+
+
+@contextmanager
+def _apart(walk) -> Iterator[None]:
+    """What the block does to HQ, to this process and to what ``walk`` remembers, undone when it ends."""
+
+    process, cookies, drawn = Process(), deepcopy(walk.test.client.cookies), dict(walk.drawn)
+    remembered = deepcopy({name: held for name, held in vars(walk).items() if name not in walk.fixed})
+    with thrown_away():
+        yield
+    process.hold()
+    walk.drawn.clear()
+    walk.drawn.update(drawn)
+    walk.test.client.cookies = cookies
+    vars(walk).update(remembered)

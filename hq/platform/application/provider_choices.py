@@ -29,10 +29,12 @@ from hq.platform.core.network import host_of
 from .absence import NOT_MANAGED
 from .connections.lifecycle import WORKING, connection_standing
 from .connections.reachable import connections_for, reachable_through
-from .entity_links import record_name
+from .connections.rows import connection_rows
+from .entity_links import provider_label, record_name
 from .forms import OTHER
 from .reach import network_of
 lazy from .facts import last_held
+lazy from .locate import observed_answers
 lazy from .machines import machine_catalog
 lazy from .tailnet import observed_addresses
 
@@ -96,17 +98,25 @@ def dns_record(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
 
 
 def dns_answer(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
-    """The machines a name can point at, each by its name and the address the
-    record then holds, or another address."""
+    """The addresses a name can point at, each named for the machine it is,
+    else for a name that answers there or the service HQ reads there, or
+    another address."""
 
     # An IPv6 answer is a record of its own beside the name's, and typed.
-    machines = {
-        address: str(dotted(machine.name, address))
+    known = {
+        address: machine.name
         for machine in machine_catalog()
         for address in map(host_of, machine.addresses)
         if ":" not in address and network_of(address) not in {"", "loopback"}
     }
-    return {"answer": (*machines.items(), (OTHER, "Another address"))}
+    named = [
+        *((address, name) for name, answers in sorted(observed_answers().items()) for address in answers),
+        *((host_of(row.endpoint), provider_label(row.provider)) for row in connection_rows()),
+    ]
+    for address, name in named:
+        if ":" not in address and network_of(address) in {"network", "tailnet"}:
+            known.setdefault(address, name)
+    return {"answer": (*((each, str(dotted(name, each))) for each, name in known.items()), (OTHER, "Another address"))}
 
 
 def container(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:

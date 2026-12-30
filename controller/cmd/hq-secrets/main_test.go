@@ -36,8 +36,8 @@ func TestConfigurationRefusals(t *testing.T) {
 		"not root":                    {func(map[string]string) {}, 10001, nil, "must run as root"},
 		"no vault":                    {func(e map[string]string) { delete(e, "SEVERINO_SECRETS_VAULT") }, 0, nil, "SEVERINO_SECRETS_VAULT is required"},
 		"no credential name":          {func(e map[string]string) { delete(e, "SEVERINO_CONNECT_CREDENTIAL") }, 0, nil, "SEVERINO_CONNECT_CREDENTIAL is required"},
-		"no endpoint":                 {func(e map[string]string) { delete(e, "OP_CONNECT_HOST") }, 0, nil, "IPv4 loopback"},
-		"a remote endpoint":           {func(e map[string]string) { e["OP_CONNECT_HOST"] = "https://example.com" }, 0, nil, "IPv4 loopback"},
+		"no endpoint":                 {func(e map[string]string) { delete(e, "OP_CONNECT_HOST") }, 0, nil, "http://127.0.0.1:PORT"},
+		"a remote endpoint":           {func(e map[string]string) { e["OP_CONNECT_HOST"] = "https://example.com" }, 0, nil, "http://127.0.0.1:PORT"},
 		"the first unprivileged port": {func(e map[string]string) { e["OP_CONNECT_HOST"] = "http://127.0.0.1:1024" }, 0, nil, "below 1024"},
 		"an argument":                 {func(map[string]string) {}, 0, []string{"render"}, "usage"},
 	}

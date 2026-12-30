@@ -1,8 +1,10 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -18,6 +20,7 @@ import (
 
 	deployed "github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/host/unit"
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -500,14 +503,51 @@ func (r *Registry) cycleUnit(ctx context.Context, spec runtime.PortainerContaine
 	return nil
 }
 
+// silence is err where Docker did not answer, over this connection or
+// Portainer's own to it, which Portainer says as a 5xx; nil for any other.
+func silence(err error) *ProviderError {
+	failed, ok := errors.AsType[*ProviderError](err)
+	if ok && (failed.HTTPStatus >= 500 || failed.Failure == runtime.FailureClassNetwork) {
+		return failed
+	}
+	return nil
+}
+
+// settled is the containers as Docker lists them once verb was asked of one,
+// asked for as long as its action's verification says while nothing answers:
+// what was stopped or restarted may be what carries the answer.
+func (r *Registry) settled(ctx context.Context, ref string, environment int64) ([]dockerContainer, error) {
+	policy, _ := runtime.VerificationFrom(ctx)
+	until := time.Now().Add(time.Duration(policy.TimeoutSeconds) * time.Second)
+	containers, err := r.portainerContainers(ctx, ref, environment)
+	for silence(err) != nil && time.Now().Before(until) && clock.Sleep(ctx, time.Duration(policy.IntervalSeconds)*time.Second) == nil {
+		containers, err = r.portainerContainers(ctx, ref, environment)
+	}
+	return containers, err
+}
+
+// restarted is whether Docker started the container after asked, the one
+// thing that tells a restart whose answer was lost from one never made.
+func (r *Registry) restarted(ctx context.Context, ref string, environment int64, id string, asked time.Time) bool {
+	found, err := portainerDocker[dockerInspect](ctx, r, ref, environment, "/containers/"+id+"/json", "container inspect")
+	if err != nil {
+		return false
+	}
+	started, err := time.Parse(time.RFC3339, found.State.StartedAt)
+	return err == nil && started.After(asked)
+}
+
 // portainerCycler starts, stops or restarts one container and reports what it
-// did. Docker answers 304 for a container already in the state asked for.
+// did. Docker answers 304 for a container already in the state asked for, and
+// finishes a stop or a restart whose caller is gone (moby's daemon/stop.go and
+// restart.go), so one whose answer was lost is judged by what is read after it.
 func (r *Registry) portainerCycler(verb, done, want string) func(context.Context, runtime.PortainerContainerSpec, struct{}) (Result, error) {
 	return func(ctx context.Context, spec runtime.PortainerContainerSpec, _ struct{}) (Result, error) {
 		container, environment, err := r.portainerContainer(ctx, spec)
 		if err != nil {
 			return Result{}, err
 		}
+		asked, lost := r.Now(), error(nil)
 		if named, supervised := container.Labels[unit.Label]; supervised {
 			if err := r.cycleUnit(ctx, spec, verb, named); err != nil {
 				return Result{}, err
@@ -515,14 +555,22 @@ func (r *Registry) portainerCycler(verb, done, want string) func(context.Context
 		} else {
 			path := "/endpoints/" + itoa(environment.ID) + "/docker/containers/" + container.ID + "/" + verb
 			if _, err := r.portainerCall(ctx, spec.ConnectionRef, path, "POST", struct{}{}); err != nil {
-				return Result{}, fmt.Errorf("%s %s: %w", verb, spec.Name, err)
+				lost = fmt.Errorf("%s %s: %w", verb, spec.Name, err)
+				if silent := silence(err); silent == nil || silent.Unsent {
+					return Result{}, lost
+				}
 			}
 		}
 		// Read back rather than trusting the call: a restart that exits two
 		// seconds later reports success at the API.
-		containers, err := r.portainerContainers(ctx, spec.ConnectionRef, environment.ID)
+		containers, err := r.settled(ctx, spec.ConnectionRef, environment.ID)
 		if err != nil {
-			return Result{}, err
+			// Docker is out of reach through what was just stopped, which only its being stopped explains.
+			if stop, _ := runtime.AskedFrom(ctx, runtime.Pending_Input.AsStopInput); silence(err) != nil && verb == "stop" && stop != nil && stop.CarriesDocker {
+				said := spec.Name + " is stopped."
+				return result(true, runtime.PortainerContainerStatus{Host: spec.Host, Container: spec.Name, State: want, Containers: []runtime.PortainerContainerRecord{}}, done, said, said), nil
+			}
+			return Result{}, cmp.Or(lost, err)
 		}
 		observed := []runtime.PortainerContainerRecord{}
 		for _, container := range containers {
@@ -534,9 +582,8 @@ func (r *Registry) portainerCycler(verb, done, want string) func(context.Context
 		if len(observed) > 0 {
 			state = observed[0].State
 		}
-		kind := runtime.ConditionDegraded
-		if state == want {
-			kind = runtime.ConditionReady
+		if lost != nil && (state != want || verb == "restart" && !r.restarted(ctx, spec.ConnectionRef, environment.ID, observed[0].ID, asked)) {
+			return Result{}, lost
 		}
 		shown := state
 		if shown == "" {
@@ -544,7 +591,10 @@ func (r *Registry) portainerCycler(verb, done, want string) func(context.Context
 		}
 		said := spec.Name + " is " + shown + "."
 		status := runtime.PortainerContainerStatus{Host: spec.Host, Container: spec.Name, State: state, Containers: observed}
-		return Result{Changed: true, Status: status, Conditions: []Condition{condition(kind, done, said)}, Message: said}, nil
+		if state != want {
+			return degraded(true, status, done, said), nil
+		}
+		return result(true, status, done, said, said), nil
 	}
 }
 

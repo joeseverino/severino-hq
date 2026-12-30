@@ -159,7 +159,7 @@ func RequiredConfig(path string) (Config, error) {
 func ReadConfig(data []byte) (Config, error) {
 	var config Config
 	if err := jsonv2.Unmarshal(data, &config, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return Config{}, fmt.Errorf("the host configuration is not readable: %w", err)
+		return Config{}, fmt.Errorf("HQ can't read it: %w", err)
 	}
 	if err := checkAddress(&config); err != nil {
 		return Config{}, err
@@ -198,11 +198,11 @@ func checkAddress(config *Config) error {
 	if signer := config.Signer; signer != nil {
 		config.Address = cmp.Or(config.Address, signer.Origin)
 		if signer.Origin = cmp.Or(signer.Origin, config.Address); signer.Origin != config.Address {
-			return errors.New("signer.origin is not the address; remove it, since the signer signs for the address")
+			return errors.New("signer.origin isn't HQ's address: remove it, since HQ uses address")
 		}
 	}
 	if config.Address == "" {
-		return errors.New(`it names no address, and HQ answers a browser at no other: add "address": "https://hq.example.com", with HQ's own name`)
+		return errors.New(`HQ's address is missing: add "address": "https://hq.example.com", with HQ's own name`)
 	}
 	if !addressed.MatchString(config.Address) {
 		return errors.New("address must be https:// and HQ's name, such as https://hq.example.com")
@@ -215,7 +215,7 @@ func checkAddress(config *Config) error {
 func checkConnect(config Config) error {
 	if config.Connect == nil {
 		if config.Vault != "" || config.EnvItem != "" {
-			return errors.New("vault and env_item are read through connect, which is not set")
+			return errors.New("vault and env_item need connect, which is missing")
 		}
 		return nil
 	}
@@ -269,7 +269,7 @@ func checkSigner(signer *SignerConfig) error {
 		}
 	}
 	if signer.SignIn == signer.Manager {
-		return errors.New("signer.sign_in and signer.manager must be two clients: the web would sign as the manager")
+		return errors.New("signer.sign_in and signer.manager must be two different clients")
 	}
 	return nil
 }

@@ -61,6 +61,10 @@ class MachineState(Toned):
     NOT_READ = "not read", Tone.NEUTRAL
 
 
+# The states of a machine that should answer and does not.
+UNANSWERED = frozenset(state for state in MachineState if state.tone is Tone.SERIOUS)
+
+
 def in_states(states: Iterable[str]) -> str:
     """How many machines are in each state, in the order the states first
     appear ("2 online, 1 away"): what the dashboard and the machines page say."""
@@ -546,16 +550,16 @@ def _resources_by_host() -> dict[str, set[str]]:
 # What a request for a name passes through on its way: the server that
 # resolves it, and each container that hands it on. Each is one more name a
 # restart interrupts.
-RESOLVES, ROUTES = "resolves", "routes"
-PASSES_THROUGH: tuple[str, ...] = (RESOLVES, ROUTES)
+RESOLVES, ROUTES, SIGNS_IN = "resolves", "routes", "signs_in"
+PASSES_THROUGH: tuple[str, ...] = (RESOLVES, ROUTES, SIGNS_IN)
 
 
 @dataclass(frozen=True, slots=True)
 class Serving:
     """What one container answers for: each name it is the origin of
     (``names``), and each name it does something else for (``PASSES_THROUGH``):
-    a DNS server resolves the rewrites a connection inside it holds, and a
-    proxy or a sign-in routes each name whose path crosses it."""
+    a DNS server resolves the rewrites a connection inside it holds, a proxy
+    routes each name whose path crosses it, and a sign-in signs people in to it."""
 
     names: tuple[str, ...] = ()
     through: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -571,7 +575,19 @@ def served_by() -> dict[tuple[str, str], Serving]:
     names = {key: found for key, found in served_from().items() if key[1]}
     holders = {row.connection_ref: key for key, rows in connections_inside().items() for row in rows}
     through: dict[tuple[str, str], dict[str, set[str]]] = {
-        at: {ROUTES: routed} for at, met in crossed().items() if (routed := {*met} - {*names.get(at, ())})
+        at: held
+        for at, met in crossed().items()
+        for asked in ({name for name, signs_in in met.items() if signs_in},)
+        if (
+            held := {
+                does: found
+                for does, found in (
+                    (ROUTES, {*met} - {*names.get(at, ())} - asked),
+                    (SIGNS_IN, asked),
+                )
+                if found
+            }
+        )
     }
     # The shared read of every enabled declaration, not a query of its own.
     for resource in enabled_resources():

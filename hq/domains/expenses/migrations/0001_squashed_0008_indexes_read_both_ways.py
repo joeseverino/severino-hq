@@ -134,7 +134,7 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "about",
-                    models.CharField(blank=True, db_index=True, default="", max_length=300, verbose_name="also for"),
+                    models.CharField(blank=True, db_index=True, default="", max_length=300, verbose_name="for"),
                 ),
                 ("about_name", models.CharField(blank=True, default="", editable=False, max_length=200)),
                 (

@@ -84,7 +84,7 @@ type Rehearsal struct {
 func (r Rehearsal) alone(ctx context.Context, wait time.Duration) (func(), error) {
 	release, err := flock.Lock{Path: r.Lock, Wait: wait}.Exclusive(ctx)
 	if _, held := errors.AsType[flock.Held](err); held {
-		return nil, errors.New("another rehearsal or a deploy is under way")
+		return nil, errors.New("another rehearsal or a deploy is running")
 	}
 	return release, err
 }
@@ -248,7 +248,7 @@ func (d *Deployer) rehearse(ctx context.Context, image string) (record runtime.H
 	// the deploy keeps.
 	size := fileSize(filepath.Join(mountpoint, Database)) + fileSize(filepath.Join(mountpoint, Database+"-wal"))
 	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes+2*size {
-		return record, fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
+		return record, fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database, but only %d MiB are",
 			(d.FreeBytes+2*size)>>20, free>>20)
 	}
 	log, err := d.privateLog("rehearsal")
@@ -282,7 +282,7 @@ func (r *rehearsing) ends(checks verdict) error {
 	r.keep()
 	fmt.Fprintln(r.Out, "Rehearsal: "+verdictLine(r.record))
 	if failed := checks.failed(); len(failed) > 0 {
-		fmt.Fprintf(r.Out, "Failed: %s. Nothing live was held, synced or restarted; the private host log says why.\n", strings.Join(failed, ", "))
+		fmt.Fprintf(r.Out, "Failed: %s. HQ was not changed; the private log says why.\n", strings.Join(failed, ", "))
 		return fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", r.image)
 	}
 	return nil

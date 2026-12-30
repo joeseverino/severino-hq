@@ -16,7 +16,7 @@ import (
 func TestASweepAsksForEachThingOnce(t *testing.T) {
 	e := newEstate(t)
 	c := e.controller()
-	sweep, done := c.BeginSnapshot(t.Context())
+	sweep, done := c.BeginSnapshot(t.Context(), e.plan)
 	defer done()
 	read := runtime.SweepRead{}
 	for kind := range c.readers {

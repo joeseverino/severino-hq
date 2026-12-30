@@ -6,7 +6,7 @@ record that names its ``connection_ref`` belongs to that connection alone, so
 two connections of one provider never show each other's readings.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
@@ -15,12 +15,13 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS, unread_kinds
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
+from hq.domains.control_plane.observations.public_registry import LookedUp
 from hq.domains.control_plane.provider_adapters.contracts import (
     CREDENTIAL_REFUSAL,
     PERMISSION_REFUSAL,
     REFUSALS,
 )
-from hq.domains.control_plane.providers import PROVIDERS, Read, keyless_reads, provider_reads
+from hq.domains.control_plane.providers import PROVIDERS, Read, keyless_reads, provider_reads, record_type
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_connections, refused_parts
 
 from ..freshness import STALE, Freshness, freshness
@@ -29,7 +30,7 @@ from ..moments import since_when
 from ..projection import projected, projection_scope
 from ..tone import Phrase, Tally, Tone, TonedChoices
 lazy from ..automation_runs import readers
-lazy from ..facts import emptied_through, records_through, stored_snapshots
+lazy from ..facts import emptied_through, loaded, records_through, stored_snapshots
 lazy from .rows import connection_rows
 
 if TYPE_CHECKING:
@@ -601,13 +602,34 @@ def _fed(provider: str) -> tuple[Read, ...]:
 
 
 @projected
+def _as_answered(seen: Sight, row: ProviderInventory | None) -> Sight:
+    """``seen`` as its service last answered. A kind HQ looks up a subject at a
+    time is stored whenever its list is checked, with nothing to look up too,
+    so only its lookups say whether the service was asked and what came of it."""
+
+    if (
+        row is None
+        or seen.state not in (READABLE, PARTIAL)
+        or not issubclass(record_type(seen.kind) or object, LookedUp)
+    ):
+        return seen
+    lookups = loaded(row, LookedUp)
+    refused = max(filter(None, (each.refused_at for each in lookups)), default=None)
+    answered = max(filter(None, (each.read_at for each in lookups if each.read_at != each.refused_at)), default=None)
+    if refused is not None and (answered is None or refused > answered):
+        return replace(seen, state=UNREADABLE, observed_at=answered, tried_at=refused)
+    return replace(seen, observed_at=answered, tried_at=answered)
+
+
 def read_through(provider: str, label: str) -> ProviderSight | None:
     """What came through a connection HQ reaches itself, with no credential:
     each reading taken through it, as stored. None when none is."""
 
     inventory = _inventory()
     sights = [
-        sight(read.kind, read.label, "reading", inventory.get(read.kind)) for read in keyless_reads().get(provider, ())
+        _as_answered(sight(read.kind, read.label, "reading", row), row)
+        for read in keyless_reads().get(provider, ())
+        for row in (inventory.get(read.kind),)
     ]
     return ProviderSight(provider, label, tuple(sorted(sights, key=lambda seen: seen.label))) if sights else None
 

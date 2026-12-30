@@ -32,7 +32,7 @@ FILTERS = (
 )
 NO_DOCS = ListToggle(
     "no_docs",
-    "No source document",
+    "No documents",
     "True for only the writeups and pages no document names.",
     Q(related_documentation=None),
     _undocumented,

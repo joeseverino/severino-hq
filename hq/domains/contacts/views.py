@@ -13,7 +13,8 @@ from urllib.parse import quote
 
 from django import forms
 from django.contrib import messages
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect
+from django.urls import reverse_lazy
 from django.utils.text import Truncator
 from django.views.generic import FormView, TemplateView
 
@@ -29,7 +30,7 @@ from hq.platform.application.freshness import never_read
 from hq.platform.application.labels import SAVE_CHANGES, Listed, dotted
 from hq.platform.application.moments import moment, when, when_at
 from hq.platform.application.page_body import Choice, Confirm, Empty, Filters, Form, Notice, Section, Switch, Words
-from hq.platform.application.pages import PAGE, PageAction, page_context, runs_here
+from hq.platform.application.pages import PageAction, PageMixin, runs_here
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
 from hq.platform.application.references import Kind
@@ -42,7 +43,7 @@ from hq.platform.application.web_addresses import web_url
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 from . import inbox
-from .specs import MARKS
+from .specs import MARKS, NOT_SPAM
 
 if TYPE_CHECKING:
     from hq.platform.application.command_routes import Runs
@@ -86,23 +87,28 @@ def _row_actions(submission: Mapping[str, Any]) -> tuple[PageAction, ...]:
     """What a message's row offers: the reviews it is not already in, and its
     deletion, which asks first on a page of its own."""
 
-    status = submission.get("status")
-    return _offered(
-        submission, [mark for mark, shown in (("read", status == "unread"), ("spam", status != "spam")) if shown]
-    )
+    unread = [mark for mark in ("read",) if submission.get("status") == "unread"]
+    return _offered(submission, [*unread, NOT_SPAM, "spam"])
 
 
 def _page_actions(submission: Mapping[str, Any]) -> tuple[PageAction, ...]:
     """What a message's page offers: every review it is not already in, and
     its deletion."""
 
-    return _offered(submission, [mark for mark, _words in MARKS if mark != submission.get("status")])
+    return _offered(submission, [mark for mark, _words in MARKS])
 
 
 def _offered(submission: Mapping[str, Any], marks: list[str]) -> tuple[PageAction, ...]:
-    pk = submission["id"]
+    """The presses of ``marks`` that change the message: one that is spam is
+    marked read as "Not spam", and no other is."""
+
+    pk, status = submission["id"], submission.get("status")
+    kept = [mark for mark in marks if mark not in (status, "read" if status == "spam" else NOT_SPAM)]
     offered = (
-        *(PageAction.of(Press(REVIEW, str(pk), sends={"status": mark}, variant=mark)) for mark in marks),
+        *(
+            PageAction.of(Press(REVIEW, str(pk), sends={"status": "read" if mark == NOT_SPAM else mark}, variant=mark))
+            for mark in kept
+        ),
         PageAction.of(Press(DELETE, str(pk))),
     )
     return tuple(action for action in offered if action is not None)
@@ -190,7 +196,7 @@ class ContactListView(RecordListMixin, TemplateView):
                 ),
             ),
             Filters(
-                search="Filter by name, email, or message",
+                search="Filter by name or message",
                 query=query,
                 keep={"status": chosen},
                 filtered=bool(query),
@@ -210,7 +216,7 @@ class ContactListView(RecordListMixin, TemplateView):
                     )
                     for each in self.records
                 ),
-                region={"filtered": bool(chosen or query), "clear": everything},
+                region={"empty": "No messages yet.", "filtered": bool(chosen or query)},
             ),
         )
 
@@ -297,7 +303,7 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
                 ),
             ),
             Section(
-                "Your notes",
+                "Review",
                 Form(self.review, SAVE_CHANGES),
             )
             if runs_here(REVIEW)
@@ -319,7 +325,7 @@ class ContactStatusView(CommandPress):
         return tuple((REVIEW, mark) for mark, _words in MARKS)
 
 
-class ContactDeleteView(CommandPress):
+class ContactDeleteView(PageMixin, CommandPress):
     """Ask first, then delete one message, confirmed by its own number."""
 
     http_method_names: Sequence[str] = ("get", "post")
@@ -328,9 +334,7 @@ class ContactDeleteView(CommandPress):
     form_class = forms.Form
     target_argument = "pk"
     success_url_name = "contacts:list"
-
-    def payload(self, form):
-        return {"confirm": str(self.kwargs["pk"])}
+    page_trail = (("Messages", reverse_lazy("contacts:list")),)
 
     def went_to(self, answer):
         return reverse("contacts:list")
@@ -338,32 +342,35 @@ class ContactDeleteView(CommandPress):
     def refused_to(self):
         return page_url(Kind.MESSAGE, str(self.kwargs["pk"]))
 
-    def get(self, request, pk: int):
-        submission = find_submission(pk)
-        if not submission:
+    @cached_property
+    def submission(self):
+        return find_submission(self.kwargs["pk"])
+
+    @override
+    def get(self, request, *args, **kwargs):
+        if not self.submission:
             messages.error(request, GONE)
             return redirect("contacts:list")
-        return render(
-            request,
-            PAGE,
-            {
-                "sections": (
-                    Confirm(
-                        (Cell(quoted=Truncator(submission.get("message", "")).chars(200), muted=True),),
-                        PageAction.of(Press(DELETE, str(pk), confirms=True)),
-                        page_url(Kind.MESSAGE, str(pk)),
-                    ),
-                ),
-                **page_context(
-                    f"Delete message #{pk}?",
-                    str(dotted(_sent(submission), f"{submission.get('name', '')} ({submission.get('email', '')})")),
-                    trail=(
-                        ("Messages", reverse("contacts:list")),
-                        (f"Message #{pk}", page_url(Kind.MESSAGE, str(pk))),
-                    ),
-                ),
-            },
-        )
+        return super().get(request, *args, **kwargs)
+
+    @override
+    def get_page_title(self):
+        return f"Delete message #{self.kwargs['pk']}?"
+
+    @override
+    def get_page_lede(self):
+        sender = f"{self.submission.get('name', '')} ({self.submission.get('email', '')})"
+        return str(dotted(_sent(self.submission), sender))
+
+    @override
+    def get_page_trail(self):
+        return (*self.page_trail, (f"Message #{self.kwargs['pk']}", self.refused_to()))
+
+    @override
+    def body(self):
+        said = Cell(quoted=Truncator(self.submission.get("message", "")).chars(200), muted=True)
+        press = PageAction.of(Press(DELETE, str(self.kwargs["pk"]), confirms=True))
+        return (Confirm((said,), press, self.refused_to()),)
 
 
 def _sent(submission) -> str:

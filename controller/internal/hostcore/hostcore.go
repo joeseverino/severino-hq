@@ -37,4 +37,7 @@ const (
 	RunsDir  = "/run/severino-hq-runs"
 	// RunDir is the doorbell directory HQ and the controller share.
 	RunDir = "/run/severino-hq"
+
+	// TrustAuthority is what has this server trust a certificate's authority.
+	TrustAuthority = "put its CA certificate in /usr/local/share/ca-certificates as a .crt file, then run 'sudo update-ca-certificates'"
 )

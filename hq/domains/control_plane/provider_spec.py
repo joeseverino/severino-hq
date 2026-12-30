@@ -4,7 +4,7 @@ so a provider imports its vocabulary without the registry in
 """
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cache
@@ -476,6 +476,9 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # empty. Required-ness describes the model; this describes the conversation,
     # and only the provider knows which of its own knobs are which.
     advanced_fields: tuple[str, ...] = ()
+    # Those of them a press on the record's page fills in, which its form asks
+    # only where one is held or that press opened it.
+    pressed_fields: tuple[str, ...] = ()
     # Fields that say what a record is, where another value is another record
     # (the domain HQ tracks): a kind whose every field is one offers no edit
     # (``editable``). Its provider keeps no id for it, so a kind that names one
@@ -568,9 +571,20 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # From an observed record: the address ranges it lets in to its names,
     # everyone else refused; None where whom it lets in was not read.
     admits: Callable[[R], tuple[str, ...] | None] | None = None
+    # From an observed record: the addresses it asks who is signed in before
+    # its ``origin``, and each it forwards to where they are several and so no origin.
+    sign_ins: Callable[[R], tuple[str, ...]] | None = None
+    several: Callable[[R], tuple[str, ...]] | None = None
+    # From an observed record: whether the site it serves answered as it was
+    # read, None where that is not known.
+    site_answered: Callable[[R], bool | None] | None = None
+    # From an observed record with no ``origin``: what it does with a request, in a word or two.
+    handles: Callable[[R], str] | None = None
     # From an observed record: the certificate it serves its names with, as a
     # ``provider_adapters.contracts.ServedCertificate``, or None.
     served_certificate: Callable[[R], ServedCertificate | None] | None = None
+    # What HQ takes as it stores a sweep's records (``ObservationSpec.from_last``).
+    from_last: Callable[[Iterable[Mapping[str, Any]], list[dict[str, Any]]], list[dict[str, Any]]] | None = None
     # Whether a sweep may take on a record it found without asking. None: every
     # record, the default for any kind whose records only exist because a
     # connection HQ was given created them. A kind that can also see things
@@ -582,6 +596,10 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # gone, and is forgotten (``inventory.retire_departed``). None: a record
     # missing from a listing is not known to be gone.
     listed_whole: Callable[[dict[str, Any]], str | None] | None = None
+    # The kind whose records its own stand in, and the field, the same in
+    # both, that names which: one in a record a whole read no longer lists
+    # (a repository since renamed) is forgotten too.
+    stands_in: tuple[str, str] | None = None
     # What sorts of connection stand behind this, matching what the controller
     # calls them. This is the join between a declaration and the credentials
     # that would carry it out: it tells a form which connections to offer, and
@@ -627,7 +645,7 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # nothing. Built from the same field set the reconciler sends, so a setting
     # HQ can express is a setting adoption captures. Read only through
     # ``record_spec``, which says when it cannot read a record.
-    _from_record: Callable[[R], dict[str, Any]] | None = None
+    _from_record: Callable[[R], dict[str, Any] | None] | None = None
     # What this resource actually does, as rows of desired beside observed,
     # since the interesting case is when they differ, and either may be blank:
     # a certificate has no authored expiry, only a found one.

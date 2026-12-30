@@ -369,8 +369,7 @@ func (r *Registry) deliver(ctx context.Context, spec runtime.TLSCertificateSpec,
 	}
 	switch {
 	case len(lacking) > 0:
-		detail := "Not in place everywhere: " + strings.Join(lacking, "; ")
-		return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "NotEverywhere", detail)}, Message: detail}, nil
+		return degraded(changed, status, "NotEverywhere", "Not in place everywhere: "+strings.Join(lacking, "; ")), nil
 	case len(waiting) > 0:
 		detail := "Installed. Caddy is not running on " + strings.Join(waiting, ", ") + ", which serves it once it starts."
 		return result(changed, status, reason, detail, detail), nil

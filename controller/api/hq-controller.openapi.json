@@ -935,6 +935,10 @@
   },
   "components": {
     "schemas": {
+      "AcceptedReason": {
+        "pattern": "\\S",
+        "type": "string"
+      },
       "AccessAppRef": {
         "properties": {
           "id": {
@@ -1964,6 +1968,16 @@
         ],
         "type": "object"
       },
+      "CaddyCertificateUnread": {
+        "type": "string",
+        "description": "What a caddy.route record says of its certificate where the server showed one for another name.",
+        "enum": [
+          "the server shows a certificate that does not cover this name"
+        ],
+        "x-enum-varnames": [
+          "CaddyAnothersName"
+        ]
+      },
       "CaddyFault": {
         "additionalProperties": false,
         "description": "Why a server's files could not be used, and the line that is why.",
@@ -1987,10 +2001,14 @@
       },
       "CaddyFiles": {
         "additionalProperties": false,
-        "description": "One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.",
+        "description": "One thing of each of a server's Caddy files, the name git gives its content or its text; empty for a file that is not there.",
         "properties": {
           "caddyfile": {
             "type": "string"
+          },
+          "shared": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
           },
           "sites": {
             "type": "string"
@@ -2099,6 +2117,20 @@
             "default": false,
             "type": "boolean"
           },
+          "sign_ins": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "several": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "certificate": {
             "anyOf": [
               {
@@ -2114,6 +2146,14 @@
           "certificate_unread": {
             "default": "",
             "type": "string"
+          },
+          "answers": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
           },
           "admits": {
             "items": {
@@ -2132,6 +2172,8 @@
           "domain",
           "upstream",
           "to_requested_host",
+          "sign_ins",
+          "several",
           "certificate_unread"
         ],
         "type": "object"
@@ -2332,7 +2374,7 @@
       },
       "CaddySiteAnswer": {
         "additionalProperties": false,
-        "description": "Whether a site's own service answered through Caddy, or its name shows a certificate the server does not trust.",
+        "description": "Whether a site's own service answered through Caddy, or its name shows a certificate the server does not trust, and the address its name led to where the controller runs, \"\" for none.",
         "properties": {
           "name": {
             "type": "string"
@@ -2343,6 +2385,10 @@
           "untrusted": {
             "default": false,
             "type": "boolean"
+          },
+          "address": {
+            "default": "",
+            "type": "string"
           }
         },
         "required": [
@@ -2468,6 +2514,25 @@
         "required": [
           "feeds"
         ],
+        "type": "object"
+      },
+      "Callbacks": {
+        "additionalProperties": {
+          "items": {
+            "maxLength": 350,
+            "pattern": "^https://[^/\\s]+/oauth2/callback$",
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "type": "array"
+        },
+        "maxProperties": 200,
+        "propertyNames": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
         "type": "object"
       },
       "Capability": {
@@ -3701,7 +3766,7 @@
       },
       "ComposeImage": {
         "additionalProperties": false,
-        "description": "One service's image in an app's Compose files, ``path`` its first. ``build`` is whether the service builds it on its host, where ``image`` is the name the build tags and no registry holds. ``health`` is the address its health is asked at, \"\" where the files say none, and ``upstreams`` those a sign-in in front of other apps sends whom it let in to: each a scheme, a host and a port, and the one environment value read.",
+        "description": "One service's image in an app's Compose files, ``path`` its first. ``build`` is whether the service builds it on its host, where ``image`` is the name the build tags and no registry holds. ``health`` is the address its health is asked at, a scheme, a host and a port, \"\" where the files say none, and ``sign_in_client`` the client a sign-in proxy signs people in as, the one environment value read, \"\" where they do not say it.",
         "properties": {
           "path": {
             "type": "string"
@@ -3718,11 +3783,8 @@
           "health": {
             "type": "string"
           },
-          "upstreams": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+          "sign_in_client": {
+            "type": "string"
           }
         },
         "type": "object",
@@ -3732,7 +3794,7 @@
           "image",
           "build",
           "health",
-          "upstreams"
+          "sign_in_client"
         ]
       },
       "ComposedExtension": {
@@ -4039,18 +4101,6 @@
               "$ref": "#/components/schemas/AdmittedExtension"
             },
             "type": "array"
-          },
-          "github_profiles": {
-            "$ref": "#/components/schemas/GitHubProfilePlan"
-          },
-          "github_repositories": {
-            "$ref": "#/components/schemas/GitHubRepositoriesPlan"
-          },
-          "dependency_updates": {
-            "$ref": "#/components/schemas/DependencyUpdatesPlan"
-          },
-          "calendar_feeds": {
-            "$ref": "#/components/schemas/CalendarFeedsPlan"
           }
         },
         "required": [
@@ -4063,11 +4113,7 @@
           "observations",
           "connection_credentials",
           "logging_in",
-          "extensions",
-          "github_profiles",
-          "github_repositories",
-          "dependency_updates",
-          "calendar_feeds"
+          "extensions"
         ],
         "type": "object"
       },
@@ -4144,6 +4190,11 @@
             "$ref": "#/components/schemas/CertificateRenewal",
             "description": "When the certificate it is about is due, whether or not the work succeeded; other work reports none.",
             "x-go-type-skip-optional-pointer": false
+          },
+          "unreachable": {
+            "default": false,
+            "description": "Nothing answered, so what failed may answer again with nobody acting on it.",
+            "type": "boolean"
           },
           "limited": {
             "default": false,
@@ -6467,6 +6518,17 @@
             "x-go-type-skip-optional-pointer": false,
             "default": null
           },
+          "forms": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowForm"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
           "compose": {
             "default": [],
             "items": {
@@ -6619,6 +6681,16 @@
         ],
         "type": "object"
       },
+      "GitHubWorkflowBranch": {
+        "type": "string",
+        "description": "The prefix of a branch a workflow HQ starts writes its change on.",
+        "enum": [
+          "hq/apps/"
+        ],
+        "x-enum-varnames": [
+          "GitHubWorkflowBranchWritten"
+        ]
+      },
       "GitHubWorkflowRunRecord": {
         "description": "A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.",
         "properties": {
@@ -6716,6 +6788,71 @@
           "carried",
           "kept"
         ],
+        "type": "object"
+      },
+      "GitHubWorkflowSpec": {
+        "additionalProperties": false,
+        "description": "One start of a workflow the repository offers as a form, on a branch of HQ's own that its one commit is taken from.",
+        "properties": {
+          "repository": {
+            "$ref": "#/components/schemas/Repository"
+          },
+          "form": {
+            "description": "The workflow, by its file's name before `.hq.yml`.",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+            "type": "string"
+          },
+          "branch": {
+            "description": "The branch it writes its change on, made for this start alone.",
+            "maxLength": 160,
+            "pattern": "^hq/apps/[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+            "type": "string"
+          },
+          "title": {
+            "description": "The pull request's title.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "form",
+          "branch",
+          "title"
+        ],
+        "type": "object"
+      },
+      "GitHubWorkflowStatus": {
+        "additionalProperties": false,
+        "description": "What a write reports: the run it started, then the pull request it opened of that run's one commit and how many files it changes.",
+        "properties": {
+          "run": {
+            "default": 0,
+            "type": "integer"
+          },
+          "run_url": {
+            "default": "",
+            "type": "string"
+          },
+          "number": {
+            "default": 0,
+            "type": "integer"
+          },
+          "committed": {
+            "default": "",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          },
+          "files": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "GitMerge": {
@@ -7217,7 +7354,7 @@
       },
       "HostKeptActive": {
         "type": "string",
-        "description": "The suffix of a unit that does its work only while active, so each job of it that ended is told.",
+        "description": "The suffix of a unit that does its work only while active, so each job of HQ's own that ended is told.",
         "enum": [
           ".timer",
           ".path",
@@ -8450,13 +8587,19 @@
                 "$ref": "#/components/schemas/ProposeInput"
               },
               {
+                "$ref": "#/components/schemas/WriteInput"
+              },
+              {
                 "$ref": "#/components/schemas/MergeInput"
+              },
+              {
+                "$ref": "#/components/schemas/StopInput"
               },
               {
                 "$ref": "#/components/schemas/AccountInput"
               }
             ],
-            "description": "What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.",
+            "description": "What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, write of a workflow, merge, stop or person's GitHub account binds to; a claim of any other work carries none.",
             "x-go-type-skip-optional-pointer": false
           },
           "renewal": {
@@ -8464,10 +8607,21 @@
             "description": "When the certificate the work is on was last decided to be due; absent before that and for any other.",
             "x-go-type-skip-optional-pointer": false
           },
+          "callbacks": {
+            "$ref": "#/components/schemas/Callbacks",
+            "description": "The callback URLs an apply of HQ's API in Pocket ID keeps on each sign-in proxy's client, by its client id; absent before a site signs in through one and for any other work."
+          },
           "author": {
             "$ref": "#/components/schemas/GitHubAuthor",
             "description": "Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it.",
             "x-go-type-skip-optional-pointer": false
+          },
+          "opted_in": {
+            "description": "For a claimed change to git, each repository a project opts in to dependency updates, as owner/name: the ones HQ's App may change. Any other work carries none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -9030,14 +9184,26 @@
           "settings"
         ]
       },
-      "PocketIDScope": {
+      "PocketIDReason": {
         "type": "string",
-        "description": "The scope the manager client's token asks Pocket ID's own API for, and nothing else.",
+        "description": "Why an apply of HQ's API left a site's callback URL out of Pocket ID.",
         "enum": [
-          "apis:read apis:write claim-mapping-policies:read clients:read config:read groups:read"
+          "CallbacksUnpermitted"
         ],
         "x-enum-varnames": [
-          "PocketIDManagerScopes"
+          "PocketIDCallbacksUnpermitted"
+        ]
+      },
+      "PocketIDScope": {
+        "type": "string",
+        "description": "The scope a token of the manager client's asks Pocket ID's own API for, and nothing else.",
+        "enum": [
+          "apis:read apis:write claim-mapping-policies:read clients:read config:read groups:read",
+          "clients:write"
+        ],
+        "x-enum-varnames": [
+          "PocketIDManagerScopes",
+          "PocketIDClientScope"
         ]
       },
       "PocketIDSecret": {
@@ -9635,10 +9801,9 @@
           },
           "by_design": {
             "additionalProperties": {
-              "pattern": "\\S",
-              "type": "string"
+              "$ref": "#/components/schemas/AcceptedReason"
             },
-            "description": "Such as {\"not-root\": \"It binds port 53.\"}, each check with its reason.",
+            "description": "Each check its job requires it to fail, by its id, and why, such as It binds port 53.",
             "propertyNames": {
               "enum": [
                 "confined",
@@ -9654,7 +9819,23 @@
                 "own-network",
                 "own-process-namespace",
                 "ports-bound"
-              ]
+              ],
+              "type": "string",
+              "x-enumDescriptions": {
+                "confined": "Not confined by seccomp and AppArmor",
+                "health-checked": "No health check",
+                "memory-limited": "No memory limit",
+                "no-devices": "Has a host device",
+                "no-docker-socket": "Mounts the Docker socket",
+                "no-new-privileges": "Can gain privileges",
+                "no-powerful-capability": "Has an extra kernel capability",
+                "no-system-path-writable": "Can write a system path",
+                "not-privileged": "Runs privileged",
+                "not-root": "Runs as root",
+                "own-network": "On the host network",
+                "own-process-namespace": "Shares the host's process list",
+                "ports-bound": "Publishes a port on every interface"
+              }
             },
             "type": "object"
           }
@@ -10186,7 +10367,7 @@
       "PrivilegeProfile": {
         "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*$",
         "type": "string",
-        "description": "A runner transport's privilege profile, as a procedure names its privilege."
+        "description": "What a playbook login may do: read, or the privilege its playbooks name."
       },
       "ProbePassOutput": {
         "additionalProperties": false,
@@ -11060,6 +11241,7 @@
           "github.firewall_path:save",
           "github.proposal:propose",
           "github.pull_request:merge",
+          "github.workflow:write",
           "host.unit:start",
           "host.unit:restart",
           "host.unit:reset-failed",
@@ -11090,6 +11272,7 @@
           "ActionGitHubFirewallPathSave",
           "ActionGitHubProposalPropose",
           "ActionGitHubPullRequestMerge",
+          "ActionGitHubWorkflowWrite",
           "ActionHostUnitStart",
           "ActionHostUnitRestart",
           "ActionHostUnitResetFailed",
@@ -11151,6 +11334,7 @@
           "github.pull_request",
           "github.repository",
           "github.webhook",
+          "github.workflow",
           "github.workflow_run",
           "host.boot",
           "host.edge_reboot",
@@ -11235,6 +11419,7 @@
           "ResourceKindGitHubPullRequest",
           "ResourceKindGitHubRepository",
           "ResourceKindGitHubWebhook",
+          "ResourceKindGitHubWorkflow",
           "ResourceKindGitHubWorkflowRun",
           "ResourceKindHostBoot",
           "ResourceKindHostEdgeReboot",
@@ -11507,7 +11692,7 @@
       "RunnerMachine": {
         "pattern": "^[a-z0-9][a-z0-9.-]{0,252}$",
         "type": "string",
-        "description": "The machine a runner transport reaches, by its name in HQ."
+        "description": "The machine a playbook login signs in to, by its name in HQ."
       },
       "RunnerReach": {
         "additionalProperties": false,
@@ -12273,6 +12458,53 @@
         ],
         "type": "object"
       },
+      "StopInput": {
+        "additionalProperties": false,
+        "description": "What a claimed stop of a container is told of it.",
+        "properties": {
+          "carries_docker": {
+            "description": "Whether HQ reaches Docker on its machine through it, so nothing answers once it has stopped.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "carries_docker"
+        ],
+        "type": "object"
+      },
+      "SweepPlan": {
+        "additionalProperties": false,
+        "description": "What a pass reads by, as HQ held it when the pass began.",
+        "properties": {
+          "opted_in": {
+            "description": "Each repository a project opts in to dependency updates, as owner/name.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "github_profiles": {
+            "$ref": "#/components/schemas/GitHubProfilePlan"
+          },
+          "github_repositories": {
+            "$ref": "#/components/schemas/GitHubRepositoriesPlan"
+          },
+          "dependency_updates": {
+            "$ref": "#/components/schemas/DependencyUpdatesPlan"
+          },
+          "calendar_feeds": {
+            "$ref": "#/components/schemas/CalendarFeedsPlan"
+          }
+        },
+        "required": [
+          "opted_in",
+          "github_profiles",
+          "github_repositories",
+          "dependency_updates",
+          "calendar_feeds"
+        ],
+        "type": "object"
+      },
       "SweepRead": {
         "additionalProperties": false,
         "description": "What a pass reads of the kinds.",
@@ -12349,6 +12581,11 @@
           },
           "reason": {
             "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/SweepPlan",
+            "description": "What the pass reads by; absent where nothing is due.",
+            "x-go-type-skip-optional-pointer": false
           }
         },
         "required": [
@@ -14012,6 +14249,66 @@
         ],
         "type": "object"
       },
+      "WorkflowForm": {
+        "additionalProperties": false,
+        "description": "A workflow HQ offers as a form, one whose file's name ends ``.hq.yml``: ``form`` is that name before it, and its inputs stand as the file orders them.",
+        "properties": {
+          "form": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowInput"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "form",
+          "name",
+          "inputs"
+        ]
+      },
+      "WorkflowInput": {
+        "additionalProperties": false,
+        "description": "One value a workflow asks for as it is started, in its file's words: ``type`` as GitHub names it, and a default and each option as text.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "default": {
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "type",
+          "required",
+          "default",
+          "options"
+        ]
+      },
       "WorkflowPin": {
         "additionalProperties": false,
         "description": "One ``uses:`` line not pinned to a commit; ``sha`` is the commit its ref names, or \"\" where it could not be read.",
@@ -14040,6 +14337,37 @@
           "ref",
           "sha"
         ]
+      },
+      "WriteInput": {
+        "additionalProperties": false,
+        "description": "What a claimed write has the workflow do: start with the values, or, once its run passed, propose what that wrote.",
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each input's value, by its name, as text.",
+            "type": "object"
+          },
+          "run": {
+            "description": "The run whose commit to propose; 0 to start one.",
+            "type": "integer"
+          },
+          "drops": {
+            "description": "The branch of the try this start takes the place of, deleted first; \"\" for none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "values",
+          "run",
+          "drops"
+        ],
+        "type": "object"
       }
     }
   }

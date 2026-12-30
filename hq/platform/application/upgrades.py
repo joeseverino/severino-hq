@@ -36,6 +36,8 @@ if TYPE_CHECKING:
         VulnerabilityFinding,
     )
 
+# What says a new version works where the container checks itself.
+OWN_CHECK = "its health check"
 PATCH = "patch"
 MINOR = "minor"
 MAJOR = "major"
@@ -118,7 +120,7 @@ class Plan:
             return Answer("Keeps no data", ("It has no writable mount",))
         sources = tuple(mount.called for mount in self.data)
         return Answer(
-            Phrase(counted(len(self.data), "mount"), Tone.ATTENTION), ("A new version may rewrite it",), each=sources
+            Phrase(counted(len(self.data), "mount"), Tone.ATTENTION), ("A new version may migrate it",), each=sources
         )
 
     @property
@@ -127,7 +129,8 @@ class Plan:
 
         if not self.verified_by:
             return Answer(Phrase("Nothing", Tone.ATTENTION), ("HQ can only check that it keeps running",))
-        checks = tuple(capfirst(what) for what in self.verified_by)
+        # Under a fact named for a health check, its own is whose it is.
+        checks = tuple("The container's own" if what == OWN_CHECK else capfirst(what) for what in self.verified_by)
         return Answer(checks[0]) if len(checks) == 1 else Answer(counted(len(checks), "check"), each=checks)
 
     @property
@@ -143,13 +146,6 @@ class Plan:
         """The size of the move, as a page says it: "Patch update"."""
 
         return f"{capfirst(self.change)} update" if self.change != UNKNOWN_CHANGE else "Update"
-
-    @property
-    def upgrade_said(self) -> str:
-        """The move as the step that makes it says it: "Upgrade to 2.0.0 (major, fixes 1)"."""
-
-        said = [*([MAJOR] if self.change == MAJOR else []), *([f"fixes {len(self.fixes)}"] if self.fixes else [])]
-        return f"Upgrade to {self.target_tag}" + (f" ({', '.join(said)})" if said else "")
 
     @property
     def risk_reason(self) -> str:
@@ -293,7 +289,7 @@ def _verified_by(item: Container) -> tuple[str, ...]:
     return tuple(
         what
         for what, present in (
-            ("its health check", checked),
+            (OWN_CHECK, checked),
             *((f"a request to {hostname}", True) for hostname in item.serves),
         )
         if present

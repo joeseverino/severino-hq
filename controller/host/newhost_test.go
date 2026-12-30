@@ -164,7 +164,7 @@ func TestAnInstallNamesEverythingAMachineLacksTogether(t *testing.T) {
 	if err == nil {
 		t.Fatal("it was installed")
 	}
-	for _, fix := range []string{"systemd is 255", "no python3", "libtss2-rc0t64", "snap", "aarch64", "5.15.0", "userns-remap", "MiB are free", b.d.Port, "admin/dns", "serve --https=443 off"} {
+	for _, fix := range []string{"systemd 255", "no python3", "libtss2-rc0t64", "snap", "aarch64", "5.15.0", "userns-remap", "MiB free on", b.d.Port, "admin/dns", "serve --https=443 off"} {
 		if strings.Count(err.Error(), fix) != 1 {
 			t.Errorf("%q is not said once in:\n%v", fix, err)
 		}
@@ -174,7 +174,7 @@ func TestAnInstallNamesEverythingAMachineLacksTogether(t *testing.T) {
 	// Nothing there at all, which each says of itself alone.
 	b.systemd, b.docker, b.tailscale, b.tpm = "", "", "", "no\n-firmware\n-driver\n+system\n+subsystem\n-libraries\n"
 	err = b.d.InstallImage(t.Context(), next, "", Place{}, Operator{})
-	for _, fix := range []string{"no systemd", "docs.docker.com", "sudo tailscale up", "--address https://hq.example.com --network 10.0.0.0/24"} {
+	for _, fix := range []string{"run systemd", "docs.docker.com", "sudo tailscale up", "--address https://hq.example.com --network 10.0.0.0/24"} {
 		if err == nil || strings.Count(err.Error(), fix) != 1 {
 			t.Errorf("%q is not said once in:\n%v", fix, err)
 		}
@@ -308,13 +308,13 @@ func TestAnInstallBehindAProxyLeavesTailscaleAlone(t *testing.T) {
 	if b.called("tailscale ") {
 		t.Errorf("Tailscale was asked:\n%s", strings.Join(b.Lines(), "\n"))
 	}
-	if b.operator != (account{"ana", password}) || !strings.Contains(b.out.String(), "forward https://hq.example.com to http://127.0.0.1:8000") {
+	if b.operator != (account{"ana", password}) || !strings.Contains(b.out.String(), "send https://hq.example.com to http://127.0.0.1:8000") {
 		t.Errorf("HQ's operator is %+v, and it says:\n%s", b.operator, b.out.String())
 	}
 }
 
 // At an address of their own a person says whose devices HQ answers, asked
-// again for what would let the internet in. On a tailnet Enter keeps HQ to it.
+// again for what would let in the internet. On a tailnet Enter keeps HQ to it.
 func TestAPersonNamesTheNetworkTheirProxyServes(t *testing.T) {
 	const lets = `"SEVERINO_TRUSTED_NETWORKS":"10.0.0.0/24"`
 	for name, c := range map[string]struct {
@@ -348,7 +348,7 @@ func TestAPersonNamesTheNetworkTheirProxyServes(t *testing.T) {
 
 // One command lets another network in beside those HQ answers, touching
 // nothing else of host.json, and restarts HQ on it. Said again it changes
-// nothing, and one that would let the internet in is refused.
+// nothing, and one that would let in the internet is refused.
 func TestAnotherNetworkIsLetInWithOneCommand(t *testing.T) {
 	f := synced(t)
 	d := newDeployer(f)
@@ -443,11 +443,11 @@ func TestAnInstallRefusesWhatIsNotAReleaseOrAnAddress(t *testing.T) {
 		change                         func(*box)
 		why                            string
 	}{
-		"another repository's image": {image: strings.Replace(next, "joeseverino", "someone-else", 1), why: "not a digest-pinned reference"},
-		"a tag":                      {image: "ghcr.io/joeseverino/severino-hq:latest", why: "not a digest-pinned reference"},
+		"another repository's image": {image: strings.Replace(next, "joeseverino", "someone-else", 1), why: "NAME@sha256:DIGEST"},
+		"a tag":                      {image: "ghcr.io/joeseverino/severino-hq:latest", why: "NAME@sha256:DIGEST"},
 		"an unsigned image":          {image: next, piped: "ana\n" + password, change: func(b *box) { b.fail = []string{signedBy} }, why: "is not signed"},
 		"an address with a path":     {image: next, address: "https://hq.example.com/hq", why: "address must be"},
-		"a network of the internet":  {image: next, address: "https://hq.example.com", network: "10.0.0.0/24,0.0.0.0/0", why: "let the internet in"},
+		"a network of the internet":  {image: next, address: "https://hq.example.com", network: "10.0.0.0/24,0.0.0.0/0", why: "let in the internet"},
 		"no way in at all":           {image: next, address: "https://hq.example.com", change: func(b *box) { b.tailscale = "" }, why: "--network 10.0.0.0/24"},
 		"no account to make":         {image: next, why: "name and password"},
 	} {

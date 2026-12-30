@@ -14,14 +14,12 @@ from typing import Any
 from django.utils.text import Truncator
 lazy from django.db.models import QuerySet
 
-from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_spec import ReadoutRow, origin_is_authoritative
 from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows, resource_home
 
-from .asks import APPLIES_SHORTLY
-from .checks import broken
 from .display_words import as_members
 from .entity_links import entity_link, kind_label, record_name
 from .infrastructure import (
@@ -35,7 +33,6 @@ from .infrastructure import (
 from .projection import iso, page_of, projected, projection_scope, read_once
 from .quoted import Quoted
 from .record_errors import RecordNotFound
-from .record_needs import acting
 from .resource_capabilities import ResourceCapabilities, kind_converges, resource_capabilities
 from .resource_operations import resource_history
 from .tone import Tone
@@ -200,15 +197,8 @@ def record_status(resource, *, health: HealthPart | None = None) -> RecordStatus
     read_at = resource.last_observed_at
     applies = kind_converges(resource.kind)
     state = ResourceState(health["state"])
-    if state is ResourceState.PENDING:
-        held = broken(acting(OperationRequest.Action.RECONCILE), resource) if applies else None
-        return RecordStatus(
-            RecordState.PENDING,
-            health["label"],
-            held.said if held else APPLIES_SHORTLY if applies and applies.automatic else "",
-            None,
-            read_at,
-        )
+    if state in (ResourceState.PENDING, ResourceState.APPLYING):
+        return RecordStatus(RecordState(state), health["label"], health["message"], None, read_at)
     if state in (
         ResourceState.UNSEEN,
         ResourceState.UNREAD,
@@ -480,8 +470,14 @@ def _grouped(rows: list[Any]) -> tuple[RecordGroup, ...]:
     for kind, members in found.items():
         shown = sorted(members, key=lambda row: (not _unsettled(row), row["name"].casefold()))
         groups.append(RecordGroup(kind, kind_label(kind), tuple(shown), sum(map(_unsettled, members))))
-    # A type with something to look at leads; the rest by name.
-    return tuple(sorted(groups, key=lambda group: (not group.unsettled, group.label.casefold())))
+    # HQ's own units come after what a person has; a type with something to look at leads the rest, then by name.
+    return tuple(sorted(groups, key=lambda group: (_hqs_own(group.kind), not group.unsettled, group.label.casefold())))
+
+
+def _hqs_own(kind: str) -> bool:
+    """Whether records of ``kind`` are the parts HQ itself runs as, on its own machine."""
+
+    return (provider := PROVIDERS.get(kind)) is not None and provider.controller_machine
 
 
 def record_list(rows: list[ManagedResourceListed], *, query: str = "", kind: str = "") -> RecordList:

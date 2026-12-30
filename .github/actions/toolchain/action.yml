@@ -86,7 +86,9 @@ runs:
         cache: false
     # What decides each cache: uv's downloads by the Python and uv.lock (uv
     # verifies every artifact against the lock), Go's modules and compiled
-    # packages by its release (mise's, from mise.lock) and go.sum, npm's
+    # packages by its release (mise's, from mise.lock), go.sum and the
+    # controller's sources, since a package compiled from older ones is
+    # compiled again by every run, npm's
     # downloads by every npm project's lock under tools/ and worker/, and the
     # grammars of the Vale release mise.lock pins (setup:lint-tools) by that lock.
     - id: caches
@@ -95,7 +97,7 @@ runs:
         MISE_LOCK: ${{ hashFiles('mise.lock') }}
         PYTHON: ${{ steps.read.outputs.python }}
         UV_LOCK: ${{ hashFiles('uv.lock') }}
-        GO_SUM: ${{ hashFiles('go.sum') }}
+        GO_SOURCES: ${{ hashFiles('go.sum', 'controller/**/*.go') }}
         NPM_LOCK: ${{ hashFiles('tools/*/package-lock.json', 'worker/package-lock.json') }}
         GO: ${{ inputs.go }}
         FALLBACK: ${{ inputs.save != 'true' }}
@@ -115,7 +117,7 @@ runs:
           echo "grammars-key=vale-grammars-$MISE_LOCK"
           echo "grammars-fallback=$(fallback "vale-grammars-$MISE_LOCK")"
           if [ "$GO" = true ]; then
-            go_key="go-$RUNNER_OS-$(go env GOVERSION)-$GO_SUM"
+            go_key="go-$RUNNER_OS-$(go env GOVERSION)-$GO_SOURCES"
             echo "go-key=$go_key"
             echo "go-fallback=$(fallback "$go_key")"
             echo "go-path<<EOF"

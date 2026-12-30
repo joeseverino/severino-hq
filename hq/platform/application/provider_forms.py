@@ -50,6 +50,7 @@ class ProviderSpecForm(forms.Form):
     provider_kind = ""
 
     advanced_names: tuple[str, ...] = ()
+    pressed_names: tuple[str, ...] = ()
 
     # The model's own fields, so the form can tell a default from an answer.
     provider_fields: ClassVar[dict] = {}
@@ -100,7 +101,8 @@ class ProviderSpecForm(forms.Form):
         has been set comes out from behind the disclosure.
         """
 
-        return [field for field in self._spec if self._is_routine(field)]
+        asked = [field for field in self._spec if self._is_routine(field)]
+        return [field for field in asked if self.is_bound or field.name not in self.pressed_names]
 
     @property
     def identity(self):
@@ -224,6 +226,7 @@ def spec_form_class(
         {
             "provider_kind": kind,
             "advanced_names": provider.advanced_fields,
+            "pressed_names": provider.pressed_fields,
             "provider_fields": dict(provider.spec_type.model_fields),
             "live_names": tuple(live),
             "spec_names": tuple(fields),

@@ -43,7 +43,6 @@ from .infrastructure import ResourceState, declared_resources, resource_health
 from .integration_validation import required_capability_names
 from .integrations import IntegrationGraph, held_graph
 from .json_schemas import as_written
-from .labels import dotted
 from .process_caches import kept
 from .projection import QUERY, iso, projection_scope
 from .record_errors import RecordNotFound
@@ -82,9 +81,10 @@ lazy from .adoption import manages_through
 lazy from .domains import host_traffic
 lazy from .facts import kinds_read
 lazy from .findings.derived import raised_findings
+lazy from .findings.model import Finding
 lazy from .integration_specs import DetailRead, ResourceSpec
+lazy from .problems import Asked, asked, problems_url
 lazy from .topology_estate import add_estate
-lazy from .ui import urgencies
 
 
 def _focus_url(node_id: str) -> str:
@@ -435,21 +435,30 @@ def topology_as_told(*, principal: Principal) -> Topology:
 
     with projection_scope():
         drawn = derive_topology(principal=principal)
-        open_on: dict[str, list[Tone]] = {}
+        open_on: dict[str, list[Finding]] = {}
         for finding in raised_findings(principal=principal):
             if finding.asks and finding.subject:
-                open_on.setdefault(drawn.holding(finding.subject), []).append(finding.tone)
+                open_on.setdefault(drawn.holding(finding.subject), []).append(finding)
         return replace(drawn, nodes=tuple(_as_told(node, open_on.get(node.id, ())) for node in drawn.nodes))
 
 
-def _as_told(node: TopologyNode, tones: Iterable[Tone]) -> TopologyNode:
+def _as_told(node: TopologyNode, problems: Iterable[Finding]) -> TopologyNode:
     """``node`` in the tone of the worst open problem about it, its words
-    giving way to the count: "Online" in the attention tone contradicts itself."""
+    giving way to what the problems ask: "Online" in the attention tone
+    contradicts itself."""
 
-    worst = Tone.worst((node.status, *tones))
-    if worst == node.status:
+    asks = asked((_asks(node, each) for each in problems), every=node.url)
+    if asks is None or Tone.worst((node.status, asks.tone)) == node.status:
         return node
-    return replace(node, status=worst, status_label=str(dotted(*urgencies(tones))))
+    return replace(node, status=asks.tone, status_label=asks.words, status_url=asks.url)
+
+
+def _asks(node: TopologyNode, problem: Finding) -> Asked:
+    """``problem`` as ``node`` says it: led by its subject's name where that is a record of ``node``."""
+
+    about = problem.subject_link.url if problem.subject_link else node.url
+    said = problem.said_here if about == node.url else problem.said
+    return Asked(problem.tone, said, problems_url(about))
 
 
 def _resource_node(resource: ManagedResource) -> TopologyNode:

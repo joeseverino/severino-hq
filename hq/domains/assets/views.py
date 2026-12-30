@@ -56,7 +56,7 @@ class AssetListView(ListPageMixin, TemplateView):
         *COSTS,
         Field("Status", sort="status", value=lambda row: Cell.state(Asset.Status(row["status"]))),
     )
-    table_search_placeholder = "Search assets, vendors, serials, and notes…"
+    table_search_placeholder = "Search assets and serials…"
 
     @override
     def get_page_actions(self):
@@ -95,7 +95,7 @@ class AssetDetailView(RecordPageMixin, TemplateView):
         thing = reference_of(asset, "infrastructure", principal=principal)
         costs = asset.total_cost is not None
         said = (
-            Fact("This is", thing and Listed(thing.kind_label, thing, join="spaced")),
+            Fact("Tracked in HQ as", thing and Listed(thing.kind_label, thing, join="spaced")),
             # A domain asset with no link is matched to the domain of its name.
             Fact("Domain page", None if asset.infrastructure else managed_domain(asset)),
             *facts(self.record, VENDOR, PURCHASED),

@@ -242,12 +242,12 @@ STANDARD: tuple[_Check, ...] = (
     ),
     Check(
         "vulnerability-alerts",
-        "Vulnerability alerts are on",
+        "Dependabot alerts are on",
         BOTH,
         _setting("vulnerability_alerts", expected=True),
         "Renovate opens security fixes only from these alerts.",
         Do("Enable Dependabot alerts in the security settings.", label="Enable Dependabot alerts"),
-        unmet="Vulnerability alerts are off",
+        unmet="Dependabot alerts are off",
         breaks=({"access": {"vulnerability_alerts": False}},),
     ),
     Check(

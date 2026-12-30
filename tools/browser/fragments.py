@@ -40,6 +40,7 @@ from tools.browser.fragment_probes import (
     NOTED_REFUSED,
     _asking_dialog_probe,
     _asking_head_probe,
+    _burst_page,
     _dialog_probe,
     _followed_dialog_probe,
     _keyed_probe,
@@ -205,6 +206,8 @@ class FragmentBrowserTests(BrowserGate):
         if parts.path == "/probe-turns/":
             board = _turns_page(int(dict(parse_qsl(parts.query)).get("turn", 1)), self.board_read)
             return self.answer_or_hold(address, partial(self.fulfill, route, board))
+        if parts.path == "/probe-burst/":
+            return self.answer_or_hold(address, partial(self.fulfill, route, _burst_page(self.board_read)))
         if parts.path == "/probe-noted/":
             return self.fulfill(route, noted_page())
         if parts.path == "/probe-noted/save/":
@@ -481,12 +484,12 @@ class FragmentBrowserTests(BrowserGate):
         self.page.evaluate("(note) => { document.querySelector(note).was = true; }", note)
         self.landed()
         # Landed, everything but the ask is drawn again, the note with it,
-        # and the new note is the one its form names.
+        # and the new note names the ask's form.
         self.page.wait_for_function("() => document.querySelector('[data-probe=said]').textContent === 'as it is now'")
         state = self.page.evaluate(
             "(note) => ({asks: document.querySelectorAll('[data-ask]').length,"
             " newNote: document.querySelector(note).was !== true,"
-            " named: [...document.querySelector('form[data-fragment-auto]').elements].some((field) => field.matches(note))})",
+            " named: document.querySelector(note).dataset.askNote === document.querySelector('form[data-fragment-auto]').id})",
             note,
         )
         self.assertEqual(state, {"asks": 1, "newNote": True, "named": True})
@@ -634,6 +637,30 @@ class FragmentBrowserTests(BrowserGate):
         )
         self.page.evaluate(SETTLE)
         return self.board()
+
+    def test_a_burst_of_changes_asks_its_page_once_more_when_the_first_answer_lands(self):
+        """Whatever parts it names, a change heard while the page is being
+        read is read with every other once that read is in."""
+
+        self.page.goto(f"{ORIGIN}/probe-burst/", wait_until="load")
+        self.slow = {"/probe-burst/"}
+        streamed(
+            self.opened_stream(),
+            "".join(f"data: {sets}\n\n" for sets in ("run", "notifications", "run", "run notifications")),
+        )
+        self.arrived(self.waiting, "The change's read was not asked.")
+        self.page.evaluate(SETTLE)
+        under_way = self.asked.copy()
+        self.board_read = "read again"
+        self.slow_answer()
+        self.page.wait_for_function(
+            "() => ['item', 'runs'].every((id) => document.getElementById(id).textContent === 'read again')"
+        )
+        self.page.evaluate(SETTLE)
+
+        opened, first, again = ("/probe-burst/", ""), ("/probe-burst/", "runs"), ("/probe-burst/", "")
+        self.assertEqual([each for each in under_way if each[0] == "/probe-burst/"], [opened, first])
+        self.assertEqual([each for each in self.asked if each[0] == "/probe-burst/"], [opened, first, again])
 
     def test_a_slow_read_overtaken_by_the_readers_own_never_overwrites_it(self):
         """A change's read still out when the reader turns a page lands

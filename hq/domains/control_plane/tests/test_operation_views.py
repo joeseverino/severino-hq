@@ -2,6 +2,7 @@
 container's reads back, what one cuts, and which unit carries it."""
 
 from datetime import timedelta
+from html import unescape
 from unittest import mock
 
 from django.test import TestCase, override_settings
@@ -9,17 +10,23 @@ from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.utils.html import escape, strip_tags
 
+from hq.config.serve import HANDOFF
 from hq.platform.application import cadence, sweep_verdict
-from hq.platform.application.asks import QUEUED
+from hq.platform.application.asks import QUEUED, waits_for_person
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.capabilities import command_spec, execute_capability
+from hq.platform.application.command_forms import CONFIRMATION
+from hq.platform.application.command_routes import command_url
+from hq.platform.application.container_stop import stopping
 from hq.platform.application.contracts import Effect
 from hq.platform.application.controller import ControllerReport, report_operation
 from hq.platform.application.history import chains_made
+from hq.platform.application.infrastructure import removed
 from hq.platform.application.inventory_testing import asked_kinds, nothing_asked, store
+from hq.platform.application.machines import ROUTES, Serving
 from hq.platform.application.markup_testing import followed
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.resource_capabilities import LIFECYCLE_VERBS, channels_inside, resource_capabilities
+from hq.platform.application.resource_capabilities import LIFECYCLE_VERBS, resource_capabilities
 from hq.platform.application.resource_operations import ACTION_CAPABILITY, ASKED_ACTION
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tests.writers import keyed
@@ -27,7 +34,7 @@ from hq.platform.application.work_runs import asked_operation
 from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
-from ..models import ManagedResource, OperationRequest
+from ..models import ApprovalRequest, ManagedResource, OperationRequest
 from ..observations.portainer import CONTAINER_KIND
 from ..provider_inventory import ProviderInventory
 
@@ -194,8 +201,27 @@ class PressTests(Estate):
         self.assertEqual((visited(), offered()), ([], {Action.START}))
 
 
-class CutsItselfTests(Estate):
-    """A stop that cuts HQ's own way to a machine says so before it is pressed."""
+class RemovalTests(TestCase):
+    def test_removing_a_dns_record_says_what_that_record_does(self):
+        for name, record_type, content, said in (
+            ("example.com", "MX", ".", "try to deliver to example.com"),
+            ("example.com", "MX", "mx.example.com", "may stop arriving"),
+            ("example.com", "TXT", '"v=spf1 -all"', "Mail from example.com may be marked as spam"),
+            ("_dmarc.example.com", "TXT", '"v=DMARC1; p=reject"', "Mail faking example.com"),
+            ("a._domainkey.example.com", "TXT", '"v=DKIM1; p=abc"', "signed with this key"),
+            ("b._domainkey.example.com", "TXT", '"v=DKIM1; p="', "()"),
+            ("example.com", "TXT", '"example-site-verification=abc"', "example.com is yours"),
+            ("example.com", "TXT", '"hello"', "()"),
+        ):
+            with self.subTest(name, content=content):
+                spec = {"zone": "example.com", "name": name, "record_type": record_type, "content": content}
+                managing_everything()
+                record = ManagedResource(key="example", kind="cloudflare.dns_record", spec=spec)
+                self.assertIn(said, str(removed(None, record).warnings))
+
+
+class StopTests(Estate):
+    """What a stop takes with it is said before it is pressed, by what was read of the container."""
 
     def setUp(self):
         super().setUp()
@@ -204,37 +230,64 @@ class CutsItselfTests(Estate):
             {"name": "example-web", "ports": [8080]},
             {"name": "example-agent", "host": EDGE, "ports": [9000]},
         )
-        self.portainer = container("example-portainer")
-        container("example-web")
-        container("example-agent", EDGE)
+        for name, host in (("example-portainer", HOST), ("example-web", HOST), ("example-agent", EDGE)):
+            container(name, host)
 
-    def reached_at(self, endpoint: str) -> None:
-        reader = connection("portainer", "example-portainer", manages=True, controller_id=HOST)
-        reader.endpoint, reader.reaches = endpoint, [HOST, EDGE]
-        reader.save(update_fields=["endpoint", "reaches"])
+    def said(self, key: str) -> list[str]:
+        warnings = stopping(None, ManagedResource.objects.get(key=key)).warnings
+        page = strip_tags(self.client.get(self.verb(Action.STOP, key)).content.decode())
+        for each in warnings:
+            self.assertIn(each if isinstance(each, str) else each.command, unescape(page))
+        return [str(each) for each in warnings]
 
-    def warned(self, key: str) -> str:
-        """What stopping ``key`` warns of, or nothing."""
-
-        html = self.client.get(self.verb(Action.STOP, key)).content.decode()
-        return strip_tags(html) if 'data-cuts-connection="example-portainer"' in html else ""
-
-    def test_only_the_container_hqs_connection_runs_in_warns_and_says_how_to_start_it_again(self):
+    def test_only_the_container_hq_reaches_docker_through_cuts_hq_off_and_says_how_to_start_it_again(self):
         # One reached on loopback is on its controller's own machine, whatever publishes that port elsewhere.
         for endpoint in ("http://192.0.2.10:9000", "http://127.0.0.1:9000"):
             with self.subTest(endpoint=endpoint):
-                self.reached_at(endpoint)
-                for said in ("cannot start it again", "docker start example-portainer", EDGE):
-                    self.assertIn(said, self.warned("example-portainer"))
-                self.assertEqual((self.warned("example-web"), self.warned("example-agent")), ("", ""))
+                reader = connection("portainer", "example-portainer", manages=True, controller_id=HOST)
+                reader.endpoint, reader.reaches = endpoint, [HOST, EDGE]
+                reader.save(update_fields=["endpoint", "reaches"])
+                cut, again = self.said("example-portainer")
+                self.assertIn(f"containers on {HOST} and {EDGE} until it starts.", cut)
+                self.assertIn("docker start example-portainer", again)
+                self.assertEqual((self.said("example-web"), self.said("example-agent")), ([], []))
 
-    def test_a_container_acting_through_another_connection_can_still_be_started(self):
-        self.reached_at("http://192.0.2.10:9000")
-        self.portainer.spec = {**self.portainer.spec, "connection_ref": "example-other-portainer"}
-        self.assertEqual(
-            [(each.connection_ref, each.carries_its_verbs) for each in channels_inside(self.portainer)],
-            [("example-portainer", False)],
-        )
+    def test_hqs_own_goes_offline_or_restarts_by_what_runs_it(self):
+        with mock.patch("hq.platform.application.container_stop.is_own", return_value=True):
+            offline = self.said("example-web")
+            with mock.patch.dict("os.environ", {HANDOFF: "3"}):
+                restarts = self.said("example-web")
+        self.assertEqual((offline[0], restarts[0]), ("HQ goes offline.", "HQ stops, then systemd starts it again."))
+        self.assertIn("docker start example-web", offline[1])
+        self.assertIn("systemctl stop", restarts[1])
+        self.assertIn("systemctl start", restarts[2])
+
+    def test_an_approval_and_a_container_chosen_on_the_command_page_say_it_before_the_press(self):
+        agent = Principal("example-agent", "mcp", frozenset(Capability))
+        page = command_url(ACTION_CAPABILITY[Action.STOP])
+        with mock.patch("hq.platform.application.container_stop.is_own", return_value=True):
+            held = execute_capability(ACTION_CAPABILITY[Action.STOP], keyed(), principal=agent, target="example-web")
+            self.assertEqual(held["status"], "awaiting_approval")
+            card = self.client.get(waits_for_person(ApprovalRequest.objects.get()).url)
+            chosen = self.client.post(page, form_keyed({"__target": "example-web", CONFIRMATION: "on"}))
+            self.assertFalse(OperationRequest.objects.exists())
+            shown = self.client.get(chosen.url)
+            self.client.post(chosen.url, form_keyed({"__target": "example-web", CONFIRMATION: "on"}))
+        for each in (card, shown):
+            self.assertContains(each, "HQ goes offline.")
+            self.assertContains(each, "sudo docker start example-web")
+        self.assertEqual(OperationRequest.objects.get().action, Action.STOP)
+
+    def test_what_hq_is_served_and_signed_in_to_through_says_so(self):
+        for name, said in (("hq.example.com", "HQ goes offline."), ("id.example.com", "Nobody can sign in to HQ")):
+            held = {(HOST, "example-web"): Serving(through=((ROUTES, (name,)),))}
+            with (
+                self.subTest(name),
+                mock.patch("hq.platform.application.container_stop.served_by", return_value=held),
+                mock.patch("hq.platform.application.container_stop.hq_hostnames", return_value=("hq.example.com",)),
+                mock.patch("hq.platform.application.container_stop.sign_in_hostname", return_value="id.example.com"),
+            ):
+                self.assertIn(said, self.said("example-web")[0])
 
 
 @override_settings(SEVERINO_SITE_HOST="hq.example.com", ALLOWED_HOSTS=["hq.example.com", "testserver"])

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import partial
 from hashlib import blake2s
+from itertools import pairwise
 from typing import Any
 from uuid import UUID
 
@@ -192,8 +193,8 @@ class HistoryLine:
     steps: tuple[HistoryLine, ...] = ()
     # Where its title, and each row beneath it, opens (``_step_pages``).
     opens: str = ""
-    # A later step's: when its chain's first step was, so its time says how long after.
-    began: datetime | None = None
+    # A later step's: how long after its chain's first step it was, "" at the moment of the one before it.
+    later: str | None = None
 
     @property
     def own(self) -> tuple[Any, ...]:
@@ -344,7 +345,7 @@ class HistoryLine:
 
     @property
     def title(self) -> str:
-        """What the event was: its own row's name, else its operation's words, else what it changed."""
+        """What the event was: a chain's first step, else its own row's name, its operation's words or what it changed."""
 
         name, after = self.named
         return f"{name}{after}"
@@ -354,6 +355,8 @@ class HistoryLine:
         """``title`` as what it names and the words after that name, so a page
         draws the name in bold and the words after it as text."""
 
+        if self.steps:
+            return self.steps[0].named
         if self.burst and (like := self.burst[0].like):
             noun, nouns, happened = like
             return f"{counted(self.total, noun, nouns)} {happened}", ""
@@ -371,7 +374,7 @@ class HistoryLine:
 
     @property
     def type_label(self) -> str:
-        head = self.head
+        head = self.steps[0].head if self.steps else self.head
         # Said once, where its title is no more than its kind.
         return head.type_label if head is not None and called(head) not in ("", head.type_label) else ""
 
@@ -402,11 +405,12 @@ class HistoryLine:
 
     @property
     def message(self) -> str:
-        """What its own row said, else what it changed, by type."""
+        """What its own row said beyond its action, else what it changed, by type."""
 
         head = self.head
         if head is not None:
-            return message_of(head)
+            said = message_of(head)
+            return "" if said == self.action_label else said
         return ", ".join(
             counted(count, lower_first(object_type_label(kind)), lower_first(object_type_plural(kind)))
             if kind
@@ -423,13 +427,8 @@ class HistoryGroup:
     lines: tuple[HistoryLine, ...]
     label: str = ""
     folds: str = ""
-
-    @property
-    def things(self) -> tuple[HistoryLine, ...]:
-        """The lines its table draws as things: each line and those folded
-        beneath it, never the row counting what a fold leaves out."""
-
-        return tuple(line for event in self.lines for line in event.lines if line.rest is None)
+    # The id a link to its lines names.
+    id: str = ""
 
 
 def columns(*, hide_who: bool = False) -> tuple[Field[Any], ...]:
@@ -473,6 +472,7 @@ def table(
                 ),
                 counted=True,
                 folds=group.folds,
+                id=group.id,
             )
             for group in groups
         ),
@@ -515,8 +515,8 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
         # The row's own text as stored, which an older release may have worded.
         said = Cell(Quoted(line.message), muted=True, role="data")
     when = (
-        Cell(Figure(f"+{Span(line.at - line.began)}", epoch(line.at)), muted=True)
-        if line.began is not None
+        Cell(Figure(line.later, epoch(line.page.created_at)) if line.later else "", muted=True, blank=not line.later)
+        if line.later is not None
         else Cell(moment=line.at, muted=True)
     )
     return Row((title, when, *((person,) if who else ()), outcome, said), key=key, folds=folds, folded=under)
@@ -618,7 +618,11 @@ def _chain(
     if len(lines) == 1 and not steps_alone:
         return lines[0]
     ordered = sorted(lines, key=lambda line: (line.events[-1].created_at, line.events[-1].pk))
-    ordered[1:] = [replace(line, began=ordered[0].at) for line in ordered[1:]]
+    since = [f"+{Span(line.page.created_at - ordered[0].page.created_at)}" for line in ordered]
+    ordered[1:] = [
+        replace(line, later="" if said == before else said)
+        for line, (before, said) in zip(ordered[1:], pairwise(since), strict=True)
+    ]
     if len(ordered) == 1:
         return ordered[0]
     every = tuple(sorted((row for line in lines for row in line.events), key=_newest))
@@ -850,6 +854,8 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
         each.append((place, condition))
     found: list[dict[str, Attribution]] = [{} for _ in asked]
     rows = AuditLog.objects.filter(Q(*(condition for _place, condition in each), _connector=Q.OR))
+    if any(acts.action == AuditLog.Action.CREATED for acts in asked):
+        rows = rows.annotate(retried=_made_in_its_like())
     # Which act a row answers, which only a call asking for several has to be told.
     if len(each) > 1:
         rows = rows.annotate(asked=Case(*(When(condition, then=Value(place)) for place, condition in each)))
@@ -864,8 +870,21 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
         for row in rows.select_related("user").order_by("created_at", "pk"):
             answers = found[getattr(row, "asked", 0)]
             if row.object_id not in answers:
-                answers[row.object_id] = who(row)
+                answers[row.object_id] = replace(who(row), retried=getattr(row, "retried", False))
     return found
+
+
+def _made_in_its_like() -> Exists:
+    """Whether a row that created a record was written in the operation of an earlier one of the same
+    kind and name: the same work, which HQ asked for again as that ended. A step that only follows another is named apart."""
+
+    earlier = AuditLog.objects.filter(
+        action=AuditLog.Action.CREATED,
+        object_type=OuterRef("object_type"),
+        object_id=OuterRef("operation_id"),
+        object_repr=OuterRef("object_repr"),
+    )
+    return Exists(earlier.exclude(object_id=OuterRef("object_id")).exclude(object_repr=""))
 
 
 def asking(model: type, records: Iterable[Any], *, changed: str = "") -> Acts:

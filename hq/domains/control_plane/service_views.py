@@ -24,6 +24,7 @@ from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.references import Kind
 from hq.platform.application.related import related
+from hq.platform.application.repository_forms import app_presses, form_presses
 from hq.platform.application.resource_capabilities import (
     LIFECYCLE_VERBS,
     resource_capabilities,
@@ -43,6 +44,7 @@ from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_summary, alias_target, fault_rows
 from hq.platform.application.site_flow import site_presses
 from hq.platform.application.site_publish import PUBLISH
+from hq.platform.application.site_servers import server_of
 from hq.platform.application.tables import Cell, DataTable, Fact
 from hq.platform.application.ui import counted
 from hq.platform.core.writes import CommandPress
@@ -80,7 +82,10 @@ class ServiceListView(PageMixin, TemplateView):
 
     @override
     def get_page_actions(self):
-        return (PageAction.of(Press(PUBLISH, intent="Publish a site"), primary=True),)
+        return (
+            PageAction.of(Press(PUBLISH, intent="Publish a site"), primary=True),
+            *map(PageAction.of, form_presses()),
+        )
 
     @override
     def body(self):
@@ -197,17 +202,17 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         """
 
         container = self.service.container
-        actions = [site_press(self.service.hostname), *map(PageAction.of, site_presses(self.service.hostname))]
+        presses = (*site_presses(self.service.hostname), *app_presses(container))
+        actions = [site_press(self.service.hostname), *map(PageAction.of, presses)]
         watcher = (
             ManagedResource.objects.filter(key=container.watcher).first() if container and container.watcher else None
         )
         if watcher is not None:
             capabilities = resource_capabilities(watcher, running=container.verbs)
-            # HQ stopped could not start itself again.
             actions.extend(
                 verb_action(verb, watcher.key, origin=self.request.get_full_path(), primary=verb == "start")
                 for verb in capabilities.page_verbs
-                if verb in LIFECYCLE_VERBS and not (self.own is not None and verb == "stop")
+                if verb in LIFECYCLE_VERBS
             )
         elif container and self.own is None:
             actions.append(
@@ -243,6 +248,8 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         missing = map(missing_part, missing_facets(self.service))
         named = references.referenced_by("service", record["hostname"], principal=web_principal(self.request.user))
         also = counted(len(aliases), "other name", "other names") if aliases else None
+        server = server_of(record["hostname"])
+        site = server.site(record["hostname"]) if server is not None else None
         return (
             Section(
                 "Overview",
@@ -250,6 +257,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
                     (
                         *map(summary_fact, record["summary"]),
                         Fact("Also at", also, tuple(map(Quoted, aliases)), icon="globe"),
+                        Fact("Note", Quoted(site["note"]) if site and site["note"] else None),
                     )
                 ),
             ),

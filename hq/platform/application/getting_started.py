@@ -13,7 +13,7 @@ lazy from django.utils.text import slugify
 from .labels import prose
 from .projection import projected
 from .routes import reverse
-from .security import Principal
+from .security import Capability, Principal
 lazy from . import cadence
 lazy from .connections.catalog import connection_added
 lazy from .connections.setup import docs_url
@@ -21,6 +21,7 @@ lazy from .findings.pocket_id import pocket_id_reading
 lazy from .glance import dashboard_machines
 lazy from .machines import machine_catalog
 lazy from .pocket_id_manager import manager_url, registration
+lazy from .security_checks import by_tailnet
 lazy from .ui import ended
 lazy from .unit_flow import backup_waits
 
@@ -32,15 +33,17 @@ class SetupStep:
     why: str
     url: str
     done: bool
+    # What taking it asks of a person, so nobody is offered one they cannot take.
+    needs: Capability = Capability.MANAGE_INFRASTRUCTURE
 
 
 @projected
 def steps(principal: Principal) -> tuple[SetupStep, ...]:
-    """Every step offered, done or not; ``remaining`` is what a page shows.
+    """Every step ``principal`` may take, done or not; ``remaining`` is what a page shows.
     A step is offered once what it needs exists, and done by the fact the
     figure it leads to counts."""
 
-    machines = bool(machine_catalog())
+    choice = len(machine_catalog()) > 1
     manager = registration()
     controlled = cadence.controller_possible()
     found = (
@@ -68,8 +71,9 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
             "",
             reverse("control_plane:machines"),
             bool(dashboard_machines()),
+            needs=Capability.ARRANGE_DASHBOARD,
         )
-        if machines
+        if choice
         else None,
         SetupStep(
             "pocket-id-manager",
@@ -91,7 +95,13 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
         else None,
         *_pocket_id_steps(),
     )
-    return tuple(step for step in found if step is not None)
+    return tuple(step for step in found if step is not None and principal.permits(step.needs))
+
+
+def install_guide() -> str:
+    """The page of the install guide this HQ was set up from, by whether a tailnet is its private way in."""
+
+    return docs_url("Install.md" if by_tailnet() else "Install-Without-Tailscale.md")
 
 
 def remaining(principal: Principal) -> tuple[SetupStep, ...]:

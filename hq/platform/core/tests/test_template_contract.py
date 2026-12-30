@@ -10,7 +10,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory, SimpleTestCase
 
 from hq.platform.application.page_body import Empty
-from hq.platform.application.pages import PageAction, PageDialog, page_context
+from hq.platform.application.pages import Page, PageAction, PageDialog
 from hq.platform.application.tests.source import template_files
 from hq.platform.core import plugin_validation
 
@@ -38,7 +38,7 @@ class EveryTemplateTests(SimpleTestCase):
 class PageDialogTests(SimpleTestCase):
     def render(self, *actions):
         request = RequestFactory().get("/")
-        return render_to_string("page.html", page_context("Example", trail=(), actions=actions), request=request)
+        return render_to_string("page.html", {"page": Page("Example", actions=actions)}, request=request)
 
     def test_the_frame_draws_each_declared_dialog_once(self):
         dialog = PageDialog("import", "Import records", (Empty("None yet."),), "Known files are skipped.")

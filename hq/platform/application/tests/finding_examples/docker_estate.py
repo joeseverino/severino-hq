@@ -3,6 +3,7 @@ from unittest import mock
 from hq.platform.core.testing import connection, declare
 
 from ...findings.steps import ByHand, Do, Why
+from ..test_github_estate import store as github
 from . import Example, Examples, Raised, Says, on
 
 ON_LAB = {"connection_ref": "example-portainer", "environment_id": 1, "host": "lab-1", "host_address": "192.0.2.10"}
@@ -45,6 +46,25 @@ def kept(*records: dict, raises: tuple[Says, ...] = ()) -> Example:
     return Example(readings={"portainer.image": records}, given=given, raises=raises)
 
 
+# a-web, which a connected repository's Compose file declares, beside a-stray, started by hand.
+BESIDE = {
+    "portainer.container": (container("a-web", "a-project"), container("a-stray")),
+    "portainer.compose_project": (
+        {"host": "lab-1", "name": "a-project", "config_files": ["/srv/apps/a-project/compose.yaml"]},
+    ),
+}
+
+
+def held_in_git() -> None:
+    lab()
+    github(compose=["compose/a-project/compose.yaml"])
+
+
+def ours() -> object:
+    held_in_git()
+    return mock.patch("hq.platform.application.docker_estate.is_own", lambda *at: at == ("lab-1", "a-stray"))
+
+
 # web runs the image example/web:1 named before the last pull; job runs one no tag names.
 BEHIND = (image(OLD, running="web", reference="example/web:1"), image(NEW, "example/web:1"))
 UNTAGGED = (image(LOOSE, running="job", reference=LOOSE),)
@@ -57,8 +77,8 @@ EXAMPLES = (
         # The container its compose project declares is not reported.
         fires=(
             Example(
-                readings={"portainer.container": (container("a-web", "a-project"), container("a-stray"))},
-                given=lab,
+                readings=BESIDE,
+                given=held_in_git,
                 raises=(
                     Raised(
                         on("lab-1", "Unrecognized container a-stray"),
@@ -72,7 +92,8 @@ EXAMPLES = (
                 ),
             ),
         ),
-        quiet=(Example(readings={"portainer.container": (container("a-web", "a-project"),)}, given=lab),),
+        # Nor is one where no repository says what belongs there, nor HQ's own.
+        quiet=(Example(readings=BESIDE, given=lab), Example(readings=BESIDE, given=ours)),
     ),
     Examples(
         "container-image-behind",

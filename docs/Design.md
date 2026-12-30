@@ -236,8 +236,8 @@ registrar is the one the zone record names, and a certificate's issuer and
 expiry are what its status holds. Each fact appears once, where it belongs: a
 card does not repeat the strip beside it.
 
-**A check's title states the fact it checks.** "Tokens hold the permissions HQ
-uses, and no more", "Keys are kept in a vault": what was checked, in plain words. Not a
+**A check's title states the fact it checks.** "Credentials are as
+narrow as their services allow", "Keys are kept in a vault": what was checked, in plain words. Not a
 sweeping claim ("every credential is limited to what HQ needs"), and not
 "knows", "ensures" or "limited".
 
@@ -445,8 +445,8 @@ and read from there, so a page and the button it describes cannot disagree.
 
 A press answers "Refresh requested." (`integration_specs.requested`).
 Asked-for work waiting its turn says `asks.WAITING`. A saved change says when
-it goes live with `asks.APPLIES_SHORTLY`, beside the
-save button, so a field's note says only what the change does.
+it goes live with `asks.APPLIES_SHORTLY`, and the form it is saved from with
+`asks.APPLIES_ONCE_SAVED`, beside the save button, so a field's note says only what the change does.
 
 A link to a command (an `ActionLink`) is drawn by
 `partials/_action_links.html` through `_page_action.html`. One whose command
@@ -510,8 +510,9 @@ A live region names the read set it is drawn from, one that
 visible and shows a live region. Each event names the sets whose tables the
 keeper of derived answers found written since the change the page was drawn
 after, once it has stored what they change, and nothing else, so each live
-region of those sets is asked for again, those one address answers in one
-question. A stream HQ refused or could not answer is opened again on the one
+region of those sets is asked for again by its id. An address answers one such
+question at a time, for every region that waits on it, and what is heard
+meanwhile is asked once more as the answer lands (`hqFragment.reread`). A stream HQ refused or could not answer is opened again on the one
 loop, less often each time.
 
 A part's root carries `data-fragment` and its name as its placeholder did, so

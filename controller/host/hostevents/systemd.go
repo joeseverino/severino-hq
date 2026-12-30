@@ -35,14 +35,22 @@ const (
 )
 
 // Systemd is the source of each job systemd ends as the contract's
-// HostJobResult names, for any unit on the machine, a unit's own told only
-// where it went wrong or has recovered (jobs.news) or HQ may hold the unit
-// running (jobs.ended), and of the machine's start, which a watcher that
-// began after it tells by reconnecting (Watcher). systemd sends its signals
-// only to a client that asked with Subscribe, and stops when that client's
-// connection closes.
-func Systemd() Source {
+// HostJobResult names: of any unit on the machine that went wrong or has
+// recovered (jobs.news), and of a unit HQ ships, those under dir, that HQ may
+// hold running (jobs.ended). It is the source of the machine's start too, which a
+// watcher that began after it tells by reconnecting (Watcher). systemd sends
+// its signals only to a client that asked with Subscribe, and stops when that
+// client's connection closes.
+func Systemd(dir string) Source {
 	return func(ctx context.Context) (Stream, error) {
+		shipped, err := host.Shipped(dir)
+		if err != nil {
+			return nil, err
+		}
+		reported, err := host.Reported(dir, shipped)
+		if err != nil {
+			return nil, err
+		}
 		conn, err := systemd.Connect(dbus.WithContext(ctx), dbus.WithSignalHandler(dbus.NewSequentialSignalHandler()))
 		if err != nil {
 			return nil, err
@@ -71,7 +79,7 @@ func Systemd() Source {
 			conn.Close()
 			return nil, err
 		}
-		return listening(signals, conn, states), nil
+		return listening(signals, conn, reported, states), nil
 	}
 }
 
@@ -81,6 +89,10 @@ var errBusClosed = errors.New("the system bus closed")
 type jobs struct {
 	signals <-chan *dbus.Signal
 	conn    interface{ Close() error }
+	// reported is each unit HQ ships, whose every state its reading holds. Of
+	// any other it holds one that failed or restarts on its own, so a login
+	// session or a timer of the machine's own that ran well is no news.
+	reported []string
 	// amiss is each unit HQ may hold failed: the event last told of its job,
 	// or "" where its state moved with no job. A unit not in it stands as
 	// done, so the names systemd makes for one run or one session cost nothing.
@@ -93,9 +105,9 @@ type jobs struct {
 }
 
 // listening is the stream of signals, on a machine whose units stand in
-// states: HQ reads them as the stream opens.
-func listening(signals <-chan *dbus.Signal, conn interface{ Close() error }, states map[string]string) jobs {
-	j := jobs{signals, conn, map[string]string{}, map[string]bool{}, map[string]runtime.HostJobResult{}}
+// states, HQ's own those reported: HQ reads them as the stream opens.
+func listening(signals <-chan *dbus.Signal, conn interface{ Close() error }, reported []string, states map[string]string) jobs {
+	j := jobs{signals, conn, reported, map[string]string{}, map[string]bool{}, map[string]runtime.HostJobResult{}}
 	for unit, state := range states {
 		if !host.IsUnit(unit) {
 			continue
@@ -112,7 +124,7 @@ const unitJob = string(runtime.HostEventUnitJob) + "."
 
 // news is whether event says of its unit what HQ was not told: that it went
 // wrong, once for each way it did, or that one gone wrong has ended done, or
-// that one which works only while active was started or stopped. A
+// that one of HQ's which works only while active was started or stopped. A
 // run of the dependency updates or of HQ's own and a key's probe are each
 // news whatever the one before said.
 func (j jobs) news(event runtime.InboundArrival) bool {
@@ -120,9 +132,16 @@ func (j jobs) news(event runtime.InboundArrival) bool {
 		return true
 	}
 	last, amiss := j.amiss[event.Subject]
-	if event.Event == unitJob+string(runtime.HostJobResultDone) {
+	reported := slices.Contains(j.reported, event.Subject)
+	switch runtime.HostJobResult(strings.TrimPrefix(event.Event, unitJob)) {
+	case runtime.HostJobResultDone:
 		delete(j.amiss, event.Subject)
-		return amiss || runtime.HostKeptActive(filepath.Ext(event.Subject)).Valid()
+		return amiss || reported && runtime.HostKeptActive(filepath.Ext(event.Subject)).Valid()
+	case runtime.HostJobResultCanceled:
+		// It leaves its unit as it stood, failed or not.
+		if !reported {
+			return false
+		}
 	}
 	j.amiss[event.Subject] = event.Event
 	return last != event.Event
@@ -167,8 +186,8 @@ func (j jobs) hold(unit string) {
 	}
 }
 
-// ended is the end of each unit HQ may hold running, whichever unit it is and
-// whether a job ended it. It is told between passes: one under way read the
+// ended is the end of each unit a pass read up, whether or not a job ended it:
+// one HQ ships, which HQ may hold running, and any that failed. It is told between passes: one under way read the
 // units before the end, and would answer the ask with that.
 func (j jobs) ended(heard time.Time) []runtime.InboundArrival {
 	if j.up[host.ControllerUnit] {
@@ -181,8 +200,11 @@ func (j jobs) ended(heard time.Time) []runtime.InboundArrival {
 		if result == "" {
 			continue
 		}
-		event := unitJob + string(result)
 		delete(j.held, unit)
+		if result == runtime.HostJobResultDone && !slices.Contains(j.reported, unit) {
+			continue
+		}
+		event := unitJob + string(result)
 		delete(j.amiss, unit)
 		if result == runtime.HostJobResultFailed {
 			j.amiss[unit] = event

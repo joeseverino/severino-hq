@@ -43,7 +43,6 @@ from .head_moves import (
     PREVIEW as PREVIEW_PRESS,
     Asked,
     Waits,
-    began,
     changes,
     compared,
     due,
@@ -175,12 +174,12 @@ class HeadWay:
 
     @cached_property
     def unpreviewed(self) -> bool:
-        """Whether its newest preview failed and nothing took its place, so a person may ask for it again."""
+        """Whether its newest preview failed, or is its playbook's no more (``outdated``) and HQ asks for
+        none, since the head was applied before it: a person may ask for it again."""
 
         preview = self.asked[0]
-        if preview is None or not spent(preview) or self.applied is not None or self.rejected is not None:
-            return False
-        return not self.behind
+        stale = preview is not None and (spent(preview) or self.outdated)
+        return stale and self.applied is None and self.rejected is None and not self.behind
 
     @property
     def applied(self) -> OperationRequest | None:
@@ -252,7 +251,8 @@ class HeadWay:
         preview = self.asked[0]
         if preview is None or preview.state != OperationRequest.State.SUCCEEDED or self.rejected is not None:
             return False
-        return outdated(preview.input or {}) and not began(preview)
+        apply = self.applied
+        return outdated(preview.input or {}) and (apply is None or apply.state == OperationRequest.State.QUEUED)
 
     @cached_property
     def rejected(self) -> Rejection | None:
@@ -340,7 +340,7 @@ def _preview(way: HeadWay) -> Read | None:
     if preview is None:
         return Read(Standing(IDLE))
     if way.outdated:
-        return Read(Standing(IDLE, OUTDATED, url=run_url(str(preview.pk))))
+        return Read(Standing(IDLE, OUTDATED, url=run_url(str(preview.pk))), yours=way.unpreviewed)
     standing = way.stands[0] or Standing(IDLE)
     match way.told:
         case None:
@@ -402,7 +402,8 @@ def _caddyfiles(way: HeadWay) -> Read | None:
     if not runs:
         return None
     parts = tuple(
-        Step(str(run.input["server"]), stands, by=HOST) for run, stands in zip(runs, standings(runs), strict=True)
+        Step(str(run.input["server"]), with_setup().stands(run, stands), by=HOST)
+        for run, stands in zip(runs, standings(runs), strict=True)
     )
     moving = min(
         (each.standing for each in parts if each.standing.state in (RUNNING, QUEUED)),
@@ -689,14 +690,36 @@ def setup_ahead(host: str) -> SetupAhead:
 
 
 @projected
-def setup_of(repository: str) -> HeadWay | None:
-    """The setup ``repository`` brings that still waits to be applied
-    (``HeadWay.waits``), which what else its commits bring goes with; None for none."""
+def way_of(repository: str) -> HeadWay | None:
+    """The way of the setup ``repository`` brings, one that waits before any other; None where it brings none."""
 
     scan = automation_adoption.scan_result()
     if scan is None or scan.repository != repository:
         return None
-    return next((way for _key, way in sorted(_ways().items()) if way.waits), None)
+    ways = [way for _key, way in sorted(_ways().items())]
+    return next((way for way in ways if way.waits), next(iter(ways), None))
+
+
+def approval_waits(url: str, within: str, why: str = "") -> Read:
+    """A step whose approval is given on ``within``, another workflow's row, by the page ``url``; ``why`` it waits, where HQ says."""
+
+    return Read(Standing(IDLE, why or "Needs approval", url=url), by=PERSON, within=within)
+
+
+def goes_with(setup: HeadWay) -> Read:
+    """What is applied with ``setup``, which waits (``HeadWay.waits``)."""
+
+    if (row := setup.row) is None:
+        return Read(Standing(IDLE, word="Waiting for preview"), by=HOST)
+    return approval_waits(HEAD.url(row), row.name)
+
+
+def setup_of(repository: str) -> HeadWay | None:
+    """The setup ``repository`` brings that still waits to be applied
+    (``HeadWay.waits``), which what else its commits bring goes with; None for none."""
+
+    way = way_of(repository)
+    return way if way is not None and way.waits else None
 
 
 def _ways() -> Mapping[str, HeadWay]:
@@ -931,6 +954,10 @@ HEAD = SequenceSpec(
         ),
         # A head whose approval lets each server's Caddyfile through, each to load once the release is done.
         "loads": Example("site-setup-releasing", "automation-homelab-host_apply", RELEASE, RUNNING, row="waiting"),
+        # Those done, and one server refused its files.
+        "load-refused": Example(
+            "site-setup-refused", "automation-homelab-host_apply", row="yours", says="Loaded on docker-host-01"
+        ),
         # That apply failed, so nothing is released: the same press applies it again, with all its approval did.
         "failed": Example("head-apply-failed", "automation-homelab-host_apply", APPLY, FAILED, APPLY, row="approve"),
     },

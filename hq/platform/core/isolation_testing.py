@@ -9,7 +9,7 @@ import sys
 import tempfile
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from types import LazyImportType, SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -280,34 +280,38 @@ class CompositionIsolation(TestResult):
     """
 
     _class: type | None = None
-    _class_limits: Limits | None = None
-    _class_markers: dict[str, tuple[bytes, int]] | None = None
-    _class_moment: datetime = _CLOCK.at
-    _class_step: timedelta = derivation_testing.TICK
-    _class_used: datetime | None = None
-    _class_sections: switched_on.SwitchedOn = None
+    _left: Process
 
     def startTest(self, test):
         automation_adoption.forget()
-        if type(test) is self._class:
-            switched_on.hold(self._class_sections)
-        else:
-            self._class_sections = switched_on.held()
+        # The first of its class: what this process holds is what its setup left.
+        if type(test) is not self._class:
+            self._class, self._left = type(test), Process()
+        self._left.hold()
         # Admitting forgets every question, so it happens here, never mid-test.
         plugins.composition()
         _forget()
-        if type(test) is not self._class:
-            # The first of its class: what the set holds is what its setup left.
-            self._class, self._class_limits = type(test), agent_limits.limits()
-            self._class_markers = _markers_held()
-            self._class_moment, self._class_step, self._class_used = _CLOCK.at, _CLOCK.step, cadence._used
-        else:
-            _hold_markers(self._class_markers or {})
-            cadence._used = self._class_used
-            _CLOCK.at, _CLOCK.step = self._class_moment, self._class_step
-        if self._class_limits is not None:
-            agent_limits._LIMITS = _copied(self._class_limits)
         return super().startTest(test)
+
+
+class Process:
+    """What this process holds beyond its database but its caches, as it
+    stands when made: the agent limits, the controller's markers, when HQ was
+    last used, the enabled sections and the clock."""
+
+    def __init__(self) -> None:
+        self.limits, self.markers = _copied(agent_limits.limits()), _markers_held()
+        self.used, self.sections = cadence._used, switched_on.held()
+        self.moment, self.step = _CLOCK.at, _CLOCK.step
+
+    def hold(self) -> None:
+        """Leave this process as it stood then."""
+
+        agent_limits._LIMITS = _copied(self.limits)
+        _hold_markers(self.markers)
+        cadence._used = self.used
+        switched_on.hold(self.sections)
+        _CLOCK.at, _CLOCK.step = self.moment, self.step
 
 
 def _copied(limits: Limits) -> Limits:

@@ -45,6 +45,7 @@ type githubTree struct {
 type githubUsesFound struct {
 	pins   []runtime.WorkflowPin
 	called []string
+	forms  []runtime.WorkflowForm
 }
 
 // usesFiles is every workflow file's path and text, then every local
@@ -89,7 +90,7 @@ func (g *githubRepository) workflowUses(ctx context.Context, branch string) (git
 	if err != nil {
 		return githubUsesFound{}, err
 	}
-	found := githubUsesFound{pins: []runtime.WorkflowPin{}, called: []string{}}
+	found := githubUsesFound{pins: []runtime.WorkflowPin{}, called: []string{}, forms: workflowForms(files)}
 	resolved := map[string]string{}
 	called := map[string]bool{}
 	for _, file := range files {

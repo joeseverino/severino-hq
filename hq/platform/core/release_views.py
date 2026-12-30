@@ -123,9 +123,9 @@ class ReleaseListView(ListPageMixin, TemplateView):
         failing, recovery = ended.fail_percent, ended.recovery_seconds
         delivery = Band(
             (
-                Fact("Live in 30 days", counted(ended.live, "release")),
+                Fact("Live in 30 days", counted(ended.live, "deploy")),
                 Fact(
-                    "Change fail rate",
+                    "Failed deploys",
                     None if failing is None else measured(failing, "%", 0),
                     None if failing is None else f"{ended.failed} of {counted(ended.tried, 'deploy')}",
                 ),

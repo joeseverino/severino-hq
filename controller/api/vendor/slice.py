@@ -212,6 +212,8 @@ def slice_operation(spec, item, operation, settings, roots):
         if "requestBody" not in operation:
             raise SystemExit(f"{op_id} sends no request body")
         kept["requestBody"] = copy.deepcopy(operation["requestBody"])
+        for media in kept["requestBody"]["content"].values() if op_id in settings["bodies"] else ():
+            narrow(op_id, media["schema"], settings["bodies"][op_id])
     if op_id in encodes:
         kept["requestBody"]["content"] = {"application/json": {"schema": {}}}
     return kept
@@ -226,17 +228,19 @@ def slice_paths(spec, wanted, settings):
     # or not at all. sends: the operation ids whose request body the provider
     # sends as the generated type. encodes: the operation ids whose request
     # body the provider encodes from a type of its own, kept as any JSON.
-    # Every other request body goes. [queries]: operation id = the query
+    # Every other request body goes. [bodies]: operation id = the properties of
+    # a sent body the provider may set; the rest go. [queries]: operation id = the query
     # parameters the provider sends; the rest go. answers: true keeps each
     # success answer's JSON body, so the generated client decodes it.
     read = {
         "decodes": settings.get("decodes", {}),
         "sends": set(settings.get("sends", ())),
         "encodes": set(settings.get("encodes", ())),
+        "bodies": settings.get("bodies", {}),
         "queries": settings.get("queries", {}),
         "answers": settings.get("answers", False),
     }
-    named = read["decodes"].keys() | read["sends"] | read["encodes"] | read["queries"].keys()
+    named = read["decodes"].keys() | read["sends"] | read["encodes"] | read["bodies"].keys() | read["queries"].keys()
     if stray := named - wanted:
         raise SystemExit(f"slice.toml names operations oapi-codegen.yaml does not: {sorted(stray)}")
     roots = set()

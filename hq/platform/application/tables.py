@@ -106,11 +106,10 @@ class StatusMark:
 
 class Look(TypedDict, total=False):
     """How a state's words are drawn beside their tone, as ``status_pill`` takes
-    it: a ``tip`` or ``title``, a steady ``dot`` or an ``icon`` before them in
+    it: a ``tip``, a steady ``dot`` or an ``icon`` before them in
     ``ink``, the words ``shown`` or said only aloud, a class, ``data-`` attributes."""
 
     tip: str
-    title: str
     dot: bool
     icon: str
     ink: Ink
@@ -193,6 +192,8 @@ class Cell:
     # names the row ("and 3 more").
     after: str = ""
     shows: Shows = ""
+    # A gist an approval is decided on, never held to its first lines.
+    in_full: bool = False
     # Its line is its row's title, bold, each mark after it a box of its own
     # (`row-line`) that wraps whole, as a line holding a gist always is.
     lead: bool = False
@@ -205,7 +206,8 @@ class Cell:
     # It leads with the toggle that opens the rows folded under its row.
     fold: bool = False
     # What follows it on its line, a run its value leads as the run's first
-    # item; then its lines beneath, each one value.
+    # item; then its lines beneath, each one value. Any given with more of its
+    # own is opened there (``_open``).
     parts: Listed[Cell] = Listed()
     # Its parts, a dotted run (``drawn_tables._line_run``):
     # the first few size the column, the rest show as far as the line holds.
@@ -217,9 +219,8 @@ class Cell:
     sort: str = ""
     # A state drawn as ``status_pill`` draws it, standing in for its words.
     status: StatusMark | None = None
-    # What a press or a hover shows of it, and its ``title``.
+    # What a press, a focus or a hover shows of it.
     tip: str = ""
-    title: str = ""
     # What a screen reader hears in place of its words ("ending in 1234").
     aloud: str = ""
     # The blocks its row shows only on its open line.
@@ -243,12 +244,11 @@ class Cell:
         values += [self.status is not None, self.piece is not None]
         if sum(values) + (self.field is not None) > 1:
             raise ValueError("A cell's value is one of words, a moment, an amount, a state, a piece or a field.")
+        if any(map(_holds_more, self.parts)) or any(line.lines or line.below for line in self.lines):
+            self._open()
         within = (*self.parts, *self.lines, *(line for block in self.below for line in block.lines))
-        nested = [part.parts for part in self.parts if part.shows != "gist"] + [
-            part.lines or part.below for part in within
-        ]
-        held = [part.fold or part.field is not None for part in within]
-        if any(nested) or any(held) or (self.fit and any(join != "dots" for join, _ in self.parts.joined())):
+        held = [part.fold or part.field is not None or part.lines or part.below for part in within]
+        if any(held) or (self.fit and any(join != "dots" for join, _ in self.parts.joined())):
             raise ValueError(
                 "A cell's parts are each one value or its gist's run, a fitted run's dotted, and each of its lines one value and its parts."
             )
@@ -256,6 +256,17 @@ class Cell:
         apart = (*(self.parts if self.fit else ()), *beneath, *(part for line in beneath for part in line.parts))
         if any(part.shows == "gist" for part in apart):
             raise ValueError("A gist follows the words of its cell's own line, never in a run or a line beneath.")
+
+    def _open(self) -> None:
+        """Take what each cell on its line and beneath it holds as its own: what
+        follows one there follows on, and its lines and blocks go beneath."""
+
+        each = (*self.parts, *self.lines)
+        beneath = [line for part in self.parts for line in part.lines]
+        beneath += [one for line in self.lines for one in (replace(line, lines=(), below=()), *line.lines)]
+        object.__setattr__(self, "below", (*self.below, *(block for one in each for block in one.below)))
+        object.__setattr__(self, "parts", _on_a_line(self.parts))
+        object.__setattr__(self, "lines", tuple(beneath))
 
     @classmethod
     def saying(cls, said: Said) -> Cell:
@@ -276,7 +287,7 @@ class Cell:
                 each = (Below("", tuple(map(cls.saying, said.each))),) if said.each else ()
                 return replace(cls.saying(said.lead), lines=tuple(map(cls.saying, said.because)), below=each)
             case Commit():
-                return cls(short_commit(said), readout=True, title=Code(said)).leading_to(said.href)
+                return cls(short_commit(said), readout=True).leading_to(said.href)
             case Code():
                 return cls(said, readout=True)
             case Linked():
@@ -376,10 +387,10 @@ class Cell:
         return replace(cls.toned(standing.label, standing.tone, standing.url), parts=Listed(note))
 
     @classmethod
-    def chip(cls, name: str, title: str = "") -> Cell:
+    def chip(cls, name: str, tip: str = "") -> Cell:
         """A record's name in no tone and its own case."""
 
-        return cls(status=StatusMark(name, chip=True, title=title))
+        return cls(status=StatusMark(name, chip=True, tip=tip))
 
     @classmethod
     def reading(
@@ -455,6 +466,28 @@ class Cell:
         return "" if words else next((said for each in (*self.parts, *self.lines) if (said := each.sort_value)), "")
 
 
+def _holds_more(part: Cell) -> bool:
+    """Whether a part of a line is more than one value, or its gist's run."""
+
+    return bool(part.lines or part.below or (part.parts and part.shows != "gist"))
+
+
+def _on_a_line(run: Listed[Cell]) -> Listed[Cell]:
+    """``run`` with each part one value, those that followed it a run it leads."""
+
+    def one(part: Cell | Listed[Cell]) -> Cell | Listed[Cell]:
+        if isinstance(part, Listed):
+            return _on_a_line(part)
+        if not _holds_more(part):
+            return part
+        if part.shows == "gist":
+            return replace(part, lines=(), below=())
+        value = replace(part, parts=Listed(), lines=(), below=())
+        return Listed(None if value.says_nothing else value, part.parts, join=part.parts.join)
+
+    return Listed(*map(one, run.items), join=run.join)
+
+
 # The words drawn as written wherever they stand; a ``Phrase`` or an ``Age`` opens on a capital.
 _WORDS = frozenset({str, Figure, Code, Quoted})
 # What a plain cell declares beside its words: that it heads or names its row, and its role.
@@ -509,9 +542,8 @@ def _run(said: Listed[Any], *, opens: bool = True) -> Listed[Cell]:
         elif not (cell := Cell.saying(each)).says_nothing:
             # HQ's words that join a thing to its line are quieter than the thing.
             joins = names and type(each) is str and each[:1].islower()
-            itself = replace(cell, parts=Listed(), muted=cell.muted or joins)
-            shown = itself if first else _cased(itself, as_later)
-            kept.append(Listed(None if itself.says_nothing else shown, *cell.parts, join=cell.parts.join))
+            itself = replace(cell, muted=cell.muted or joins)
+            kept.append(itself if first else _cased(itself, as_later))
     return Listed(*kept, join=said.join)
 
 
@@ -672,6 +704,9 @@ class Fact:
     id: str = ""
     # Each ``data-`` attribute a script or a test finds it by.
     data: Mapping[str, str] = frozendict()
+    # Lines that take a list's whole row however many they are, as several
+    # values do: what is one line on one record is ten on another.
+    own_row: bool = False
 
     @property
     def presses(self) -> tuple[PageAction, ...]:
@@ -769,8 +804,9 @@ class Group:
     label: str
     rows: tuple[Row, ...]
     _: KW_ONLY
-    # Its heading says how many things its rows show (``things``).
-    counted: bool = False
+    # Its heading says how many things its rows show (``things``), or, given
+    # them, how many of those are what is counted.
+    counted: bool | tuple[Any, ...] = False
     # What holds for its rows alike, said once beside its name.
     shares: Listed[Cell] = field(default_factory=Listed)
     folds: str = ""
@@ -794,7 +830,7 @@ class Group:
     def count(self) -> int | None:
         """What its heading counts, when it counts."""
 
-        return len(self.things) if self.counted else None
+        return len(self.things if self.counted is True else self.counted) if self.counted else None
 
     @property
     def says_more(self) -> bool:
@@ -816,12 +852,12 @@ class Region(TypedDict, total=False):
     chart: Annotated[bool, Describe("A chart's table, read whole in the chart's order and scrolled.")]
     pane: Annotated[bool, Describe("A box of its own height, which scrolls.")]
     empty: Annotated[str, Describe("With no rows, what is missing.")]
+    why: Annotated[str, Describe("With no rows, a sentence beside it.")]
     # Asked only while the table is empty, so one that reads the database may be handed uncalled.
     remedy: Annotated[Filling | Callable[[], Filling], Describe("With no rows, what would fill it.")]
     action_url: Annotated[str, Describe("With no rows, where the link that fills it leads.")]
     action_label: Annotated[str, Describe("That link's label.")]
     filtered: Annotated[bool, Describe("Its own search narrows it, so no rows says nothing matches.")]
-    clear: Annotated[str, Describe("The way back from that search.")]
 
 
 # Each of a box's options where a table names none.
@@ -830,11 +866,11 @@ _UNBOXED: Region = {
     "chart": False,
     "pane": False,
     "empty": "",
+    "why": "",
     "remedy": None,
     "action_url": "",
     "action_label": "",
     "filtered": False,
-    "clear": "",
 }
 
 
@@ -893,10 +929,10 @@ class DataTable:
     # row's end rather than given to the column that names the rows: a
     # table of a few short values (a change's fields), each read beside its name.
     packed: bool = False
-    # Each column of states whose every row says the same, as the words for
-    # every row ("All 8: TTL"; none for two) and that one value: said once above the
-    # rows, its column gone. Found by the table itself (``_share``), and kept
-    # by a copy (``replace``).
+    # Each column of states whose every row says the same, as its heading where
+    # words alone need it ("TTL:") and that one value: said once above the rows,
+    # its column gone. Found by the table itself (``_share``), and kept by a copy
+    # (``replace``).
     shared: tuple[tuple[str, Cell], ...] = ()
     # Whether any row ends with a cell of controls, so every row keeps that
     # column: found once, since each drawn row asks it.
@@ -961,7 +997,7 @@ class DataTable:
         the table. Only a headed column past the one naming the row, of states
         or pills and never figures, whose value is one plain word or pill. A
         mark says what it is a state of; words alone need their heading
-        ("All 13: TTL 1 hour")."""
+        ("All 13 · TTL: 1 hour")."""
 
         things = self.things
         width = len(self.columns)
@@ -976,10 +1012,8 @@ class DataTable:
         }
         if not alike:
             return
-        # Two rows are seen whole, so the value is said with no count.
-        every = f"All {len(things):,}" if len(things) > 2 else ""
         found = tuple(
-            (every if cell.status or not label else f"{every}: {label}" if every else label, cell)
+            ("" if cell.status or not label else f"{label}:", cell)
             for at, cell in alike.items()
             for label in [self.columns[at].label]
         )

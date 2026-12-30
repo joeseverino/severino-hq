@@ -6,7 +6,6 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest import mock
 
-from django.db import transaction
 from django.test import TestCase, tag
 
 from hq.domains.contacts.inbox import Inbox
@@ -16,6 +15,7 @@ from hq.platform.core import seeds
 from hq.platform.core.example_estate import failures
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog
+from hq.platform.core.testing import thrown_away
 
 from ..derivation_testing import frozen
 from ..integration_specs import StoredRead
@@ -63,7 +63,7 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
     def setUpTestData(cls):
         # The example estate, so most kinds hold more than one row, and a second error beside its one.
         with throwaway_media(), seeds.built("standard") as owner:
-            ((*request, _age, view),) = failures.FAILURES
+            (*request, _age, view) = failures.FAILURES[0]
             failures.raised(owner, ((*request, timedelta(hours=2), view),))
             # What the estate holds none of: a change found outside HQ, and a run its asker named.
             AuditLog.objects.create(action=AuditLog.Action.OBSERVED, object_type=READING_AUDIT_TYPE)
@@ -137,12 +137,11 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
         for name, spec in narrowed.items():
             read, key = spec.listing, spec.identifier
             for each in read.filters:
-                with self.subTest(name=name, filter=each.name), transaction.atomic():
+                with self.subTest(name=name, filter=each.name), thrown_away():
                     self._splits(spec, each)
-                    transaction.set_rollback(True)
             # A toggle keeps the records its example says, and none it leaves out.
             for toggle in read.toggles:
-                with self.subTest(name=name, toggle=toggle.name), transaction.atomic():
+                with self.subTest(name=name, toggle=toggle.name), thrown_away():
                     self.assertIsNotNone(toggle.example, "a toggle carries the example that shows what it keeps")
                     kept, left = toggle.example()
                     self.assertTrue(kept)
@@ -155,7 +154,6 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
                     if toggle.unasked is not None:
                         unasked = {item[key] for page in walked(name, {}) for item in page["items"]}
                         self.assertFalse({*kept} & unasked)
-                    transaction.set_rollback(True)
 
     def _splits(self, spec, each):
         """The filter ``each`` keeps some of its list's rows and leaves some out: every row
@@ -186,10 +184,9 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
             for sort in spec.listing.sorts if spec.listing else ():
                 if sort.example is None:
                     continue
-                with self.subTest(name=name, sort=sort.name), transaction.atomic():
+                with self.subTest(name=name, sort=sort.name), thrown_away():
                     made = list(sort.example())
                     found = [
                         item[spec.identifier] for page in walked(name, {"sort": sort.name}) for item in page["items"]
                     ]
                     self.assertEqual([found_id for found_id in found if found_id in made], made)
-                    transaction.set_rollback(True)

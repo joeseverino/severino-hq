@@ -18,13 +18,13 @@ from hq.platform.application import inbound_testing, readings
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.read_requests import read_request_lifetime
 
-from . import doors
-from .names import hexed, iso
+from . import doors, rehearsals
+from .names import DRAFTED, PUSHED, backed_up, hexed, iso
 from .sweep import amend, read_again
 
 # Each as a source sends it: who, what, about what, how long ago, and the readings it made due.
 EVENTS = (
-    (InboundSource.WORKER, GITHUB, "push", "example/hq", timedelta(minutes=4), (REPOSITORY_KIND,)),
+    (InboundSource.WORKER, GITHUB, "push", "example/hq", PUSHED, (REPOSITORY_KIND,)),
     (
         InboundSource.WORKER,
         "cloudflare_api",
@@ -33,12 +33,19 @@ EVENTS = (
         timedelta(minutes=9),
         (EDGE_CERTIFICATE_KIND, ALERT_KIND),
     ),
-    (InboundSource.WORKER, GITHUB, "pull_request", "example/photo-library", timedelta(hours=3), (REPOSITORY_KIND,)),
+    (InboundSource.WORKER, GITHUB, "pull_request", "example/photo-library", DRAFTED, (REPOSITORY_KIND,)),
     (InboundSource.WORKER, GITHUB, "star", "example/hq", timedelta(hours=7), ()),
     (InboundSource.LOCAL, "pocket_id", "CLIENT_UPDATED", "Phone assistant", timedelta(minutes=2), (POCKET_ID_API,)),
     (InboundSource.LOCAL, "pocket_id", LOGOUT_ARRIVAL, "riley", timedelta(minutes=6), ()),
-    (InboundSource.HOST, "host", f"{UNIT_JOB}.done", "severino-hq-backup.service", timedelta(hours=7), (UNIT_KIND,)),
-    (InboundSource.HOST, "host", f"{DOCKER_CONTAINER}.start", "immich", timedelta(hours=5), CONTAINER_CHANGED),
+    (InboundSource.HOST, "host", f"{UNIT_JOB}.done", "severino-hq-backup.service", backed_up(), (UNIT_KIND,)),
+    (
+        InboundSource.HOST,
+        "host",
+        f"{DOCKER_CONTAINER}.start",
+        "hq",
+        rehearsals.ended(rehearsals.RUNNING),
+        CONTAINER_CHANGED,
+    ),
 )
 
 

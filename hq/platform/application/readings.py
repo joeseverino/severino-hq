@@ -12,7 +12,7 @@ from functools import reduce
 from operator import or_
 from typing import Any
 
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 lazy from hq.platform.core.models import UpstreamReading
@@ -23,6 +23,8 @@ from .projection import read_once
 # Every heartbeat's key ends so, and when each was noted is held the same way.
 _HEARTBEAT = "-heartbeat"
 _HEARD = "readings.heard"
+# How each server's sites answered as it last loaded them, by the server's name after it.
+SITES_ANSWERED = "sites-answered:"
 
 
 def stored(key: str) -> UpstreamReading | None:
@@ -34,6 +36,12 @@ def observed(*prefixes: str) -> dict[str, datetime]:
 
     named = reduce(or_, (Q(key__startswith=prefix) for prefix in prefixes))
     return dict(UpstreamReading.objects.filter(named).values_list("key", "observed_at"))
+
+
+def kept(prefix: str) -> QuerySet[UpstreamReading]:
+    """Each reading whose key starts with ``prefix``."""
+
+    return UpstreamReading.objects.filter(key__startswith=prefix).order_by("key")
 
 
 def record(key: str, value: Any, *, observed_at: datetime | None = None) -> None:

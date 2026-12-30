@@ -10,12 +10,13 @@ import socket
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cache
-from typing import Any
+from typing import Any, Final
 
 from django.conf import settings
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.core.network import host_of, is_address, parse_ip
+lazy from hq.config.serve import HANDOFF
 
 from .locate import Machines
 from .projection import projected
@@ -248,6 +249,24 @@ def own_container() -> Any | None:
     candidates = (container_on(machine, running) for running in serving or machine.containers)
     built = [item for item in candidates if item.standing.source.lower() == source]
     return built[0] if len(built) == 1 else None
+
+
+def is_own(machine: str, container: str) -> bool:
+    """Whether that container is HQ's own."""
+
+    own = own_container()
+    return own is not None and (own.machine.name, own.running.name) == (machine, container)
+
+
+# The units ``hq-host`` runs HQ by: its socket, which starts it for a request, then HQ itself.
+WEB_UNITS: Final = ("severino-hq-web.socket", "severino-hq-web.service")
+
+
+def kept_by_systemd() -> bool:
+    """Whether those units run this HQ, and so start it again when it stops:
+    their supervisor handed this process its port (``hq.config.serve``)."""
+
+    return bool(os.environ.get(HANDOFF))
 
 
 def runs_in(container: Any) -> bool:

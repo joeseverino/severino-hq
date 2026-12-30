@@ -34,7 +34,7 @@ Only to read:
 - `Single Redirect Read (zone; API: Dynamic URL Redirects Read)`
 - `Zone Read (zone)`
 
-To make changes, with manages on (without it, the read level of each that has one):
+To let HQ make changes (manages=yes). Without that, read access is enough:
 
 - `Access: Apps and Policies Write (account)`
 - `D1 Edit (account; API: D1 Write)` for Web; without it, `D1 Read (account)`
@@ -50,8 +50,8 @@ sudo hq-host connect cloudflare_api
 
 | Setting | What it is |
 | --- | --- |
-| `api_token` | Asked for, and not shown. |
-| `connection_ref` | Optional. Its name in HQ, cloudflare_api when not given. A second connection needs a name of its own. |
+| `api_token` | Typed when asked. Not shown. |
+| `connection_ref` | Optional. Its name in HQ, cloudflare_api by default. Give a second one its own name. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
@@ -70,7 +70,7 @@ In the 1Password vault, as an API Credential item:
 
 Every container on your machines, with its image, stack, volumes and networks.
 
-An access token in Portainer, under My account, Access tokens. [Setup page](https://docs.portainer.io/api/access)
+A Portainer administrator's access token, under My account, Access tokens. [Setup page](https://docs.portainer.io/api/access)
 
 Reaches the whole account.
 
@@ -82,9 +82,9 @@ sudo hq-host connect portainer url='URL'
 
 | Setting | What it is |
 | --- | --- |
-| `api_token` | Asked for, and not shown. |
+| `api_token` | Typed when asked. Not shown. |
 | `url` | The service's address. |
-| `connection_ref` | Optional. Its name in HQ, portainer when not given. A second connection needs a name of its own. |
+| `connection_ref` | Optional. Its name in HQ, portainer by default. Give a second one its own name. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
@@ -96,6 +96,51 @@ In the 1Password vault, as an API Credential item:
 | `credential` | the secret |  |
 | `website` | yours | The service's address. |
 | `manages` | `1` | Optional. Lets HQ make changes. |
+
+## SSH
+
+Proxy hosts and certificates on your machines, and which of their ports answer.
+
+An SSH key made for HQ alone, its public half in the machine's authorized_keys. [Setup page](https://man.openbsd.org/ssh-keygen)
+
+Where HQ manages Caddy, only updating its sites and certificates. Full access anywhere else.
+
+[Connecting a Caddy server](Deployment.md#connecting-a-caddy-server)
+
+Kept by the host:
+
+```sh
+sudo hq-host connect ssh host='HOST' host_key='HOST_KEY' port='PORT' user='USER' < KEY_FILE
+```
+
+| Setting | What it is |
+| --- | --- |
+| `host` | The machine's address, or a name the controller's machine resolves. |
+| `host_key` | The machine's host key, from its /etc/ssh/ssh_host_ed25519_key.pub. |
+| `KEY_FILE` | The file holding the private key, which has no passphrase. |
+| `machine` | For a playbook login: the machine it signs in to, by its name in HQ. Optional. |
+| `port` | The port its SSH answers on, such as 22. |
+| `profile` | For a playbook login: read, or the privilege its playbooks name. Optional. |
+| `role` | caddy where HQ manages Caddy, or runner for playbooks. Optional. |
+| `user` | The account to sign in as: hq-controller where HQ manages Caddy. |
+| `connection_ref` | Optional. Its name in HQ, ssh by default. Give a second one its own name. |
+| `manages=yes` | Needed with the role caddy, else optional. Lets HQ make changes. |
+
+In the 1Password vault, as an item of any type:
+
+| Field | Value | What it is |
+| --- | --- | --- |
+| `connection_ref` | `ssh` | Unique among connections. |
+| `provider` | `ssh` |  |
+| `host` | yours | The machine's address, or a name the controller's machine resolves. |
+| `host_key` | yours | The machine's host key, from its /etc/ssh/ssh_host_ed25519_key.pub. |
+| `identity` | yours | The ID or title of the SSH key item to sign in with, never the key itself. |
+| `machine` | yours | For a playbook login: the machine it signs in to, by its name in HQ. Optional. |
+| `port` | yours | The port its SSH answers on, such as 22. |
+| `profile` | yours | For a playbook login: read, or the privilege its playbooks name. Optional. |
+| `role` | yours | caddy where HQ manages Caddy, or runner for playbooks. Optional. |
+| `user` | yours | The account to sign in as: hq-controller where HQ manages Caddy. |
+| `manages` | `1` | Needed with the role caddy, else optional. Lets HQ make changes. |
 
 ## Tailscale
 
@@ -114,7 +159,7 @@ Only to read:
 - `services:read`
 - `users:read`
 
-To make changes, with manages on (without it, the read level of each that has one):
+To let HQ make changes (manages=yes). Without that, read access is enough:
 
 - `devices:core`
 - `devices:routes`
@@ -128,9 +173,9 @@ sudo hq-host connect tailscale client_id='CLIENT_ID'
 
 | Setting | What it is |
 | --- | --- |
-| `client_id` |  |
-| `client_secret` | Asked for, and not shown. |
-| `connection_ref` | Optional. Its name in HQ, tailscale when not given. A second connection needs a name of its own. |
+| `client_id` | The OAuth client's ID. |
+| `client_secret` | Typed when asked. Not shown. |
+| `connection_ref` | Optional. Its name in HQ, tailscale by default. Give a second one its own name. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
@@ -144,51 +189,6 @@ In the 1Password vault, as an API Credential item:
 | `manages` | `1` | Optional. Lets HQ make changes. |
 
 `mise run mint:tailscale` issues one to read into that item, and with `--manages` one that also makes changes.
-
-## SSH
-
-Proxy hosts and certificates on your machines, and which of their ports answer.
-
-An SSH key made for HQ alone, its public half in the machine's authorized_keys. [Setup page](https://man.openbsd.org/ssh-keygen)
-
-On a server HQ gives certificates or sites, only what publishing them takes. Full access anywhere else.
-
-[Connecting a Caddy server](Deployment.md#connecting-a-caddy-server)
-
-Kept by the host:
-
-```sh
-sudo hq-host connect ssh host='HOST' host_key='HOST_KEY' port='PORT' user='USER' < KEY_FILE
-```
-
-| Setting | What it is |
-| --- | --- |
-| `host` | The machine's address, or a name the controller's machine resolves. |
-| `host_key` | The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says. |
-| `KEY_FILE` | The file holding the private key, which has no passphrase. |
-| `machine` | The machine a runner transport reaches, by its name in HQ. Optional. |
-| `port` | The port its SSH answers on, such as 22. |
-| `profile` | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
-| `role` | What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through. Optional. |
-| `user` | The account to sign in as: hq-controller on a server HQ gives certificates and sites. |
-| `connection_ref` | Optional. Its name in HQ, ssh when not given. A second connection needs a name of its own. |
-| `manages=yes` | Needed with the role caddy, else optional. Lets HQ make changes. |
-
-In the 1Password vault, as an item of any type:
-
-| Field | Value | What it is |
-| --- | --- | --- |
-| `connection_ref` | `ssh` | Unique among connections. |
-| `provider` | `ssh` |  |
-| `host` | yours | The machine's address, or a name the controller's machine resolves. |
-| `host_key` | yours | The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says. |
-| `identity` | yours | The ID or title of the SSH key item to sign in with, never the key itself. |
-| `machine` | yours | The machine a runner transport reaches, by its name in HQ. Optional. |
-| `port` | yours | The port its SSH answers on, such as 22. |
-| `profile` | yours | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
-| `role` | yours | What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through. Optional. |
-| `user` | yours | The account to sign in as: hq-controller on a server HQ gives certificates and sites. |
-| `manages` | `1` | Needed with the role caddy, else optional. Lets HQ make changes. |
 
 ## AdGuard Home
 
@@ -206,10 +206,10 @@ sudo hq-host connect adguard url='URL' username='USERNAME'
 
 | Setting | What it is |
 | --- | --- |
-| `password` | Asked for, and not shown. |
+| `password` | Typed when asked. Not shown. |
 | `url` | The service's address. |
-| `username` |  |
-| `connection_ref` | Optional. Its name in HQ, adguard when not given. A second connection needs a name of its own. |
+| `username` | The user to sign in as. |
+| `connection_ref` | Optional. Its name in HQ, adguard by default. Give a second one its own name. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as a Login item:
@@ -233,7 +233,6 @@ Give it these permissions, and no others.
 
 Only to read:
 
-- `Actions: Read-only`
 - `Administration: Read-only`
 - `Code scanning alerts: Read-only (API: security_events)`
 - `Dependabot alerts: Read-only (API: vulnerability_alerts)`
@@ -241,8 +240,9 @@ Only to read:
 - `Secret scanning alerts: Read-only`
 - `Variables: Read-only (API: actions_variables)`
 
-To make changes, with manages on (without it, the read level of each that has one):
+To let HQ make changes (manages=yes). Without that, read access is enough:
 
+- `Actions: Read & write`
 - `Checks: Read & write`
 - `Commit statuses: Read & write (API: statuses)`
 - `Contents: Read & write`
@@ -260,10 +260,10 @@ sudo hq-host connect github_app app_id='APP_ID' < KEY_FILE
 | Setting | What it is |
 | --- | --- |
 | `app_id` | The App ID its settings page gives, a number. |
-| `client_secret` | A client secret from its settings page, which lets each person connect their GitHub account. Optional. Asked for when the command is run again without < KEY_FILE. |
-| `failure_log_identity` | The age identity that opens a failed run's sealed failure logs, and nothing else. Optional. Asked for when the command is run again without < KEY_FILE. |
+| `client_secret` | A client secret from its settings page, which lets each person connect their GitHub account. Optional. To add it, run the command again without < KEY_FILE. |
+| `failure_log_identity` | An age key that opens the logs of failed runs. Optional. To add it, run the command again without < KEY_FILE. |
 | `KEY_FILE` | The file holding the private key, which has no passphrase. |
-| `connection_ref` | Optional. Its name in HQ, github_app when not given. A second connection needs a name of its own. |
+| `connection_ref` | Optional. Its name in HQ, github_app by default. Give a second one its own name. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an item of any type:
@@ -274,7 +274,7 @@ In the 1Password vault, as an item of any type:
 | `provider` | `github_app` |  |
 | `app_id` | yours | The App ID its settings page gives, a number. |
 | `client_secret` | the secret | A client secret from its settings page, which lets each person connect their GitHub account. Optional. |
-| `failure_log_identity` | the secret | The age identity that opens a failed run's sealed failure logs, and nothing else. Optional. |
+| `failure_log_identity` | the secret | An age key that opens the logs of failed runs. Optional. |
 | `signing_key` | yours | The ID or title of the SSH key item holding the app's private key, never the key itself. |
 | `manages` | `1` | Optional. Lets HQ make changes. |
 
@@ -292,8 +292,8 @@ sudo hq-host connect onepassword
 
 | Setting | What it is |
 | --- | --- |
-| `api_token` | Asked for, and not shown. |
-| `connection_ref` | Optional. Its name in HQ, onepassword when not given. A second connection needs a name of its own. |
+| `api_token` | Typed when asked. Not shown. |
+| `connection_ref` | Optional. Its name in HQ, onepassword by default. Give a second one its own name. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
@@ -323,7 +323,7 @@ sudo hq-host connect acme directory_url='DIRECTORY_URL' email='EMAIL'
 | --- | --- |
 | `directory_url` | The authority's ACME directory, such as https://acme-v02.api.letsencrypt.org/directory. |
 | `email` | The address the authority writes to about the account. |
-| `connection_ref` | Optional. Its name in HQ, acme when not given. A second connection needs a name of its own. |
+| `connection_ref` | Optional. Its name in HQ, acme by default. Give a second one its own name. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an item of any type:
@@ -344,7 +344,7 @@ An R2 API token in the Cloudflare dashboard, under R2, Manage API tokens, on the
 
 Give it these permissions, and no others.
 
-To make changes, with manages on (without it, the read level of each that has one):
+To let HQ make changes (manages=yes). Without that, read access is enough:
 
 - `Object Read & Write (bucket; API: Workers R2 Storage Bucket Item Write)`
 
@@ -356,11 +356,11 @@ sudo hq-host connect r2 access_key_id='ACCESS_KEY_ID' bucket='BUCKET' url='URL'
 
 | Setting | What it is |
 | --- | --- |
-| `access_key_id` |  |
+| `access_key_id` | The access key's ID. |
 | `bucket` | The bucket's name. |
-| `secret_access_key` | Asked for, and not shown. |
+| `secret_access_key` | Typed when asked. Not shown. |
 | `url` | The account's S3 endpoint, https://ACCOUNT_ID.r2.cloudflarestorage.com, with no bucket. |
-| `connection_ref` | Optional. Its name in HQ, r2 when not given. A second connection needs a name of its own. |
+| `connection_ref` | Optional. Its name in HQ, r2 by default. Give a second one its own name. |
 | `manages=yes` | Needed to copy backups. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
@@ -375,11 +375,11 @@ In the 1Password vault, as an API Credential item:
 | `website` | yours | The account's S3 endpoint, https://ACCOUNT_ID.r2.cloudflarestorage.com, with no bucket. |
 | `manages` | `1` | Needed to copy backups. Lets HQ make changes. |
 
-## Cloudflare inbound events
+## Events Worker
 
 Your providers' events as they happen.
 
-A random token, set as the inbound-events Worker's SOCKET_TOKEN secret by its deploy. [Setup page](https://developers.cloudflare.com/workers/configuration/secrets/)
+A random token, set as the Events Worker's SOCKET_TOKEN secret by its deploy. [Setup page](https://developers.cloudflare.com/workers/configuration/secrets/)
 
 Kept by the host:
 
@@ -389,9 +389,9 @@ sudo hq-host connect cloudflare_events url='URL'
 
 | Setting | What it is |
 | --- | --- |
-| `api_token` | Asked for, and not shown. |
-| `url` | The Worker's socket, wss://NAME/socket, by the name on your zone it answers on. |
-| `connection_ref` | Optional. Its name in HQ, cloudflare_events when not given. A second connection needs a name of its own. |
+| `api_token` | Typed when asked. Not shown. |
+| `url` | wss://NAME/socket, where NAME is the Worker's hostname. |
+| `connection_ref` | Optional. Its name in HQ, cloudflare_events by default. Give a second one its own name. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
@@ -401,7 +401,7 @@ In the 1Password vault, as an API Credential item:
 | `connection_ref` | `cloudflare-events` | Unique among connections. |
 | `provider` | `cloudflare_events` |  |
 | `credential` | the secret |  |
-| `website` | yours | The Worker's socket, wss://NAME/socket, by the name on your zone it answers on. |
+| `website` | yours | wss://NAME/socket, where NAME is the Worker's hostname. |
 | `manages` | `1` | Optional. Lets HQ make changes. |
 
 ## Forgejo
@@ -410,7 +410,13 @@ Your servers' sites, kept in a git repository on your own server.
 
 A private repository and an account for HQ with two tokens. HQ's setup script makes them. [Setup page](https://forgejo.org/docs/v15.0/user/authentication/token-scope/)
 
-Each token reaches the one repository alone.
+Give it these permissions, and no others.
+
+To let HQ make changes (manages=yes). Without that, read access is enough:
+
+- `write:repository`
+
+Each token reaches only that repository.
 
 [A git host of your own](Forgejo.md#3-connect-it-in-hq)
 
@@ -422,11 +428,11 @@ sudo hq-host connect forgejo repository='REPOSITORY' url='URL'
 
 | Setting | What it is |
 | --- | --- |
-| `read_token` | HQ's token that only reads, which a server is handed to fetch its files with. Asked for, and not shown. |
+| `read_token` | The read-only token, which servers use to fetch their files. Typed when asked. Not shown. |
 | `repository` | The one repository, as OWNER/NAME. |
 | `url` | Forgejo's own address, such as https://git.example.com. |
-| `write_token` | HQ's token that also writes, which no server is given. Asked for, and not shown. |
-| `connection_ref` | Optional. Its name in HQ, forgejo when not given. A second connection needs a name of its own. |
+| `write_token` | The token that can also write. No server gets it. Typed when asked. Not shown. |
+| `connection_ref` | Optional. Its name in HQ, forgejo by default. Give a second one its own name. |
 | `manages=yes` | Needed to publish sites. Lets HQ make changes. |
 
 In the 1Password vault, as an item of any type:
@@ -435,8 +441,8 @@ In the 1Password vault, as an item of any type:
 | --- | --- | --- |
 | `connection_ref` | `forgejo` | Unique among connections. |
 | `provider` | `forgejo` |  |
-| `read_token` | the secret | HQ's token that only reads, which a server is handed to fetch its files with. |
+| `read_token` | the secret | The read-only token, which servers use to fetch their files. |
 | `repository` | yours | The one repository, as OWNER/NAME. |
 | `website` | yours | Forgejo's own address, such as https://git.example.com. |
-| `write_token` | the secret | HQ's token that also writes, which no server is given. |
+| `write_token` | the secret | The token that can also write. No server gets it. |
 | `manages` | `1` | Needed to publish sites. Lets HQ make changes. |

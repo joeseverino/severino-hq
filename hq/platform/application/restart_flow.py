@@ -38,7 +38,7 @@ from .run_evidence import locks_held, locks_said
 from .sequence_steps import PERSON, UNLESS_STALLED
 from .sequences import Example, Filed, Finds, Read, SequenceSpec, StepSpec
 from .topology_model import TopologyNode
-from .ui import counted, ended
+from .ui import counted, ended, first_few
 lazy from .automation_adoption import operation_registry
 lazy from .automation_heads import HEAD
 lazy from .automation_runs import capability_name, manifest_of, playbook_named, queue_read
@@ -118,11 +118,7 @@ def _waited(rows: tuple[RebootState, ...]) -> str:
     (row, *_) = rows
     since = moment(row.since)
     waited = say(t"Waiting {since_when(since)}") if row.pending and since else ""
-    packages = (
-        f"for {get_text_list(list(row.packages[:3]) + ([counted(len(row.packages) - 3, 'more', 'more')] if len(row.packages) > 3 else []), 'and')}"
-        if row.packages
-        else ""
-    )
+    packages = f"for {get_text_list(first_few(row.packages, 3), 'and')}" if row.packages else ""
     return ended(prose(waited, packages))
 
 

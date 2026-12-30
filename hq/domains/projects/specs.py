@@ -150,14 +150,14 @@ NO_DOCS = ListToggle(
 )
 NEEDS_OUTPUT = ListToggle(
     "needs_output",
-    "Active, nothing written yet",
+    "Active, missing a writeup or document",
     "True for only the active projects still missing a writeup or a document.",
     Q(status=Project.Status.ACTIVE) & (NO_CONTENT.keeps | NO_DOCS.keeps),
     lambda: _written("bare", "half"),
 )
 UPDATES_ON = ListToggle(
     "updates_on",
-    "Updated by HQ's run",
+    "Updated by HQ",
     "True for only the projects HQ's dependency update run covers.",
     Q(dependency_updates=True),
     _updating,

@@ -90,7 +90,7 @@ class Expense(TimestampedModel):
     paid_from_name = private(models.CharField(max_length=200, blank=True, default="", editable=False), NAME)
     # What it was for, where that is not one of the four records above.
     about = ReferenceField(
-        "also for",
+        "for",
         but=("project", "asset", "writeup", "document", "expense", "receipt"),
         heading="Expenses",
         shows=("vendor", "item", "date", "total_cost"),

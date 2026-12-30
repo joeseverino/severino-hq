@@ -34,6 +34,7 @@ from hq.platform.application.access import (
     Access,
     holding,
 )
+from hq.platform.application.agent_registry import as_its_caller
 from hq.platform.application.answer_fields import Outcome, Pinned, SchemaVersion
 from hq.platform.application.answers.page import ResourceCollection
 from hq.platform.application.approvals import is_held
@@ -338,28 +339,22 @@ def _run_for_operator(
     return _answering(operator, lambda: view(_authenticated(request, operator)), subject)
 
 
-def _admit_token(request: HttpRequest) -> APIRequest | HttpResponse:
-    """A bearer token's request, admitted as /mcp/ admits one, and refused at
-    the door when a brake applies: an HTTP client has no tool result to carry it."""
+def _run_for_agent(request: HttpRequest, view: Callable[[APIRequest], HttpResponse], subject: str) -> HttpResponse:
+    """``view`` for a bearer's request, admitted as /mcp/ admits one, while its
+    agent holds one of its calls at once. A brake refuses it at the door: an
+    HTTP client has no tool result to carry it."""
 
     source = client_ip(request)
     admitted = agent_admission.admit(_bearer(request), interface=API_INTERFACE, source=source)
     if isinstance(admitted, Refused):
         return _answer(admitted)
-    if (refused := agent_admission.refused(admitted, source=source)) is not None:
-        return _answer(refused)
-    with agent_admission.carrying(admitted) as principal:
-        return _authenticated(request, principal)
-
-
-def _run_for_agent(request: HttpRequest, view: Callable[[APIRequest], HttpResponse], subject: str) -> HttpResponse:
-    """``view`` for a bearer's request, while its agent holds one of its calls at once."""
-
-    admitted = _admit_token(request)
-    if isinstance(admitted, HttpResponse):
-        return admitted
-    with agent_admission.at_once(admitted.principal, source=client_ip(request)) as busy:
-        return _answering(admitted.principal, lambda: view(admitted), subject) if busy is None else _answer(busy)
+    with agent_admission.carrying(admitted) as principal, as_its_caller(principal):
+        if (refused := agent_admission.refused(admitted, source=source)) is not None:
+            return _answer(refused)
+        with agent_admission.at_once(principal, source=source) as busy:
+            if busy is not None:
+                return _answer(busy)
+            return _answering(principal, lambda: view(_authenticated(request, principal)), subject)
 
 
 # What every endpoint can answer, admitting its caller or once its view fails.

@@ -135,7 +135,9 @@ type fakeProviders struct {
 	Sites          []AnalyticsSiteIdentity
 	AnalyticsCalls int
 	SnapshotOpen   bool
-	Executed       []Resource
+	// Plan is what the sweep was begun by.
+	Plan     SweepPlan
+	Executed []Resource
 	// InSweep is, for each operation executed, whether its context carried
 	// the sweep's snapshot.
 	InSweep []bool
@@ -176,8 +178,8 @@ func (*fakeProviders) Glance(context.Context, GlancePlan) (GlanceObservations, e
 	return GlanceObservations{}, nil
 }
 func (*fakeProviders) StepFailures() []StepFailure { return []StepFailure{} }
-func (p *fakeProviders) BeginSnapshot(ctx context.Context) (context.Context, func()) {
-	p.SnapshotOpen = true
+func (p *fakeProviders) BeginSnapshot(ctx context.Context, plan SweepPlan) (context.Context, func()) {
+	p.SnapshotOpen, p.Plan = true, plan
 	return context.WithValue(ctx, sweepKey{}, true), func() { p.SnapshotOpen = false }
 }
 
@@ -382,7 +384,7 @@ func TestARingWhileTheSweepReadsIsClaimedBeforeItEnds(t *testing.T) {
 // kind is withheld from both reports, whichever was being read as it acted.
 func TestWhatWasAskedForLeadsAndTheClockGivesWay(t *testing.T) {
 	w, b, p := newWorker()
-	b.Responses["sweep-due"] = SweepVerdict{Due: true, Read: SweepRead{
+	b.Responses["sweep-due"] = SweepVerdict{Due: true, Plan: &SweepPlan{}, Read: SweepRead{
 		Kinds: []ResourceKind{"example.kind", "example.other", "example.third"}, Asked: []ResourceKind{"example.other"},
 	}}
 	bell, reported := make(chan struct{}, 1), make(chan struct{})

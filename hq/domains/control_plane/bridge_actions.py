@@ -30,14 +30,15 @@ from hq.domains.control_plane.glance_shapes import GlanceObservations, GlancePla
 from hq.domains.control_plane.models import InboundSource, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_adapters.caddy import PublishInput
-from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
-from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput
+from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput, WriteInput
 from hq.domains.control_plane.provider_adapters.github_account import (
     AccountInput,
     GitHubAuthor,
     GitHubGrantAnswer,
     GitHubGrantKept,
 )
+from hq.domains.control_plane.provider_adapters.pocket_id import Callbacks
+from hq.domains.control_plane.provider_adapters.portainer import StopInput
 from hq.domains.control_plane.provider_adapters.tls import CertificateRenewal
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.domains.control_plane.secret_shapes import struck, verified_tokens
@@ -63,9 +64,6 @@ from hq.platform.application.controller import (
     take_grant,
     waiting_profiles,
 )
-from hq.platform.application.dependency_updates import DependencyUpdatesPlan
-from hq.platform.application.github_profile import GitHubProfilePlan
-from hq.platform.application.github_repositories import GitHubRepositoriesPlan
 from hq.platform.application.glance_refresh import dashboard_refresh_plan, record_dashboard_observations
 from hq.platform.application.inbound import apply_events
 from hq.platform.application.inbound_events import InboundBatch, last_event_id
@@ -455,16 +453,33 @@ class Pending(TypedDict, total=False):
     verification: Annotated[Verification, POINTER]
     """The operation's action's verification policy, when it declares one."""
     input: Annotated[
-        RunInput | LoginsInput | RoutesInput | PublishInput | SaveInput | ProposeInput | MergeInput | AccountInput,
+        RunInput
+        | LoginsInput
+        | RoutesInput
+        | PublishInput
+        | SaveInput
+        | ProposeInput
+        | WriteInput
+        | MergeInput
+        | StopInput
+        | AccountInput,
         POINTER,
     ]
     """What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path,
-    proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
+    proposal, write of a workflow, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
     """
     renewal: Annotated[CertificateRenewal, POINTER]
     """When the certificate the work is on was last decided to be due; absent before that and for any other."""
+    callbacks: Callbacks
+    """The callback URLs an apply of HQ's API in Pocket ID keeps on each sign-in proxy's client, by its client id;
+    absent before a site signs in through one and for any other work.
+    """
     author: Annotated[GitHubAuthor, POINTER]
     """Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it."""
+    opted_in: list[str]
+    """For a claimed change to git, each repository a project opts in to dependency updates, as owner/name: the ones
+    HQ's App may change. Any other work carries none.
+    """
 
 
 class Renewal(BaseModel):
@@ -520,10 +535,6 @@ class ControllerRegistry(TypedDict):
     """Kinds read by logging in to a machine: the only readers the controller lets open a shell."""
     extensions: list[AdmittedExtension]
     """Each extension the running image composes, which delivery follows."""
-    github_profiles: GitHubProfilePlan
-    github_repositories: GitHubRepositoriesPlan
-    dependency_updates: DependencyUpdatesPlan
-    calendar_feeds: CalendarFeedsPlan
 
 
 # ---------------------------------------------------------------- pass lines

@@ -72,6 +72,6 @@ class InboundEventListView(ListPageMixin, TemplateView):
         """The events Worker as Cloudflare runs it, then every event HQ takes."""
 
         return (
-            Section("Worker", Band(events_worker().facts)) if here((WORKER_KIND,)) else None,
+            Section("Events Worker", Band(events_worker().facts)) if here((WORKER_KIND,)) else None,
             Section("Event types", taken_table(taken())),
         )

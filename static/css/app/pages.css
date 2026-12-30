@@ -48,7 +48,7 @@
   gap: 1px var(--space-3); padding: var(--space-4) var(--space-5);
   border-left: 3px solid var(--tone-mark);
   background: var(--surface); --control-lift: var(--shadow-sm);
-  cursor: pointer; scroll-margin-top: var(--topology-lane-head);
+  position: relative; scroll-margin-top: var(--topology-lane-head);
   transition: border-color 100ms ease, box-shadow 100ms ease, opacity 100ms ease;
 }
 .topology-node-title { display: contents; }
@@ -57,12 +57,14 @@
    breaks inside only where it alone is wider than the card. */
 .topology-node-title small { grid-column: 1; min-width: 0; font-size: var(--text-2xs); color: var(--muted); }
 /* The count is the node's direct relationships; the link around it selects
-   the node, and says both in its label. */
+   the node, and says both in its label. It is stretched over the whole card,
+   under the name's own link. */
 .topology-node-select {
   grid-column: 2; grid-row: 2;
   display: inline-flex; align-items: center; gap: var(--space-1); min-height: 28px;
   padding: 0 var(--space-2); border-radius: var(--radius-pill); color: var(--muted); text-decoration: none;
 }
+.topology-node-select::before { content: ""; position: absolute; inset: 0; }
 .topology-node-select::after { font-size: var(--text-sm); line-height: 1; }
 .topology-node-select:hover, .topology-node-select:focus-visible, .topology-node-select[aria-current] { color: var(--accent); }
 .topology-node-degree {
@@ -75,7 +77,7 @@
 .topology-detail[aria-busy="true"] { opacity: .6; }
 /* A name is read whole: it wraps inside the node rather than being cut. */
 .topology-node-title strong > * { display: block; }
-.topology-node-link { color: inherit; text-decoration: none; }
+.topology-node-link { position: relative; z-index: 1; color: inherit; text-decoration: none; }
 .topology-node-link:hover, .topology-node-link:focus-visible { color: var(--accent); text-decoration: underline; }
 
 .topology-node:has(> [aria-current]) { border-color: var(--accent); outline: 2px solid var(--accent-tint); }
@@ -85,7 +87,7 @@
 /* A long form's closing row: drawn in its place from the first draw, so
    nothing moves when the form changes and its frame ends with a row that
    holds the verb rather than with room kept for one. Once the form has
-   changed (app.js marks the first edit) it is pinned to the bottom of the
+   changed (app.js marks it) it is pinned to the bottom of the
    screen. Its box is the same pinned or not, so pinning moves nothing; what
    it covers while stuck is painted behind it in the ground it sits on. */
 form[data-changed] .save-bar { position: sticky; bottom: 0; z-index: 2; }

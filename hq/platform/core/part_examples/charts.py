@@ -29,7 +29,7 @@ def readings(
         title,
         lede,
         tuple(
-            (name, tuple((WEEK + timedelta(days=day), float((day * slot) % 5 + slot)) for day in range(days)), slot)
+            (name, tuple((WEEK + timedelta(days=day), float((day * slot) % 5 + slot + 3)) for day in range(days)), slot)
             for slot, name in zip(SERIES_SLOTS[: len(names)], names, strict=True)
         ),
         unit=unit,

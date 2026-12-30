@@ -28,10 +28,12 @@ from .findings.model import Finding, FindingEstate, Level, Notice, matter_key, o
 from .instance_rows import (
     asker,
     carried,
+    failed_in,
     newest,
     open_row,
     opened as opened_in,
     over,
+    past,
     recent_rows,
     ref,
     under_way,
@@ -42,7 +44,7 @@ from .instance_rows import (
 from .integration_specs import Offer
 from .labels import lower_first, say
 from .moments import rewords
-from .projection import projected, read_once
+from .projection import projected
 from .quoted import Quoted
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, cli_principal, internal_principal
@@ -106,7 +108,11 @@ def instances() -> dict[str, Instance]:
     ``OUTCOME_SHOWN`` after its work ended."""
 
     asked = [row for row in recent_rows() if row.asked_by or _offers(row)]
-    return {found.name: found for row in asked if (found := _listed(row)) is not None}
+    listed = {found.name: found for row in asked if (found := _listed(row)) is not None}
+    # A failure a later run is past, or took up, is told by that one: its own row on Runs keeps it.
+    ended = {name: failed_in(each.row) for name, each in listed.items() if not _goes_on(each.row, each.sequence)}
+    told = past(filter(None, ended.values()), listed)
+    return {name: each for name, each in listed.items() if (was := ended.get(name)) is None or was.pk not in told}
 
 
 def beside(listed: Mapping[str, Instance]) -> list[tuple[str, Step]]:
@@ -135,12 +141,18 @@ def _listed(row: WorkflowInstance) -> Instance | None:
     sequence = way_of(spec, row) if spec is not None else None
     if spec is None or sequence is None or not sequence.steps:
         return None
-    # Work that has not ended keeps its row, whatever its steps or their reading's age say.
-    if unended(row) or (row.ended_at is None and not sequence.unread and not over(sequence)):
+    if _goes_on(row, sequence):
         return Instance(spec, row, sequence)
     # A way that is unread waits on HQ's next read, never on a person: only how its work ended is shown.
     ended = row.ended_at or work_ended(row, () if sequence.unread else sequence.steps)
     return Instance(spec, row, sequence) if ended and not reached(ended + OUTCOME_SHOWN) else None
+
+
+def _goes_on(row: WorkflowInstance, sequence: Sequence) -> bool:
+    """Whether ``row`` keeps its row until it ends: work that has not ended does,
+    whatever its steps or their reading's age say."""
+
+    return bool(unended(row)) or (row.ended_at is None and not sequence.unread and not over(sequence))
 
 
 def moving(host: str) -> tuple[str, ...]:
@@ -259,6 +271,9 @@ def _at_work(found: Stands, finding: Finding, listed: Instance, *, own: bool) ->
     found = replace(found, under_way=found.under_way or moving, lead=listed.spec.opens(listed.row) if moving else None)
     if not listed.row.runs:
         return replace(found, standing=awaited)
+    # What HQ tries again by itself is told whole by its finding: why it failed, and that HQ tries again.
+    if finding.until is not None and lines.failed and not own:
+        return found
     who = asker(listed.row, composer())
     if (at := lines.step.standing).state == DONE and not own:
         return replace(found, standing=awaited, asked_by=who if awaited else "")
@@ -434,7 +449,7 @@ def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> F
 
 
 # What a press is refused with when the instance its link names no longer offers it.
-STALE_INSTANCE: Final = "This press is no longer offered where it was opened. Start again from that page."
+STALE_INSTANCE: Final = "This changed since you opened the page. Reload it and try again."
 # What a call is refused with that names a workflow HQ has none of.
 NO_WORKFLOW: Final = "No workflow answers to that name. The `sequences` read names each instance."
 # What a press of a workflow whose instances are its offers is refused with where none offers it.
@@ -548,15 +563,16 @@ def _refuse(spec: SequenceSpec[Any], capability: str, call: Named | None, key: s
         raise HostRefusal(refused)
 
 
+@projected
+def _taken() -> dict[str, SequenceSpec[Any]]:
+    return {step.takes: spec for spec in reversed(declared()) for step in spec.steps if step.takes}
+
+
 def taken_by(capability: str) -> SequenceSpec[Any] | None:
     """The workflow one of whose steps ``capability`` is the press of, whose
     form is opened only from that step; None for a press no step takes."""
 
-    def taken() -> dict[str, SequenceSpec[Any]]:
-        return {step.takes: spec for spec in reversed(declared()) for step in spec.steps if step.takes}
-
-    # Asked of every press a page draws: the workflows are read once a projection.
-    return read_once("instances.taken_by", taken).get(capability)
+    return _taken().get(capability)
 
 
 def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None:

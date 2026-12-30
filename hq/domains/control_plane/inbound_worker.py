@@ -298,7 +298,7 @@ def _keys() -> str:
 {loaded}"""
 
 
-def _senders() -> dict[str, object]:
+def senders() -> dict[str, object]:
     """What the host's setup reads to serve its senders TLS and to publish
     each one's facts (deploy/ansible/tls.yml): where the CA and the
     certificate are kept, and each sender's routes and key file, to which the
@@ -354,7 +354,7 @@ def _host_files() -> dict[Path, str]:
         # Each secret by name, which the host's setup makes (deploy/ansible/host.yml).
         deploy / "workerd/keys": "".join(f"{secret}\n" for secret in _served(Sender.HOST)[1]),
         deploy / "systemd/severino-hq-workerd.service.d/10-keys.conf": _keys(),
-        deploy / "workerd/senders.json": json.dumps(_senders(), indent=2) + "\n",
+        deploy / "workerd/senders.json": json.dumps(senders(), indent=2) + "\n",
     }
 
 

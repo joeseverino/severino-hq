@@ -14,11 +14,10 @@ from .absence import NOT_SET_UP, Absent
 from .containers.running import Running
 from .entity_links import EntityLink, entity_link, kind_label, provider_label
 from .facts import Joined, stored_snapshots
-from .labels import dotted, lower_first
+from .labels import lower_first
 from .service_declarations import Claim
 from .tone import Phrase, Tone
 lazy from .action_links import Press
-lazy from .certificate_expiry import serving_of
 lazy from .naming import public_zones_declared
 lazy from .page_reads import here, readers
 lazy from .pages import PageAction
@@ -32,18 +31,11 @@ class ReadingLine:
 
     label: str
     detail: str = ""
-    relation: str = ""
-    # When the one that serves the name runs out, as a person reads it.
-    expiry: str = ""
     # Whether ``detail`` names issuers rather than the records themselves.
     issued: bool = False
     # Each record, through the link builder.
     entities: tuple[EntityLink, ...] = ()
     stale: bool = False
-
-    @property
-    def hint(self) -> str:
-        return str(dotted(self.relation, lower_first(self.expiry)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,8 +60,8 @@ class ServiceFacet:
     # Readings joined to the name that supply this facet: an edge certificate,
     # a tunnel. Observed, never a claim.
     readings: tuple[Joined, ...] = ()
-    # Whether the name's own path shows it with no record to name: the
-    # certificate a proxy serves of its own.
+    # Whether the name's own path shows it with no record to name: the certificate
+    # a proxy serves of its own, or where its server found the name leading.
     on_path: bool = False
 
     @property
@@ -103,7 +95,7 @@ class ServiceFacet:
 
     @property
     def reading_lines(self) -> tuple[ReadingLine, ...]:
-        """One line per reading kind: its short label, issuers or titles, and the expiry of the one that serves."""
+        """One line per reading kind: its short label, and issuers or titles."""
 
         by_kind: dict[str, list[Joined]] = {}
         for item in self.readings:
@@ -117,8 +109,6 @@ class ServiceFacet:
                 ReadingLine(
                     label=spec.short,
                     detail=", ".join(issuers or titles),
-                    relation=items[0].relation,
-                    expiry=serving_of(items).expiry,
                     issued=bool(issuers),
                     entities=tuple(dict.fromkeys(entity_link(item.kind, "", record=item.record) for item in items)),
                     stale=any(item.stale for item in items),

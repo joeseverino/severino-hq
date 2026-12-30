@@ -74,12 +74,20 @@ type admission struct {
 func caddyAdmits(config caddyConfig, host string) *[]string {
 	ranges, read := []string{}, false
 	for _, server := range config.Apps.HTTP.Servers {
-		if !slices.ContainsFunc(server.Routes, func(route caddyRoute) bool { return certificateCovers(host, nameSet(route.hosts())) }) {
+		covers := func(route caddyRoute) bool { return certificateCovers(host, nameSet(route.hosts())) }
+		if !slices.ContainsFunc(server.Routes, covers) {
 			continue
 		}
 		found := admittedBy(host, server.Routes)
 		// A request nothing answers gets an empty page, whoever sent it.
 		if found.unread || !found.ends && len(found.ranges) == 0 {
+			return nil
+		}
+		// Where no address is refused, the sign-in alone says who is let in, and no range is that.
+		if slices.Contains(found.ranges, anywhere[0]) && slices.ContainsFunc(server.Routes, func(route caddyRoute) bool {
+			_, signIns, _ := caddyForwards(route.Handle)
+			return covers(route) && len(signIns) > 0
+		}) {
 			return nil
 		}
 		ranges, read = append(ranges, found.ranges...), true
@@ -143,7 +151,7 @@ func handledBy(host string, handlers []caddyHandler) admission {
 	found := admission{}
 	for _, handler := range handlers {
 		switch {
-		case slices.Contains(passing, handler.Handler):
+		case slices.Contains(passing, handler.Handler), handler.signsIn():
 		case handler.Handler == "subroute":
 			inner := admittedBy(host, handler.Routes)
 			found = admission{ranges: append(found.ranges, inner.ranges...), ends: inner.ends, unread: inner.unread}
@@ -170,6 +178,19 @@ func (h caddyHandler) refuses() bool {
 // answers is whether every request gets the site: a proxied service or a fixed page.
 func (h caddyHandler) answers() bool {
 	return h.Handler == "static_response" && h.status() > 0 || h.Handler == "reverse_proxy" && len(h.HandleResponse) == 0
+}
+
+// signsIn is whether it asks a service who sent each request and hands on those
+// that service lets in, as forward_auth does: a proxied call with an answer
+// routed on through handlers that all pass, where any other goes to the browser.
+func (h caddyHandler) signsIn() bool {
+	return h.Handler == "reverse_proxy" && slices.ContainsFunc(h.HandleResponse, func(response caddyResponseRoutes) bool {
+		return len(response.StatusCode) == 0 && !slices.ContainsFunc(response.Routes, func(route caddyRoute) bool {
+			return slices.ContainsFunc(route.Handle, func(each caddyHandler) bool {
+				return each.Handler != "copy_response_headers" && !slices.Contains(passing, each.Handler)
+			})
+		})
+	})
 }
 
 // status is a fixed answer's, a number or its text, 200 where none is said and

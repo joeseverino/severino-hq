@@ -48,9 +48,9 @@ from .command_fields import Describe, RequiredText
 from .command_target import Addressed
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
-from .projection import projected, projection_scope, read_once
+from .projection import projected, projection_scope
 from .quoted import Quoted
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import PolicyError, RecordNotFound, naming, worded
 from .records.fields import RecordId
 from .security import Capability, Principal, internal_principal
 lazy from . import agent_registry
@@ -94,8 +94,14 @@ REFUSED_KINDS = {
     "config": "an ansible.cfg, which changes how every playbook runs",
     "plugins": "a plugins directory, whose code runs with every playbook",
 }
-# Why a refusal's details.refused is what to read.
-REFUSED: Final = "This can't be adopted; details.refused lists why. Fix it in the repository; HQ scans the push."
+
+
+def _cant_adopt(refused: Iterable[str], *playbooks: str) -> PolicyError:
+    """The refusal of ``playbooks``, or of the whole commit, for each reason in ``refused``."""
+
+    what = naming(playbooks, "this commit")
+    said = worded(f"HQ can't adopt {what} as pushed. Fix it in the repository and push again.")
+    return PolicyError(said, details={"refused": list(refused)})
 
 
 _ADOPTED = TypeAdapter(tuple[AdoptedProcedure, ...])
@@ -196,26 +202,28 @@ def adopted() -> AdoptedCatalog | None:
     return AdoptedCatalog.objects.first()
 
 
+@projected
+def _scan(pk: int | None) -> SourceProposal | None:
+    scans = SourceProposal.objects
+    return scans.order_by("-pk").first() if pk is None else scans.filter(pk=pk).first()
+
+
 def scan_result(pk: int | None = None) -> SourceProposal | None:
     """The scan result ``pk``, or the newest when none is named; None when HQ
-    holds no such one. Read once for every part of a page that names it."""
+    holds no such one."""
 
-    newest = read_once("automation.scan_result", SourceProposal.objects.order_by("-pk").first)
-    if pk is None or (newest is not None and newest.pk == pk):
-        return newest
-    return read_once(f"automation.scan_result:{pk}", SourceProposal.objects.filter(pk=pk).first)
+    newest = _scan(None)
+    return newest if pk is None or (newest is not None and newest.pk == pk) else _scan(pk)
 
 
+@projected
 def scanned_files(revision: str) -> dict[str, str] | None:
     """Each file of ``revision`` by its object id, as its newest scan read
     it; None while HQ holds no scan of it."""
 
-    def read() -> dict[str, str] | None:
-        scans = SourceProposal.objects.filter(revision=revision).order_by("-pk")
-        files = scans.values_list("files", flat=True).first()
-        return None if files is None else {entry["path"]: entry["object"] for entry in files}
-
-    return read_once(f"automation.scanned_files:{revision}", read)
+    scans = SourceProposal.objects.filter(revision=revision).order_by("-pk")
+    files = scans.values_list("files", flat=True).first()
+    return None if files is None else {entry["path"]: entry["object"] for entry in files}
 
 
 def operation_registry(digest: str | None = None) -> Mapping[str, AdoptedProcedure]:
@@ -604,7 +612,8 @@ def plan(proposal_id: int, playbook: str = "") -> AdoptionPlan:
         adoptable = any(not change.problems for change in planned.changes)
         refused = planned.unplaced if adoptable or not planned.changes else planned.refused
     if refused:
-        raise PolicyError(REFUSED, details={"refused": list(refused)})
+        at_fault = () if planned.unplaced else ((named,) if playbook else planned.changes)
+        raise _cant_adopt(refused, *(each.key for each in at_fault if each and each.problems))
     return planned
 
 
@@ -691,7 +700,7 @@ def _weighed(on: Decided) -> tuple[AdoptionPlan, tuple[PlaybookChange, ...], dic
             catalog[change.key] = change.procedure
     # A playbook adopted from another commit may hold the name a chosen one would.
     if alike := alike_ids({key: key for key in catalog}):
-        raise PolicyError(REFUSED, details={"refused": [alike_words(key, other) for key, other in alike.items()]})
+        raise _cant_adopt((alike_words(key, other) for key, other in alike.items()), *alike)
     return planned, chosen, catalog
 
 
@@ -728,29 +737,27 @@ class Adoption(NamedTuple):
     bound: dict[str, Any]
 
 
+@projected
 def adopting(revision: str) -> Adoption | None:
     """What approving the head ``revision`` adopts, by its newest scan; None
     where that changes nothing HQ can adopt, was rejected, or was read before
     the scan adopted now, which adopting it would take back."""
 
-    def read() -> Adoption | None:
-        scan, now = SourceProposal.objects.filter(revision=revision).order_by("-pk").first(), adopted()
-        if scan is None or scan.rejected_at is not None or (now is not None and (now.proposal_id or 0) > scan.pk):
-            return None
-        try:
-            planned, chosen, catalog = _weighed(Decided(scan, None))
-        except PolicyError:
-            return None
-        if not chosen:
-            return None
-        bound = {"proposal": str(scan.pk), "digest": _digest(catalog)}
-        gains = _widens(planned.before, planned.procedures, {change.key for change in chosen}, files=False)
-        page = commit_page(f"https://github.com/{scan.repository}", revision)
-        varied = dict.fromkeys(_varied(planned.before, chosen), page)
-        said = {"playbooks": [change.title for change in chosen], "widens": gains, "varied": varied}
-        return Adoption(scan, catalog, bound | said)
-
-    return read_once(f"automation.adopting:{revision}", read)
+    scan, now = SourceProposal.objects.filter(revision=revision).order_by("-pk").first(), adopted()
+    if scan is None or scan.rejected_at is not None or (now is not None and (now.proposal_id or 0) > scan.pk):
+        return None
+    try:
+        planned, chosen, catalog = _weighed(Decided(scan, None))
+    except PolicyError:
+        return None
+    if not chosen:
+        return None
+    bound = {"proposal": str(scan.pk), "digest": _digest(catalog)}
+    gains = _widens(planned.before, planned.procedures, {change.key for change in chosen}, files=False)
+    page = commit_page(f"https://github.com/{scan.repository}", revision)
+    varied = dict.fromkeys(_varied(planned.before, chosen), page)
+    said = {"playbooks": [change.title for change in chosen], "widens": gains, "varied": varied}
+    return Adoption(scan, catalog, bound | said)
 
 
 ADOPTION: Final = "Adopts"
@@ -914,10 +921,7 @@ class RejectProposal:
     proposal: Annotated[ScanResult, Field(title="Scan result")]
     playbook: Annotated[
         PlaybookKey | None,
-        Describe(
-            "The id of the playbook whose change to reject, which keeps it as adopted. "
-            "Left out, the whole scan result is rejected."
-        ),
+        Describe("The playbook to reject, by its ID. Blank rejects the whole scan."),
     ] = None
 
 

@@ -80,7 +80,7 @@ func (d *Deployer) InstallImage(ctx context.Context, image, archive string, plac
 	first := err != nil || !d.started(ctx)
 	if archive != "" {
 		if !first {
-			return fmt.Errorf("HQ is on this server already, and nothing was changed: sudo hq-host restore %s puts the archive in its place, and sudo hq-host install %s then finishes an install that was cut off", archive, runs)
+			return fmt.Errorf("HQ is already on this server, so nothing was changed. To replace it with the archive: sudo hq-host restore %s. If an install was cut off, then run: sudo hq-host install %s", archive, runs)
 		}
 		if _, err := os.Stat(archive); err != nil {
 			return fmt.Errorf("nothing was changed: %w", err)
@@ -134,10 +134,10 @@ func (d *Deployer) InstallImage(ctx context.Context, image, archive string, plac
 		}
 	}
 	if err := d.serve(ctx, at); err != nil {
-		return fmt.Errorf("HQ is installed and healthy, and Tailscale does not serve it: %w", err)
+		return fmt.Errorf("HQ is installed and healthy, but Tailscale isn't serving it: %w", err)
 	}
 	if err := d.firstOperator(ctx, person, who); err != nil {
-		return fmt.Errorf("HQ is installed and healthy, and has no operator yet: %w", err)
+		return fmt.Errorf("HQ is installed and healthy, but your account wasn't made: %w", err)
 	}
 	fmt.Fprintf(d.Out, "HQ is healthy. Open %s\n", at.Address)
 	return nil
@@ -209,7 +209,7 @@ func (d *Deployer) page(name string) string {
 // same name, or says what the person's own proxy is to do.
 func (d *Deployer) serve(ctx context.Context, at reached) error {
 	if !at.served {
-		fmt.Fprintf(d.Out, "Have your proxy on this machine forward %s to %s, as %s says.\n", at.Address, tailscaleProxy, d.page("Install-Without-Tailscale"))
+		fmt.Fprintf(d.Out, "Set your proxy on this server to send %s to %s. See %s\n", at.Address, tailscaleProxy, d.page("Install-Without-Tailscale"))
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -217,7 +217,7 @@ func (d *Deployer) serve(ctx context.Context, at reached) error {
 	if err := d.run(ctx, "tailscale", "serve", "--bg", tailscaleProxy); err != nil {
 		return err
 	}
-	fmt.Fprintln(d.Out, "Tailscale serves it to your tailnet alone.")
+	fmt.Fprintln(d.Out, "Tailscale now serves HQ, to your tailnet only.")
 	return nil
 }
 
@@ -232,14 +232,14 @@ func (d *Deployer) settle(ctx context.Context, first bool, given Place, person O
 	// One written by hand before HQ is here is nothing's yet.
 	move, admit := "change that file", "change that file"
 	if !first {
-		move = "change it in a copy of that file and run sudo hq-host install --config on the copy"
+		move = "change it in a copy of that file and run sudo hq-host install --config COPY"
 		admit = "run sudo hq-host install --network " + given.Networks + " to let that in too"
 	}
 	switch at := cmp.Or(given.Address, config.Address); {
 	case err != nil:
 		missing = append(missing, err.Error())
 	case config.Address != "" && at != config.Address:
-		missing = append(missing, fmt.Sprintf("%s has HQ at %s: leave --address out, or %s", d.HostConfig, config.Address, move))
+		missing = append(missing, fmt.Sprintf("%s sets HQ's address to %s: leave out --address, or %s", d.HostConfig, config.Address, move))
 	case at != "":
 		if err := checkAddress(&Config{Address: at}); err != nil {
 			missing = append(missing, err.Error())
@@ -249,7 +249,7 @@ func (d *Deployer) settle(ctx context.Context, first bool, given Place, person O
 		if _, err := networks(given.Networks); err != nil {
 			missing = append(missing, err.Error())
 		} else if held := cmp.Or(config.Settings[networksEnv], tailnetNetworks()); unwritten == nil && widened(held, given.Networks) != held {
-			missing = append(missing, fmt.Sprintf("%s lets in %s: leave --network out, or %s", d.HostConfig, held, admit))
+			missing = append(missing, fmt.Sprintf("%s only lets in %s: leave out --network, or %s", d.HostConfig, held, admit))
 		}
 	}
 	at := reached{Address: cmp.Or(given.Address, config.Address), Networks: given.Networks}
@@ -260,15 +260,15 @@ func (d *Deployer) settle(ctx context.Context, first bool, given Place, person O
 		var lacks []string
 		tailnet, lacks = d.tailnet(ctx)
 		if missing = append(missing, lacks...); len(lacks) == 0 {
-			has = append(has, "Tailscale up")
+			has = append(has, "Tailscale running")
 		}
 	case unwritten != nil && given.Networks == "" && person.Ask == nil && !d.OnTailnet():
-		missing = append(missing, "it is on no tailnet, so no device could open HQ: name the network yours are on with --network, such as --network "+d.network(ctx))
+		missing = append(missing, "it isn't on a tailnet, so no device could open HQ: add the network your devices are on, such as --network "+d.network(ctx))
 	}
 	if len(missing) > 0 {
-		return reached{}, fmt.Errorf("this machine is not ready for HQ, and nothing was changed:\n  - %s", strings.Join(missing, "\n  - "))
+		return reached{}, fmt.Errorf("this server isn't ready for HQ, so nothing was changed:\n  - %s", strings.Join(missing, "\n  - "))
 	}
-	fmt.Fprintf(d.Out, "This machine: %s. Ready.\n", strings.Join(has, ", "))
+	fmt.Fprintf(d.Out, "This server is ready: %s.\n", strings.Join(has, ", "))
 	if at.Address == "" && person.Ask != nil {
 		answer, err := person.Ask(ctx, "HQ's address ["+tailnet+"]: ", false)
 		if err != nil {
@@ -317,14 +317,14 @@ func versionIn(text string, pattern *regexp.Regexp) (version []int) {
 func (d *Deployer) prerequisites(ctx context.Context, first bool) (has, missing []string) {
 	const (
 		distributions = "use Debian 13 or Ubuntu 26.04"
-		engine        = "install Docker Engine by https://docs.docker.com/engine/install/"
+		engine        = "install Docker Engine from https://docs.docker.com/engine/install/"
 	)
 	said, _ := d.Command(ctx, "systemctl", "--version").Said()
 	switch systemd := versionIn(said, systemdNamed); {
 	case len(systemd) == 0:
-		missing = append(missing, "it runs no systemd: "+distributions)
+		missing = append(missing, "it doesn't run systemd: "+distributions)
 	case systemd[0] < oldestSystemd:
-		missing = append(missing, fmt.Sprintf("its systemd is %d, and HQ needs %d or later: %s", systemd[0], oldestSystemd, distributions))
+		missing = append(missing, fmt.Sprintf("it has systemd %d, but HQ needs %d or later: %s", systemd[0], oldestSystemd, distributions))
 	default:
 		has = append(has, fmt.Sprintf("systemd %d", systemd[0]))
 	}
@@ -338,41 +338,41 @@ func (d *Deployer) prerequisites(ctx context.Context, first bool) (has, missing 
 		err = json.Unmarshal([]byte(info), &docker)
 	}
 	if err != nil || docker.ServerVersion == "" {
-		missing = append(missing, "Docker does not answer: "+engine)
+		missing = append(missing, "Docker is missing or not running: "+engine)
 	} else {
 		has = append(has, "Docker "+docker.ServerVersion)
 		if unit, err := d.unit(ctx, "docker.service"); err != nil || unit.LoadState != "loaded" {
-			missing = append(missing, "its Docker is not run by docker.service, as one from a snap is not: remove it and "+engine)
+			missing = append(missing, "its Docker doesn't run as docker.service (one from a snap doesn't): remove it and "+engine)
 		}
 		if docker.Architecture != "x86_64" {
-			missing = append(missing, "its processor is "+docker.Architecture+", and HQ's image is built for x86-64 alone: use an x86-64 server")
+			missing = append(missing, "its processor is "+docker.Architecture+", but HQ only runs on x86-64: use an x86-64 server")
 		}
 		if slices.Compare(versionIn(docker.KernelVersion, kernelNamed), oldestKernel) < 0 {
-			missing = append(missing, fmt.Sprintf("its kernel is %s, and HQ needs %d.%d or later: %s", docker.KernelVersion, oldestKernel[0], oldestKernel[1], distributions))
+			missing = append(missing, fmt.Sprintf("its kernel is %s, but HQ needs %d.%d or later: %s", docker.KernelVersion, oldestKernel[0], oldestKernel[1], distributions))
 		}
 		if slices.ContainsFunc(docker.SecurityOptions, func(option string) bool {
 			return strings.HasPrefix(option, "name=rootless") || strings.HasPrefix(option, "name=userns")
 		}) {
-			missing = append(missing, "its Docker gives containers other accounts than the host's, so HQ could not read its own files: disable rootless mode, or userns-remap in /etc/docker/daemon.json")
+			missing = append(missing, "its Docker runs containers as other accounts, so HQ couldn't read its own files: turn off rootless mode, or userns-remap in /etc/docker/daemon.json")
 		}
 	}
 
 	if _, err := d.Command(ctx, "python3", "--version").Said(); err != nil {
-		missing = append(missing, "it has no python3, which its setup runs on: sudo apt install python3")
+		missing = append(missing, "it has no python3, which setup needs: sudo apt install python3")
 	}
 	// systemd seals to the host's own key where the libraries are missing, and
 	// says so to no one; it opens them by name, so no package needs them.
 	if tpm, _ := d.Command(ctx, "systemd-analyze", "has-tpm2").Said(); strings.Contains(tpm, "+driver") && strings.Contains(tpm, "-libraries") {
-		missing = append(missing, "it has a TPM, and not every library systemd seals secrets to it with: sudo apt install libtss2-esys-3.0.2-0t64 libtss2-rc0t64")
+		missing = append(missing, "it has a TPM, but not all the libraries systemd needs to use it: sudo apt install libtss2-esys-3.0.2-0t64 libtss2-rc0t64")
 	}
 	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes {
-		missing = append(missing, fmt.Sprintf("%d MiB are free on %s, and HQ needs %d: free some", free>>20, d.FreeOn, d.FreeBytes>>20))
+		missing = append(missing, fmt.Sprintf("it has %d MiB free on %s, but HQ needs %d: free up some space", free>>20, d.FreeOn, d.FreeBytes>>20))
 	} else if err == nil {
 		has = append(has, fmt.Sprintf("%d GB free", free/1e9))
 	}
 	if first {
 		if held, err := new(net.ListenConfig).Listen(ctx, "tcp", d.Port); err != nil {
-			missing = append(missing, fmt.Sprintf("another program has %s, which HQ listens on: stop it (sudo ss -ltnp names it)", d.Port))
+			missing = append(missing, fmt.Sprintf("another program is using %s, which HQ needs: stop it (sudo ss -ltnp shows which)", d.Port))
 		} else {
 			_ = held.Close()
 		}
@@ -397,7 +397,7 @@ func (d *Deployer) network(ctx context.Context) string {
 // tailnet is the address Tailscale gives this machine, and what it lacks to
 // serve HQ there.
 func (d *Deployer) tailnet(ctx context.Context) (address string, missing []string) {
-	const own = ", or give the address your own proxy serves with --address"
+	const own = ", or use your own proxy and give its address with --address"
 	var status struct {
 		BackendState string
 		Self         *struct{ DNSName string }
@@ -408,14 +408,14 @@ func (d *Deployer) tailnet(ctx context.Context) (address string, missing []strin
 		err = json.Unmarshal([]byte(said), &status)
 	}
 	if err != nil || status.BackendState != "Running" || status.Self == nil {
-		return "", []string{fmt.Sprintf(`it is on no tailnet, which leaves two ways to reach HQ:
-      with Tailscale, which lets in your tailnet: install it by https://tailscale.com/download/linux and run sudo tailscale up
-      without it, at a name of yours, from a network you name: add --address https://hq.example.com --network %s, as %s says`, d.network(ctx), d.page("Install-Without-Tailscale"))}
+		return "", []string{fmt.Sprintf(`it isn't connected to Tailscale. Choose how to reach HQ:
+      with Tailscale, from devices on your tailnet: install it from https://tailscale.com/download/linux and run sudo tailscale up
+      without it, from your own network: add --address https://hq.example.com --network %s (see %s)`, d.network(ctx), d.page("Install-Without-Tailscale"))}
 	}
 	name := strings.TrimSuffix(status.Self.DNSName, ".")
 	address = "https://" + name
 	if !slices.Contains(status.CertDomains, name) {
-		missing = append(missing, "its tailnet gives it no HTTPS certificate: enable MagicDNS and HTTPS Certificates at https://login.tailscale.com/admin/dns"+own)
+		missing = append(missing, "Tailscale can't give it an HTTPS certificate: turn on MagicDNS and HTTPS Certificates at https://login.tailscale.com/admin/dns"+own)
 	}
 	var serves struct {
 		TCP map[string]struct{ TCPForward string }
@@ -433,7 +433,7 @@ func (d *Deployer) tailnet(ctx context.Context) (address string, missing []strin
 		another = another || path != "/" || handler.Proxy != tailscaleProxy
 	}
 	if another {
-		missing = append(missing, "Tailscale serves something else at "+address+", as tailscale serve status shows: stop it with sudo tailscale serve --https=443 off"+own)
+		missing = append(missing, "Tailscale already serves something else at "+address+" (see tailscale serve status): stop it with sudo tailscale serve --https=443 off"+own)
 	}
 	return address, missing
 }
@@ -457,7 +457,7 @@ func (o Operator) account(ctx context.Context, out io.Writer) (*account, error) 
 		}
 		mask.Learn(who.Password)
 		if who.Name == "" || who.Password == "" {
-			return nil, errors.New("run this at a terminal, where it asks for your name and password, or give the two on stdin, a line each")
+			return nil, errors.New("your name and password are missing: run this in a terminal to be asked for them, or send them on stdin, one per line")
 		}
 		return who, nil
 	}
@@ -480,7 +480,7 @@ func (o Operator) account(ctx context.Context, out io.Writer) (*account, error) 
 		if who.Password == again {
 			return who, nil
 		}
-		fmt.Fprintln(out, "The two passwords differ.")
+		fmt.Fprintln(out, "The passwords don't match.")
 	}
 }
 
@@ -507,7 +507,7 @@ func (d *Deployer) firstOperator(ctx context.Context, person Operator, who *acco
 			Refused []string `json:"refused"`
 		}
 		if err := json.Unmarshal([]byte(said), &answer); err != nil || answer.Needed == nil {
-			return errors.New("HQ did not say whether it has one")
+			return errors.New("HQ didn't say whether it already has one")
 		}
 		if !*answer.Needed {
 			return nil

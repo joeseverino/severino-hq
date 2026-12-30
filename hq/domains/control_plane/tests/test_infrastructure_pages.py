@@ -155,11 +155,22 @@ class PageTests(TestCase):
         spec = {"host": "example-box", "name": "dns", "connection_ref": "example-portainer", "by_design": held}
         declare("example-box-dns", "portainer.container", spec)
 
-        response = self.client.get(
-            reverse("control_plane:edit", args=["example-box-dns"]), {"by_design": json.dumps({"not-root": ""})}
-        )
+        edit = reverse("control_plane:edit", args=["example-box-dns"])
+        form = self.client.get(edit, {"by_design": json.dumps({"not-root": ""})}).context["form"]
+        rows = form["by_design"].value()
+        # The check stands chosen, and a person types why.
+        self.assertEqual(rows, [["own-network", held["own-network"]], ["not-root", ""]])
 
-        self.assertEqual(response.context["form"].initial["by_design"], {**held, "not-root": ""})
+        def saved(why: str):
+            stood = {"enabled": "on", "expected_updated_at": form["expected_updated_at"].value()}
+            return self.client.post(
+                edit, form_keyed({**spec, **stood, "by_design": [*rows[0], "not-root", why, "", ""]})
+            )
+
+        self.assertContains(saved(" "), "Enter the reason in each row.", status_code=400)
+        saved("It binds port 53.")
+        marked = ManagedResource.objects.get(key="example-box-dns").spec["by_design"]
+        self.assertEqual(marked, {**held, "not-root": "It binds port 53."})
 
 
 class ContainerRecordPageTests(TestCase):
@@ -218,7 +229,7 @@ class ToolsTests(TestCase):
             page = self.client.get(reverse("control_plane:tools"), {"tab": "dns", "address": address, "refresh": "1"})
         self.assertTrue(run.called)
         self.assertFalse(any(call.args[1].get("refresh") for call in run.call_args_list), "a GET reached out again")
-        (again,) = select(page, "formaction", reverse("address_look_up_again"))
+        (again,) = select(page, "formaction", reverse("address_look_up"))
         self.assertEqual((again.attrs["name"], again.attrs["value"]), ("address", address))
 
         with mock.patch("hq.platform.core.writes.run_posted", return_value=Ran({"ok": True})) as run:

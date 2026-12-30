@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal, TypedDict
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from pydantic import ValidationError as PydanticValidationError
+from pydantic import Field, ValidationError as PydanticValidationError
 
 from hq.domains.projects.models import Project
 from hq.platform.application.record_errors import Refused
@@ -74,7 +74,9 @@ class HQImportCommand:
     assets: Annotated[list[ImportedAsset], Describe("A matching slug updates that asset.", api="Assets to import.")] = (
         field(default_factory=list)
     )
-    check_only: Annotated[bool, Describe(api="Check the import without saving anything.")] = False
+    check_only: Annotated[bool, Field(title="Preview"), Describe(api="Check the import without saving anything.")] = (
+        False
+    )
 
 
 @dataclass

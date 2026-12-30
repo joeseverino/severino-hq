@@ -98,7 +98,8 @@ const connectBound = 2 * time.Minute
 // Connect keeps the connection an operator gives for provider, once the
 // provider takes its credential: given is each setting said on the command
 // line, as name=value, and operator is asked for the rest. One that is kept
-// already keeps every setting that is not said again.
+// already keeps every setting that is not said again. A Caddy with no server
+// named is this server's own, which is set up for it (ownLogin).
 func (c *Controller) Connect(ctx context.Context, operator Operator, provider string, given []string) error {
 	registry, err := c.keeps()
 	if err != nil {
@@ -106,7 +107,7 @@ func (c *Controller) Connect(ctx context.Context, operator Operator, provider st
 	}
 	declared, known := registry.Providers[provider]
 	if !known {
-		return fmt.Errorf("HQ connects to no %q. It connects to: %s", provider, strings.Join(slices.Sorted(maps.Keys(registry.Providers)), ", "))
+		return fmt.Errorf("HQ can't connect to %q. Choose one of: %s", provider, strings.Join(slices.Sorted(maps.Keys(registry.Providers)), ", "))
 	}
 	said, err := saidOf(registry, provider, given)
 	if err != nil {
@@ -116,13 +117,22 @@ func (c *Controller) Connect(ctx context.Context, operator Operator, provider st
 	if err != nil {
 		return err
 	}
+	own, err := c.ownLogin(ctx, operator, kept, said)
+	if err != nil {
+		return err
+	}
 	ref := cmp.Or(said[namedRef], provider)
+	undone := func(err error) error { return fmt.Errorf("%w. Nothing was changed", err) }
+	if own != nil {
+		ref, operator = own.name, Operator{Piped: strings.NewReader(own.key)}
+		undone = func(err error) error { return c.withdraw(ctx, own, err) }
+	}
 	if !connections.ValidRef(ref) {
-		return errors.New(namedRef + " takes letters, digits, dots, dashes and underscores")
+		return errors.New(namedRef + " can only have letters, digits, dots, dashes and underscores")
 	}
 	wanted, again := kept[ref]
 	if again && wanted.Provider != provider {
-		return fmt.Errorf("the connection %s is for %s: give this one a name of its own, with %s=NAME", ref, wanted.Provider, namedRef)
+		return fmt.Errorf("the name %s is taken by a connection to %s: choose another with %s=NAME", ref, wanted.Provider, namedRef)
 	}
 	if !again {
 		wanted = project.Kept{Provider: provider, Settings: map[string]string{}}
@@ -145,13 +155,18 @@ func (c *Controller) Connect(ctx context.Context, operator Operator, provider st
 	if _, err := rendering(registry, kept); err != nil {
 		return err
 	}
+	if own != nil {
+		if err := c.admit(ctx, own); err != nil {
+			return undone(err)
+		}
+	}
 	answer, err := c.try(ctx, declared.Label, alone)
 	if err != nil {
-		return fmt.Errorf("%w. Nothing was changed", err)
+		return undone(err)
 	}
 	fmt.Fprintln(c.Out, answer)
 	if err := c.keep(ctx, c.KeptDir, ref, wanted); err != nil {
-		return fmt.Errorf("%w. Nothing was changed", err)
+		return undone(err)
 	}
 	fmt.Fprintf(c.Out, "%s is connected as %s.\n", declared.Label, ref)
 	return c.reread(ctx)
@@ -169,17 +184,17 @@ func (c *Controller) Disconnect(ctx context.Context, ref string) error {
 		return err
 	}
 	if refs := slices.Concat(slices.Sorted(maps.Keys(kept)), slices.Sorted(maps.Keys(damaged))); !slices.Contains(refs, ref) {
-		return fmt.Errorf("this host keeps no connection %q. It keeps: %s", ref, cmp.Or(strings.Join(refs, ", "), "none"))
+		return fmt.Errorf("there is no connection called %q. Connections here: %s", ref, cmp.Or(strings.Join(refs, ", "), "none"))
 	}
 	if err := os.Remove(filepath.Join(c.KeptDir, ref)); err != nil {
 		return err
 	}
 	at := cmp.Or(registry.Providers[kept[ref].Provider].Label, "its provider")
-	fmt.Fprintf(c.Out, "This host no longer keeps %s. Its credential still works at %s until you revoke it there.\n", ref, at)
+	fmt.Fprintf(c.Out, "%s is disconnected. Its credential still works at %s until you revoke it there.\n", ref, at)
 	if err := c.reread(ctx); err != nil {
 		return err
 	}
-	fmt.Fprintf(c.Out, "Once it has, press Stop tracking on %s in its Notifications.\n", ref)
+	fmt.Fprintf(c.Out, "After that, press Stop tracking on %s in Notifications.\n", ref)
 	return nil
 }
 
@@ -189,12 +204,12 @@ func (c *Controller) Disconnect(ctx context.Context, ref string) error {
 func (c *Controller) reread(ctx context.Context) error {
 	if err := c.run(ctx, "systemctl", "restart", SecretsUnit); err != nil {
 		_, damaged, _ := c.kept(ctx)
-		return errors.Join(fmt.Errorf("%s did not read what this host now keeps: %w", SecretsUnit, err), c.unopened(damaged))
+		return errors.Join(fmt.Errorf("HQ couldn't load its connections: %w", err), c.unopened(damaged))
 	}
 	const read = `{"tool":"execute_capability","arguments":{"name":"infrastructure.controller.refresh","payload":{"every_connection":true}}}`
 	when := "HQ is reading its connections now."
 	if err := c.feed(ctx, []byte(read), "docker", "exec", "--interactive", hostcore.Container, "python", "manage.py", "hq_call"); err != nil {
-		when = "HQ reads its connections on its next pass."
+		when = "HQ will read its connections at its next check."
 	}
 	fmt.Fprintln(c.Out, when)
 	return nil
@@ -213,13 +228,13 @@ func (c *Controller) Kept(ctx context.Context) error {
 		return err
 	}
 	if len(kept)+len(damaged) == 0 {
-		fmt.Fprintln(c.Out, "This host keeps no connection. Add one: sudo hq-host connect PROVIDER, with one of "+
+		fmt.Fprintln(c.Out, "There are no connections yet. Add one: sudo hq-host connect PROVIDER, where PROVIDER is one of "+
 			strings.Join(slices.Sorted(maps.Keys(registry.Providers)), ", ")+".")
 	}
 	for _, ref := range slices.Sorted(maps.Keys(kept)) {
-		does := "HQ only reads through it"
+		does := "HQ can only read"
 		if kept[ref].Manages {
-			does = "HQ may change things through it"
+			does = "HQ can read and make changes"
 		}
 		fmt.Fprintf(c.Out, "%s: %s. %s.\n", ref, cmp.Or(registry.Providers[kept[ref].Provider].Label, kept[ref].Provider), does)
 	}
@@ -235,7 +250,7 @@ func (m *Machine) unopened(damaged map[string]error) error {
 		if _, own := registry.Providers[ref]; own {
 			again = ref
 		}
-		errs = append(errs, fmt.Errorf("%s does not open on this machine (%w). Until it does or is removed, HQ goes on using every connection it last read, one disconnected since among them. Connect it again: sudo hq-host connect %s",
+		errs = append(errs, fmt.Errorf("%s is unreadable on this server (%w). Until you fix or remove it, HQ keeps using the connections it last loaded, even any you disconnected since. Connect it again: sudo hq-host connect %s",
 			filepath.Join(m.KeptDir, ref), damaged[ref], again))
 	}
 	return errors.Join(errs...)
@@ -258,7 +273,7 @@ func (c *Controller) keeps() (project.Registry, error) {
 		return project.Registry{}, err
 	}
 	if config.Connect != nil {
-		return project.Registry{}, fmt.Errorf("this host reads its connections from its 1Password vault, as connect in %s says: add or remove an item there", c.HostConfig)
+		return project.Registry{}, fmt.Errorf("this server reads its connections from its 1Password vault (connect in %s): add or remove an item there", c.HostConfig)
 	}
 	return c.registry()
 }
@@ -280,13 +295,13 @@ func saidOf(registry project.Registry, provider string, given []string) (map[str
 		_, twice := said[name]
 		switch entry := entries[name]; {
 		case entry.Secret || entry.Key:
-			return nil, fmt.Errorf("%s is a secret, which a command line shows to every process on this machine: leave it out, and it is asked for", name)
+			return nil, fmt.Errorf("%s is a secret, and other programs can see a command line: leave it out and you'll be asked for it", name)
 		case !slices.Contains(takes, name):
-			return nil, fmt.Errorf("%s takes no %q. It takes, each as NAME=VALUE: %s", provider, name, strings.Join(takes, ", "))
+			return nil, fmt.Errorf("%s has no setting %q. Its settings, each as NAME=VALUE: %s", provider, name, strings.Join(takes, ", "))
 		case twice || value == "":
-			return nil, fmt.Errorf("%s is given twice or holds nothing", name)
+			return nil, fmt.Errorf("%s is empty or given twice", name)
 		case name == namedManages && value != "yes" && value != "no":
-			return nil, errors.New(namedManages + " is yes or no")
+			return nil, errors.New(namedManages + " must be yes or no")
 		}
 		said[name] = value
 	}
@@ -300,7 +315,7 @@ func unnamed(registry project.Registry, kept project.Kept, ref string, said map[
 	for _, setting := range registry.Settings(kept.Provider) {
 		given, held := said[setting.Name], kept.Settings[setting.Variable]
 		if said[namedRef] == "" && given != "" && held != "" && given != held {
-			return fmt.Errorf("%[1]s is connected already, with another %[2]s. Add this one beside it with %[3]s=NAME, or change that one with %[3]s=%[1]s", ref, setting.Name, namedRef)
+			return fmt.Errorf("%[1]s is already connected, with a different %[2]s. To add another, use %[3]s=NAME. To change this one, use %[3]s=%[1]s", ref, setting.Name, namedRef)
 		}
 	}
 	return nil
@@ -328,9 +343,9 @@ func (o Operator) fill(ctx context.Context, registry project.Registry, wanted pr
 		}
 		question := fmt.Sprintf("%s %s", declared.Label, setting.Name)
 		if held != "" {
-			question += " (Enter keeps the one it has)"
+			question += " (Enter keeps the current one)"
 		} else if setting.Optional {
-			question += " (Enter leaves it out)"
+			question += " (Enter skips it)"
 		}
 		answer := ""
 		var err error
@@ -354,7 +369,7 @@ func (o Operator) fill(ctx context.Context, registry project.Registry, wanted pr
 			settings[setting.Variable] = answer
 		case setting.Optional:
 		case setting.Key:
-			return fmt.Errorf("%s is a private key, read from its file: run this again with < FILE after it", setting.Name)
+			return fmt.Errorf("%s is a private key: run this again with < FILE at the end", setting.Name)
 		case secret:
 			return fmt.Errorf("%s is empty", setting.Name)
 		default:
@@ -362,7 +377,7 @@ func (o Operator) fill(ctx context.Context, registry project.Registry, wanted pr
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("%s needs %s as well", wanted.Provider, strings.Join(missing, " "))
+		return fmt.Errorf("%s also needs %s", wanted.Provider, strings.Join(missing, " "))
 	}
 	return nil
 }
@@ -372,7 +387,7 @@ func (o Operator) fill(ctx context.Context, registry project.Registry, wanted pr
 func (m *Machine) kept(ctx context.Context) (kept map[string]project.Kept, damaged map[string]error, err error) {
 	entries, err := os.ReadDir(m.KeptDir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, errors.New("this host is not set up to keep a connection: sudo hq-host install")
+		return nil, nil, errors.New("this server isn't set up for connections yet: run sudo hq-host install")
 	}
 	if err != nil {
 		return nil, nil, err
@@ -412,7 +427,7 @@ func (m *Machine) keep(ctx context.Context, dir, ref string, kept project.Kept) 
 	hostcore.Feed(command.Cmd, data)
 	sealed, err := command.Said()
 	if err != nil {
-		return fmt.Errorf("systemd did not encrypt %s: %w", ref, err)
+		return fmt.Errorf("couldn't encrypt %s: %w", ref, err)
 	}
 	return atomicfile.WriteFile(filepath.Join(dir, ref), []byte(sealed), 0o600)
 }
@@ -484,16 +499,16 @@ func (c *Controller) try(ctx context.Context, label string, rendered project.Out
 		if answer.Message != "" {
 			ended = errors.New(answer.Message)
 		}
-		return "", fmt.Errorf("%s could not be asked: %w", label, cmp.Or(ended, errors.New("the controller did not answer")))
+		return "", fmt.Errorf("couldn't test %s: %w", label, cmp.Or(ended, errors.New("the controller did not answer")))
 	}
 	found := answer.Connections[0]
 	switch {
 	case !found.OK:
-		return "", fmt.Errorf("%s did not take it: %s", label, strings.TrimRight(strings.TrimSpace(found.Detail+" "+found.Cause), "."))
+		return "", fmt.Errorf("couldn't connect to %s: %s", label, strings.TrimRight(strings.TrimSpace(found.Detail+" "+found.Cause), "."))
 	case !found.Probed:
-		return label + " cannot be asked first, so HQ finds out as it uses it.", nil
+		return "HQ can't test " + label + " yet. Connections will show if it works.", nil
 	case found.Detail == "":
-		return label + " took it.", nil
+		return label + " works.", nil
 	}
-	return label + " took it: " + strings.TrimRight(found.Detail, ".") + ".", nil
+	return label + " works: " + strings.TrimRight(found.Detail, ".") + ".", nil
 }

@@ -135,6 +135,7 @@ func newLaunch(t *testing.T) *launch {
 		DependencyRun:  at("state", "renovate", "dependency-run.json"),
 		MountTable:     at("absent-mounts"),
 		Statfs:         func(string) (free, total uint64, err error) { return 59 << 20, 29 << 30, nil },
+		OwnAddress:     func(context.Context, string) (string, error) { return "192.0.2.10", nil },
 		RebootRequired: at("reboot-required"),
 		Born:           func(string) (time.Time, error) { return time.Date(2029, 12, 31, 18, 0, 0, 0, time.UTC), nil },
 		Mounted:        func(string) error { return nil },
@@ -185,8 +186,8 @@ func TestAPassRunsForWhatIsDueAndSaysWhy(t *testing.T) {
 		"HQ holds work":           {`{"ok":true,"due":true,"reason":"Work is queued."}`, `reason="Work is queued."`, false, true},
 		"nothing is due":          {idle, "", false, false},
 		"a grant's token is":      {idle, `reason="The example grant's token is due."`, true, true},
-		"HQ does not answer":      {"", `reason="HQ did not say whether a pass is due: `, false, true},
-		"HQ answers it is not ok": {`{"ok":false}`, `reason="HQ did not say whether a pass is due: `, false, true},
+		"HQ does not answer":      {"", `reason="Couldn't ask HQ whether anything is due: `, false, true},
+		"HQ answers it is not ok": {`{"ok":false}`, `reason="Couldn't ask HQ whether anything is due: `, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newLaunch(t)

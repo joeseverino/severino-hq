@@ -91,7 +91,7 @@ def _short(*values: str) -> tuple[dict[str, str], ...]:
 def _hours() -> tuple[Fact, ...]:
     return tuple(
         Fact(f"{hour} PM", f"{80 - hour}°", "40%" if hour % 3 == 0 else "", tip="Example showers")
-        for hour in range(1, 13)
+        for hour in range(1, 12)
     )
 
 
@@ -708,6 +708,7 @@ FACTS_STATES = {
             Fact(Counted(1, "Example draft", "Example drafts"), detail="22 published", url="/example/drafts/"),
             Fact("Example expenses", "$1,204.50", "All deductible est.", url="/example/expenses/"),
             Fact(Counted(3, "Example image", "Example images"), detail=_CUT),
+            Fact(Counted(10, "Example host", "Example hosts"), drawing=hosts()),
         ),
         premise=(_WHOLE, ".fact"),
     ),
@@ -723,6 +724,18 @@ FACTS_STATES = {
                 url="/example/",
             ),
             Fact("Protocol", Code("2025-06-18"), _CUT),
+        ),
+    ),
+    # What each of two machines changes, of several lines on one and one on the
+    # other, among short pairs: each on a row of its own.
+    "list-own-rows": Example(
+        _LIST,
+        lambda: _items(
+            Fact("docker-host-01", None, ("Will add example-metrics", "Will remove example-legacy"), own_row=True),
+            Fact("edge-01", None, ("Will remove example-relay",), own_row=True),
+            Fact("Commits", "1 commit"),
+            Fact("Target", "example-01"),
+            Fact("Opened", "3 hours ago"),
         ),
     ),
     # Identifiers that wrap in a list held narrow, code, a bare path, an
@@ -884,7 +897,7 @@ FACTS_STATES = {
                     "Example weather",
                     "71°",
                     icon="weather",
-                    caption=_short("Example Mostly Cloudy", "71–86°"),
+                    caption=_short("Example Mostly Cloudy", "69–79°"),
                     payload={"refresh_failed": "ExampleError"},
                     standing=Standing(FAILED, "An example reading failed."),
                     hours=_hours(),
@@ -911,7 +924,7 @@ FACTS_STATES = {
                     "71°",
                     icon="weather",
                     caption=_short(
-                        "Example Mostly Cloudy with an example chance of showers later", "71–86°", "Example wind 12 mph"
+                        "Example Mostly Cloudy with an example chance of showers later", "69–79°", "Example wind 12 mph"
                     ),
                 ),
             ),

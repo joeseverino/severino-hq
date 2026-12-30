@@ -50,13 +50,12 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 }
 .page-head-copy { display: contents; }
 /* The words a press's note follows on its line, and the controls it stops at (forms.css). */
-.page-head .page-trail, .page-head:not(:has(.page-trail)) .page-name > :last-child { anchor-name: --head-words; }
+.page-head .page-trail, .page-head:not(:has(.page-trail)) .page-name > :nth-last-child(1 of :not(.visit-status)) { anchor-name: --head-words; }
 .page-head > .page-actions { anchor-name: --head-controls; }
 .page-head > *, .page-head-copy > * { flex: 1 1 100%; min-width: 0; }
 .page-head-copy > .page-name { flex: 1 1 auto; }
 .page-head-copy > :not(.page-trail-row, .page-name) { order: 1; }
-/* The head's first line: the trail, then at its end the note of a page about
-   one thing (partials/_visit_refresh.html).
+/* The trail's line, then at its end the note of a page about one thing (partials/_visit_refresh.html).
    The trail keeps its words, and the note takes the room they leave. A trail
    longer than the line wraps between its steps, and a step longer than the
    line is cut at its end (cuts.css). */
@@ -66,6 +65,8 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 /* The name and what it is: a long name wraps in its own column beside the
    controls. */
 .page-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
+/* Its note takes back the gap before it, so a name as wide as the line keeps it there. */
+.page-name > .visit-status { margin-inline-start: calc(-1 * var(--space-5)); }
 .page-head .page-lede { margin-top: calc(-1 * var(--space-1)); }
 /* A line of facts is short things side by side, which read best on as few
    lines as fit, so it takes the head's width. */
@@ -243,7 +244,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); --control-lift: none; }
 @media (hover: hover) { .btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); } }
 /* A pinned closing row's verb (`.save-bar`) is the page's one thing only once
-   its form has something to save (app.js's first-edit mark): until then it is
+   its form has something to save (app.js's mark): until then it is
    drawn as any other button. */
 form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); color: var(--ink); border-color: var(--control-line, var(--line)); --control-lift: var(--shadow-sm); }
 @media (hover: hover) { form:not([data-changed]) .save-bar .btn.primary:hover { background: var(--surface-2); border-color: var(--line-strong); } }

@@ -453,6 +453,70 @@
      }
     }
    }
+  },
+  "/api/admin/clients/{id}": {
+   "patch": {
+    "operationId": "PATCH_/api/admin/clients/:id",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClientWithAllowedUserGroupsDto"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "callbackURLs": {
+          "items": {
+           "type": "string"
+          },
+          "type": [
+           "array",
+           "null"
+          ]
+         }
+        },
+        "type": "object"
+       }
+      },
+      "application/merge-patch+json": {
+       "schema": {
+        "properties": {
+         "callbackURLs": {
+          "items": {
+           "type": "string"
+          },
+          "type": [
+           "array",
+           "null"
+          ]
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    }
+   }
   }
  },
  "components": {
@@ -669,6 +733,133 @@
     "type": "object"
    },
    "ClientWithAllowedGroupsDto": {
+    "properties": {
+     "accessTokenDurationMinutes": {
+      "type": "integer"
+     },
+     "allowedUserGroups": {
+      "items": {
+       "$ref": "#/components/schemas/UserGroupMinimalDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "backchannelLogoutURL": {
+      "type": "string"
+     },
+     "callbackURLs": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "claimMappingPolicyId": {
+      "type": "string"
+     },
+     "clientType": {
+      "type": "string"
+     },
+     "credentials": {
+      "$ref": "#/components/schemas/ClientCredentialsDto"
+     },
+     "deviceCodeEnabled": {
+      "type": "boolean"
+     },
+     "disabled": {
+      "type": "boolean"
+     },
+     "hasDarkLogo": {
+      "type": "boolean"
+     },
+     "hasLogo": {
+      "type": "boolean"
+     },
+     "id": {
+      "type": "string"
+     },
+     "isGroupRestricted": {
+      "type": "boolean"
+     },
+     "isPublic": {
+      "type": "boolean"
+     },
+     "launchURL": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "logoutCallbackURLs": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "notes": {
+      "type": "string"
+     },
+     "pkceEnabled": {
+      "type": "boolean"
+     },
+     "pkceSupported": {
+      "type": "boolean"
+     },
+     "refreshTokenDurationMinutes": {
+      "type": "integer"
+     },
+     "requiresPushedAuthorizationRequests": {
+      "type": "boolean"
+     },
+     "requiresReauthentication": {
+      "type": "boolean"
+     },
+     "skipConsent": {
+      "type": "boolean"
+     },
+     "tokenSigningAlg": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "accessTokenDurationMinutes",
+     "allowedUserGroups",
+     "backchannelLogoutURL",
+     "callbackURLs",
+     "claimMappingPolicyId",
+     "clientType",
+     "credentials",
+     "deviceCodeEnabled",
+     "disabled",
+     "hasDarkLogo",
+     "hasLogo",
+     "id",
+     "isGroupRestricted",
+     "isPublic",
+     "launchURL",
+     "logoutCallbackURLs",
+     "name",
+     "notes",
+     "pkceEnabled",
+     "refreshTokenDurationMinutes",
+     "requiresPushedAuthorizationRequests",
+     "requiresReauthentication",
+     "skipConsent",
+     "tokenSigningAlg"
+    ],
+    "type": "object"
+   },
+   "ClientWithAllowedUserGroupsDto": {
     "properties": {
      "accessTokenDurationMinutes": {
       "type": "integer"

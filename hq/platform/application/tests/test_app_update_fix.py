@@ -3,14 +3,13 @@ request HQ commits, then merges and applies it once its checks pass, as an
 approved app update is (``test_app_update_approval``)."""
 
 from django.contrib.auth import get_user_model
-from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND
 from hq.platform.application.inventory_testing import store
-from hq.platform.core.testing import declare, managing_everything, operator
+from hq.platform.core.testing import declare, managing_everything, operator, thrown_away
 
 from .. import restore
 from ..app_update_open import FIX, fixes_due
@@ -141,7 +140,7 @@ class ProposedFixTests(TestCase):
         declare("example-box", "machine", {"name": APP, "addresses": ["192.0.2.5"]})
         last_pull("app")
         on_branch("1" * 40)
-        with transaction.atomic():
+        with thrown_away():
             payload = {"address": f"{APP}:app", "check": "not-root"}
             key = "example-propose-agent"
             asked = enveloped(run_capability(FIX, payload, principal=AGENT, idempotency_key=key))
@@ -149,7 +148,6 @@ class ProposedFixTests(TestCase):
             shown = preview(ApprovalRequest.objects.get())
             self.assertIn(("Adds", "1 commit"), [(fact.label, fact.said.text) for fact in shown.facts])
             self.assertTrue(shown.rows)
-            transaction.set_rollback(True)
 
         self.propose()
         self.opened()
@@ -182,10 +180,9 @@ class ProposedFixTests(TestCase):
 
     def test_the_merge_its_checks_let_through_is_the_pressers_and_the_proposal_is_hqs(self):
         self.propose()
-        with transaction.atomic():
+        with thrown_away():
             opening = claim_next_operation(CONTROLLER, capabilities=(("github.proposal", "propose"),))
             self.assertNotIn("author", opening)
-            transaction.set_rollback(True)
         self.opened()
         self.read(PASSED)
 
@@ -243,7 +240,7 @@ class ProposedFixTests(TestCase):
             (another_commit, "Change approval", "Its branch has a newer commit"),
             (another_file, "Change approval", ""),
         ):
-            with self.subTest(ended.__name__), transaction.atomic():
+            with self.subTest(ended.__name__), thrown_away():
                 self.propose()
                 self.opened()
                 self.read(check_runs(scan=""))
@@ -261,4 +258,3 @@ class ProposedFixTests(TestCase):
                     # A later pass is not what the press approved.
                     self.read(PASSED)
                     self.assertFalse(self.merges().exists())
-                transaction.set_rollback(True)

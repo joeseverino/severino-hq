@@ -113,11 +113,7 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 		return Result{}, &ProviderError{Message: "HQ said nothing of this merge, so nothing was merged"}
 	}
 	which := spec.Repository + "#" + strconv.Itoa(spec.Number)
-	git, err := r.gitHostOf(ctx, spec.Repository)
-	of, github := git.(*githubRepository)
-	if err == nil && !github {
-		err = notPlanned(spec.Repository) // Another host's is not in the plan.
-	}
+	of, err := r.githubPlanned(ctx, spec.Repository)
 	if _, unnamed := errors.AsType[notPlanned](err); unnamed {
 		return Result{}, mergeRefused(runtime.GitHubMergeRefusalNotPlanned, err.Error())
 	}

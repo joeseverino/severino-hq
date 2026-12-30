@@ -45,7 +45,7 @@ func (d *Deployer) stageTree(ctx context.Context, image string) (string, error) 
 // and a release refused or rolled back leaves the live one as it ran.
 func (d *Deployer) preinstall(ctx context.Context, tree string) error {
 	if err := d.run(ctx, "systemd-sysusers", filepath.Join(tree, "deploy", "sysusers", "severino-hq.conf")); err != nil {
-		return fmt.Errorf("could not make the release's accounts: %w", err)
+		return fmt.Errorf("couldn't make the accounts HQ needs: %w", err)
 	}
 	rule, err := os.ReadFile(filepath.Join(tree, "deploy", "tmpfiles", "severino-hq.conf"))
 	if err != nil {
@@ -56,7 +56,7 @@ func (d *Deployer) preinstall(ctx context.Context, tree string) error {
 		return nil
 	}
 	if err := d.feed(ctx, []byte(missing), "systemd-tmpfiles", "--create", "-"); err != nil {
-		return fmt.Errorf("could not make the release's directories: %w", err)
+		return fmt.Errorf("couldn't make the directories HQ needs: %w", err)
 	}
 	return nil
 }

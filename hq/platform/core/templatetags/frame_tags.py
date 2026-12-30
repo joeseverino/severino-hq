@@ -51,7 +51,6 @@ def muted_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
 
     named = {
         "id": given.get("id"),
-        "title": given.get("title"),
         "role": given.get("role"),
         "hidden": True if given.get("hidden") else None,
         **tipped(given.get("tip"), given.get("css") or ""),
@@ -80,7 +79,6 @@ MUTED = Part(
         ),
         "css": Option(about="The classes of where it stands (`narrow-more`, `row-more`)."),
         "id": Option(about="Its `id`."),
-        "title": Option(about="Its `title`."),
         "tip": Option(about="What a press or a hover shows, as a status's tip is."),
         "hidden": Option(about="Drawn hidden, for a line a script shows."),
         "role": Option(about="Its `role`, for a line a script shows and a reader hears."),

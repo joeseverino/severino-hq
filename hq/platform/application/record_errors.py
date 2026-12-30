@@ -3,12 +3,15 @@ state, or a value HQ cannot act on.
 
 An adapter answers each one way, by its ``code``. A ``reason`` is a
 ``Sentence``, written by the host and never taken from a request or a
-dependency, since it is the only text an adapter answers with.
+dependency but for a bare name (``naming``), since it is the only text an adapter answers with.
 """
 
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
+
+from django.utils.text import get_text_list
 
 from .refusal_codes import Code
 lazy from .ui import ended
@@ -28,6 +31,18 @@ def worded(text: Sentence) -> Sentence:
     """``text``, as the sentence HQ's mypy holds it to be, for a value built in a function's body."""
 
     return text
+
+
+# A bare name: one short word, so it can say nothing of its own to an agent that reads it.
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
+
+
+def naming(found: Iterable[str], otherwise: Sentence) -> Sentence:
+    """The machines or records a refusal means, as its sentence says them:
+    ``otherwise`` where there is none, or one is no bare name."""
+
+    said = list(found)
+    return cast("Sentence", get_text_list(said, "and")) if said and all(map(_NAME.fullmatch, said)) else otherwise
 
 
 @dataclass(frozen=True, slots=True)

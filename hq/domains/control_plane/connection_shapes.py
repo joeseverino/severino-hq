@@ -42,7 +42,7 @@ GIT_REPOSITORY: ConnectionShape = ConnectionShape(
             "READ_TOKEN",
             label="read_token",
             concealed=True,
-            holds="HQ's token that only reads, which a server is handed to fetch its files with.",
+            holds="The read-only token, which servers use to fetch their files.",
         ),
         Setting("REPOSITORY", label="repository", holds="The one repository, as OWNER/NAME."),
         Setting("URL", label="website"),
@@ -50,10 +50,10 @@ GIT_REPOSITORY: ConnectionShape = ConnectionShape(
             "WRITE_TOKEN",
             label="write_token",
             concealed=True,
-            holds="HQ's token that also writes, which no server is given.",
+            holds="The token that can also write. No server gets it.",
         ),
     ),
-    reaches="Each token reaches the one repository alone.",
+    reaches="Each token reaches only that repository.",
     manages="Needed to publish sites.",
     guide=("A git host of your own", "Forgejo.md", "3-connect-it-in-hq"),
 )
@@ -75,7 +75,7 @@ GITHUB_APP: ConnectionShape = ConnectionShape(
             label="failure_log_identity",
             optional=True,
             concealed=True,
-            holds="The age identity that opens a failed run's sealed failure logs, and nothing else.",
+            holds="An age key that opens the logs of failed runs.",
         ),
         Setting(
             "SIGNING_KEY",
@@ -92,13 +92,13 @@ LOGIN: ConnectionShape = ConnectionShape(
     (
         Setting("PASSWORD", item_field="password"),
         Setting("URL", url=0),
-        Setting("USERNAME", item_field="username"),
+        Setting("USERNAME", item_field="username", holds="The user to sign in as."),
     ),
 )
 OAUTH_CLIENT: ConnectionShape = ConnectionShape(
     "oauth_client",
     (
-        Setting("CLIENT_ID", item_field="username"),
+        Setting("CLIENT_ID", item_field="username", holds="The OAuth client's ID."),
         Setting("CLIENT_SECRET", item_field="credential"),
     ),
 )
@@ -107,7 +107,7 @@ OAUTH_CLIENT: ConnectionShape = ConnectionShape(
 S3_BUCKET: ConnectionShape = ConnectionShape(
     "s3_bucket",
     (
-        Setting("ACCESS_KEY_ID", item_field="username"),
+        Setting("ACCESS_KEY_ID", item_field="username", holds="The access key's ID."),
         Setting("BUCKET", label="bucket", holds="The bucket's name."),
         Setting("SECRET_ACCESS_KEY", item_field="credential"),
         Setting("URL", label="website"),
@@ -125,7 +125,7 @@ SSH_TRANSPORT: ConnectionShape = ConnectionShape(
         Setting(
             "HOST_KEY",
             label="host_key",
-            holds="The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says.",
+            holds="The machine's host key, from its /etc/ssh/ssh_host_ed25519_key.pub.",
         ),
         Setting(
             "IDENTITY",
@@ -139,31 +139,30 @@ SSH_TRANSPORT: ConnectionShape = ConnectionShape(
             "MACHINE",
             label="machine",
             optional=True,
-            holds="The machine a runner transport reaches, by its name in HQ.",
+            holds="For a playbook login: the machine it signs in to, by its name in HQ.",
         ),
         Setting("PORT", label="port", holds="The port its SSH answers on, such as 22."),
         Setting(
             "PROFILE",
             label="profile",
             optional=True,
-            holds="The privilege profile a runner transport's login is: read, or a procedure's privilege.",
+            holds="For a playbook login: read, or the privilege its playbooks name.",
         ),
         Setting(
             "ROLE",
             label="role",
             optional=True,
-            holds="What HQ does there: caddy on a server whose Caddy HQ manages, "
-            "or runner for a login playbooks run through.",
+            holds="caddy where HQ manages Caddy, or runner for playbooks.",
         ),
         Setting(
             "USER",
             label="user",
-            holds="The account to sign in as: hq-controller on a server HQ gives certificates and sites.",
+            holds="The account to sign in as: hq-controller where HQ manages Caddy.",
         ),
     ),
     # A transport is a way in to a machine; what is read through it says so.
     default_provider="ssh",
-    reaches="On a server HQ gives certificates or sites, only what publishing them takes. Full access anywhere else.",
+    reaches="Where HQ manages Caddy, only updating its sites and certificates. Full access anywhere else.",
     manages="Needed with the role caddy, else optional.",
     guide=("Connecting a Caddy server", "Deployment.md", "connecting-a-caddy-server"),
 )
@@ -194,12 +193,12 @@ SHARED = (
     SharedValue(
         "RunnerMachine",
         Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9.-]{0,252}$")],
-        "The machine a runner transport reaches, by its name in HQ.",
+        "The machine a playbook login signs in to, by its name in HQ.",
     ),
     SharedValue(
         "PrivilegeProfile",
         Annotated[str, Field(pattern=DOTTED_NAME.pattern)],
-        "A runner transport's privilege profile, as a procedure names its privilege.",
+        "What a playbook login may do: read, or the privilege its playbooks name.",
     ),
     SharedValue("ConnectionsVersion", ConnectionsVersion, "The only connections document version either side accepts."),
     SharedValue(

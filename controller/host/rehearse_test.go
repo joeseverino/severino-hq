@@ -674,7 +674,7 @@ func TestOneRehearsalRunsAtATime(t *testing.T) {
 	if err := d.Release(t.Context(), next); err != nil {
 		t.Fatalf("a rehearsal beside it failed the deploy: %v\n%s", err, f.out.String())
 	}
-	if beside == nil || !strings.Contains(beside.Error(), "under way") {
+	if beside == nil || !strings.Contains(beside.Error(), "is running") {
 		t.Errorf("a rehearsal beside a deploy ended %v", beside)
 	}
 

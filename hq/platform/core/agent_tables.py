@@ -9,7 +9,7 @@ from hq.domains.control_plane.provider_adapters.pocket_id import in_words
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, Admission, AgentStanding, DeviceRow, Streams
 from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.doors import interface_label
-from hq.platform.application.labels import Listed, capfirst
+from hq.platform.application.labels import Listed, capfirst, system_name
 from hq.platform.application.moments import when
 from hq.platform.application.pieces import Partial
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Piece, Row, RowEditor
@@ -52,6 +52,19 @@ def agents(found: Sequence[AgentRow]) -> DataTable:
     return DataTable("Agents", _AGENT_COLUMNS, rows)
 
 
+def clients(found: Sequence[tuple[str, str, Any]]) -> DataTable:
+    """Each client Pocket ID lists that HQ grants nothing, with the press that grants it."""
+
+    return DataTable(
+        "Other clients in Pocket ID",
+        (Field("Client", kind="identifier"),),
+        tuple(
+            Row((Cell(name, lead=True, lines=(_code(client),)),), actions=actions, data={"client": client})
+            for client, name, actions in found
+        ),
+    )
+
+
 def _agent(standing: AgentStanding, actions: Any, editor: RowEditor | None, values: Values) -> Row:
     identity = standing.identity
     data = {"agent": standing.subject, "client": identity.client_id, "admission": standing.admission.name.lower()}
@@ -79,8 +92,8 @@ def _agent(standing: AgentStanding, actions: Any, editor: RowEditor | None, valu
     cells = (
         name,
         Cell(lines=tuple(access), sort=str(standing.admission.tone.rank)),
-        Cell(moment=identity.last_seen if standing.called else None),
-        _activity(standing.activity, standing.streams),
+        Cell(moment=identity.last_seen) if standing.called else Cell("Never", muted=True),
+        _activity(standing.activity, standing.streams, f"#{entries_id(standing)}" if standing.activity.latest else ""),
     )
     return Row(cells, actions=actions, editor=editor, data=data)
 
@@ -92,9 +105,10 @@ def _how_much(standing: AgentStanding) -> str:
     held = len(standing.in_force)
     if held == 1 and not standing.missing:
         return in_words(standing.in_force[0])
-    if standing.identity.person_key:
-        return f"{held} of {held + len(standing.missing)}"
-    return counted(held, "permission")
+    if not standing.identity.person_key or not held + len(standing.missing):
+        return counted(held, "permission")
+    every = counted(held + len(standing.missing), "permission")
+    return f"{held} of {every}" if standing.missing else f"All {every}"
 
 
 def _about(standing: AgentStanding) -> list[Cell]:
@@ -106,6 +120,8 @@ def _about(standing: AgentStanding) -> list[Cell]:
     if person := identity.person:
         role = standing.role_label.lower() if standing.role else "no role"
         said.append(Cell(f"For {person.get_username()}, {role}", data={"person": ""}))
+    elif standing.for_people:
+        said.append(Cell("For anyone signing in"))
     else:
         how = "through an operator's sign-in" if identity.person_key else "as itself"
         said.append(Cell(f"Signs in {how}"))
@@ -214,14 +230,20 @@ def _dotted(said: list[Cell]) -> tuple[Cell, ...]:
     return (Cell(muted=True, fit=True, parts=Listed(*said)),) if said else ()
 
 
-def _activity(activity: Activity, streams: Streams | None) -> Cell:
-    """What an agent or one of its devices did over the window: its changes,
-    what was refused and why, and a full set of streams."""
+def entries_id(standing: AgentStanding) -> str:
+    """The id of an agent's group among the latest entries."""
 
-    lines = [Cell(counted(activity.changes, "change"))]
+    return f"entries-{standing.identity.pk}"
+
+
+def _activity(activity: Activity, streams: Streams | None, entries: str = "") -> Cell:
+    """What an agent or one of its devices did over the window: its actions,
+    what was refused and why, each opening its ``entries``, and a full set of streams."""
+
+    lines = [Cell(counted(activity.changes, "action"), entries if activity.changes else "")]
     if activity.refused:
-        refused = Cell.toned(measured(activity.refused, "refused"), "attention")
-        too_much = "rate limited"
+        refused = Cell.toned(measured(activity.refused, "refused"), "attention", entries)
+        too_much = "by a limit"
         if activity.limited and activity.limited != activity.refused:
             too_much = f"{activity.limited} {too_much}"
         reason = Listed(Cell(too_much, muted=True) if activity.limited else None, join="spaced")
@@ -260,7 +282,7 @@ def devices(found: Sequence[tuple[AgentStanding, Sequence[tuple[DeviceRow, Any]]
 
 
 def _device(device: DeviceRow, actions: Any) -> Row:
-    said = [Cell(device.os)] if device.os else []
+    said = [Cell(system_name(device.os))] if device.os else []
     if device.owner:
         said.append(Cell(f"Owned by {device.owner}", data={"owner": ""}))
     elif device.record:

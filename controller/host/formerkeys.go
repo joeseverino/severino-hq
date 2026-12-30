@@ -33,5 +33,5 @@ func (m *Machine) FormerKeys(ctx context.Context, caller string) ([]string, erro
 	case SignController:
 		return filepath.Glob(runtime.PocketIDKeyFiles(m.ACME))
 	}
-	return nil, fmt.Errorf("no signer's caller is %q", caller)
+	return nil, fmt.Errorf("there is no signer called %q", caller)
 }

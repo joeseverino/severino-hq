@@ -28,34 +28,23 @@ from hq.domains.control_plane.provider_adapters.contracts import GitMerge
 
 from .action_links import ActionLink, Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .automation_heads import HEAD, HeadWay, setup_of
+from .automation_heads import approval_waits, goes_with, setup_of
 from .caddy_files import contents
 from .change_flow import UNDO, Landed, approval, merged_said, never_started, undone
 from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import ByHand, Do, Yours
-from .labels import capfirst
+from .labels import capfirst, dotted, say
 from .moments import moment
+from .quoted import Quoted
 from .references import Kind
 from .sequence_steps import PERSON, Step
 from .sequences import Example, HeldBack, Read, SequenceSpec, StepSpec, Then
 from .setup_sites import SITES
-from .site_publish import (
-    AGAIN,
-    APPROVE,
-    CHANGE,
-    PUBLISH,
-    REMOVE,
-    RETRY,
-    REVIEW,
-    WITHIN,
-    WORKFLOW,
-    letting,
-    site_answers,
-    waiting,
-    waits_of,
-)
+from .site_loads import APPROVE, LET_AT, WITHIN, letting, waiting, waits_of
+from .site_publish import AGAIN, CHANGE, PUBLISH, REMOVE, RETRY, REVIEW, WORKFLOW, settled_by, site_answers
 from .site_servers import (
     GITHUB,
+    NEEDS_COMMIT,
     Behind,
     Reason,
     folder_of,
@@ -63,6 +52,8 @@ from .site_servers import (
     leads_to,
     line_url,
     loads,
+    pull_url,
+    rejected,
     resolves,
     served_by,
     server_of,
@@ -124,8 +115,15 @@ class Publishing(Landed):
         return next(iter(self.publishes), None)
 
     @cached_property
+    def told(self) -> tuple[OperationRequest, ...]:
+        """``publishes``, after the load that took up what the newest left waiting, whoever asked that."""
+
+        by = settled_by(self.work, self.undo) if self.work is not None else None
+        return self.publishes if by is None or by == self.work else (by, *self.publishes)
+
+    @cached_property
     def status(self) -> CaddyPublishStatus:
-        return status_of(self.work)
+        return status_of(next(iter(self.told), None))
 
     @property
     def waits_for(self) -> str:
@@ -139,7 +137,8 @@ class Publishing(Landed):
 
         queued = self.work if self.work is not None and self.work.state == OperationRequest.State.QUEUED else None
         saved = next(iter(self.publishes[1:] if queued else self.publishes), None)
-        if saved is None or self.undo is not None or self.loads or not (waits := status_of(saved).waits_for):
+        waits = status_of(settled_by(saved)).waits_for if saved is not None else ""
+        if saved is None or self.undo is not None or self.loads or not waits:
             return None
         # One approval loads every change that waits for it.
         loading = list(letting(self.names["server"], waits))
@@ -147,14 +146,14 @@ class Publishing(Landed):
 
     @cached_property
     def never_applied(self) -> bool:
-        """Its server still waits for approval, so it loaded nothing since."""
+        """Its server still waits for approval, and loaded nothing before it was taken back."""
 
-        return bool(status_of(self.undo).waits_for)
+        return bool(status_of(self.undo).waits_for) and not self.status.applied
 
     def reached(self, at: str) -> Said | None:
         """What the newest ask that got to ``at`` said of it."""
 
-        return next((said for each in self.publishes if (said := getattr(status_of(each), at))), None)
+        return next((said for each in self.told if (said := getattr(status_of(each), at))), None)
 
     @cached_property
     def through(self) -> tuple[str, ...]:
@@ -194,6 +193,9 @@ def _reads(at: str, tells: Callable[[Publishing, Any], Read]) -> Callable[[Publi
             over = moment(said.at) if said else work.completed_at
             names = publishing.names
             url = line_url(names["repository"], names["server"], refused) if refused else ""
+            if rejected(work) and publishing.status.put_back is None:
+                told = str(dotted(NEEDS_COMMIT, told))
+                url = pull_url(names["repository"], names["server"], refused) or url
             return Read(Standing(FAILED, told, since=_began(publishing, at), ended=over, url=url, own=True), parts)
         if said:
             return _timed(tells(publishing, said), _began(publishing, at))
@@ -230,7 +232,7 @@ def _timed(read: Read, began: datetime | None) -> Read:
 def _began(publishing: Publishing, at: str) -> datetime | None:
     """When the step ``at`` began: as the one before it ended in the same ask, else as that was taken up."""
 
-    ask = next((each for each in publishing.publishes if getattr(status_of(each), at)), None)
+    ask = next((each for each in publishing.told if getattr(status_of(each), at)), None)
     if ask is None:
         return None
     before = (getattr(status_of(ask), each) for each in takewhile(lambda each: each != at, ORDER))
@@ -259,33 +261,32 @@ def _sites(said: CaddyAnswered) -> Read:
     return _done(said, sites_answered([each.answers for each in said.sites]), parts=parts)
 
 
-def _with_setup(setup: HeadWay) -> Read:
-    """It is approved with the setup its commit brings, whose row has the one press."""
-
-    if (row := setup.row) is None:
-        return Read(Standing(IDLE, word="Waiting for preview"), by=HOST)
-    said = f"Approved with {HEAD.about(setup)}"
-    return Read(Standing(IDLE, said, url=HEAD.url(row)), by=HOST, within=row.name)
-
-
 def _caddyfile(publishing: Publishing) -> Read | None:
     if publishing.waits_for:
         if (setup := setup_of(publishing.names["repository"])) is not None:
-            return _with_setup(setup)
+            return goes_with(setup)
         if (let := letting(publishing.names["server"], publishing.waits_for).first()) is not None:
             return replace(Read.approved(let), within=ref(let.instance) if let.instance else "")
         # One approval of a repository's Caddy files lets through all that waits for them.
         repository = publishing.names["repository"]
         *others, asked = waiting(repository) or (publishing,)
         if (row := asked.filed.row) is not None and asked.filed.key != publishing.filed.key:
-            return Read(Standing(IDLE, f"Approved with {asked.about}", url=SITE.url(row)), within=ref(row))
+            return approval_waits(SITE.url(row), ref(row), f"Waits for the approval of {asked.about}")
         press = _press(publishing)
         url = press.reach[0] if press is not None else ""
         servers = get_text_list(sorted(each.names["server"] for each in (*others, asked)), "and")
         said = f"{f'{servers}: ' if others else ''}Caddy files changed in {repository}"
         return Read(Standing(IDLE, said, url=url), yours=True)
-    let = next((each for each in publishing.publishes if (each.input or {}).get("approved")), None)
-    return replace(Read.approved(let), within=str(handed(let).get(WITHIN, ""))) if let is not None else None
+    let = next((each for each in publishing.told if (each.input or {}).get("approved")), None)
+    if let is None:
+        return None
+    # One HQ asked for again still rests on whoever approved it, whom its own asker no longer names.
+    by = "" if let.approval_id else let.requested_actor
+    read, given = Read.approved(let, by), handed(let)
+    if at := moment(given.get(LET_AT)):
+        read = replace(read, standing=replace(read.standing, since=at, ended=at))
+    # A site has its name to settle still, on a row of its own.
+    return replace(read, within=str(given.get(WITHIN, "")) if publishing.loads else "")
 
 
 def _name(publishing: Publishing) -> Read | None:
@@ -299,18 +300,29 @@ def _name(publishing: Publishing) -> Read | None:
     if works and needs and at == DONE:
         return Read(Standing(DONE, needs, word=ACTION_NEEDED, own=True), parts)
     if len(works) == 1:
-        return Read(standing(works[0]))
+        stands = standing(works[0])
+        return Read(replace(stands, note=_answers(publishing)) if at == DONE else stands)
     if works:
-        return Read(Standing(at, counted(len(parts), "name"), own=True), parts)
+        note = (at == DONE and _answers(publishing)) or counted(len(parts), "name")
+        return Read(Standing(at, note, own=True), parts)
     if publishing.status.applied and (refused := refusal(work)) is not None:
         return Read(refused)
     names = publishing.names
     if publishing.loads or publishing.stopped_at or publishing.undo is not None:
         return None
-    if (names.get("name") or names.get("answer")) and "names" not in then:
-        # What its publish started, which that says as it ends.
+    called_off = work is not None and work.state == OperationRequest.State.CANCELLED
+    if (names.get("name") or names.get("answer")) and "names" not in then and not called_off:
+        # What its publish started, which that says as it ends; one called off starts nothing.
         return Read(Standing(IDLE, since=work.completed_at if work is not None else None))
     return Read(Standing(DONE, needs, word=ACTION_NEEDED, own=True)) if needs else None
+
+
+def _answers(publishing: Publishing) -> str:
+    """What a site published is done by; "" for one that did not answer, or was removed."""
+
+    said, name = publishing.status.answered, publishing.names["hostname"]
+    answers = said is not None and any(each.answers for each in said.sites if each.name == name)
+    return say(t"{Quoted(name)} answers") if answers else ""
 
 
 def _unwritten(publishing: Publishing) -> str:
@@ -440,14 +452,16 @@ SITE = SequenceSpec(
         "moves": Example("site-moves", _MONITOR, row="yours"),
         "left": Example("site-left", _MONITOR, row="yours"),
         "unwritten": Example("site-unwritten", "monitor.example.org", row="yours"),
+        "led": Example("site-led", "monitor.example.org", row="yours"),
         "untrusted": Example("site-untrusted", _MONITOR, row="yours"),
         "load-waits": Example("site-load-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-again": Example("site-load-again", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "loads-wait": Example("site-loads-wait", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-refused": Example("site-load-refused", _EDGE, SERVED, FAILED, row="yours"),
+        "load-retried": Example("site-load-retried", _EDGE, SERVED, FAILED, row="waiting"),
         # A server's changed Caddy files whose commit brings a setup, yet to be previewed, then to be approved with it.
         "with-preview": Example("site-setup-lands", _EDGE, CADDYFILE, IDLE, says="Waiting for preview"),
-        "with-setup": Example("site-setup-waits", _EDGE, CADDYFILE, IDLE, says="Approved with"),
+        "with-setup": Example("site-setup-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, says="Needs approval"),
     },
 )
 
@@ -501,7 +515,7 @@ RULES: tuple[FindingRule, ...] = (
         "Server out of date with git",
         (Level(Tone.ATTENTION, "a server's sites differ from its folder in git"),),
         _behind,
-        remedy=Yours(Do("Fix what blocks it. HQ retries automatically.", label="View error")),
+        remedy=Yours(Do("Fix what blocks it. HQ then loads it automatically.", label="View error")),
         clears="the server serves what its folder in git holds",
     ),
 )

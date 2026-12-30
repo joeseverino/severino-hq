@@ -5,7 +5,8 @@ built demo's."""
 import re
 from html import unescape
 from html.parser import HTMLParser
-from typing import override
+from typing import NamedTuple, override
+from urllib.parse import urlencode
 
 from tools.browser.in_flight import InFlight
 
@@ -104,6 +105,69 @@ def anchors(page: str) -> list[tuple[dict[str, str], tuple[str, ...]]]:
     parser = _Anchors()
     parser.feed(page)
     return parser.anchors
+
+
+class Ask(NamedTuple):
+    """An address a page asks for as it stands in the markup, whether one of
+    the Design page's examples, drawn in a shadow root, asks it, and whether a
+    choice of a filter does."""
+
+    address: str
+    example: bool
+    choice: bool = False
+
+
+class _Asks(HTMLParser):
+    """Every address on a page: what a tag links or loads, what a script
+    reads from it (a region's own, data-fragment, is asked by its part,
+    and no script reaches an example's), and
+    where a filter asks, with each of its choices alone. A form that posts
+    sends nothing in the demo, whose scripts answer its press."""
+
+    def __init__(self):
+        super().__init__()
+        self.found: list[Ask] = []
+        self._templates: list[bool] = []
+        self._form: str | None = None
+        self._select = ""
+
+    def handle_starttag(self, tag, attrs):
+        given = {name: value or "" for name, value in attrs}
+        if tag == "template":
+            self._templates.append("shadowrootmode" in given)
+        for name, value in given.items():
+            script = (
+                name.startswith("data-")
+                and not name.startswith("data-fragment")
+                and value.startswith("/")
+                and not any(self._templates)
+            )
+            if name in ("href", "src") or script:
+                self._ask(value)
+        if tag == "form":
+            self._form = given.get("action", "") if given.get("method", "get").lower() == "get" else None
+            if self._form is not None:
+                self._ask(self._form)
+        elif tag == "select":
+            self._select = given.get("name", "")
+        choice = self._select if tag == "option" else given.get("name") if given.get("type") == "checkbox" else ""
+        if self._form is not None and choice and given.get("value"):
+            self._ask(f"{self._form}?{urlencode({choice: given['value']})}", choice=True)
+
+    def handle_endtag(self, tag):
+        if tag == "template" and self._templates:
+            self._templates.pop()
+        elif tag == "form":
+            self._form = None
+
+    def _ask(self, address, *, choice=False):
+        self.found.append(Ask(address, any(self._templates), choice))
+
+
+def asks(page: str) -> list[Ask]:
+    parser = _Asks()
+    parser.feed(page)
+    return parser.found
 
 
 def visible_lines(page: str) -> list[str]:

@@ -23,6 +23,7 @@ from hq.platform.application.table_layout import (
     lay_out,
 )
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Row
+from hq.platform.application.ui import cut_after, measured
 from hq.platform.core.drawn_values import (
     SHOWN,
     Drawing,
@@ -209,7 +210,9 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
         "footer": footer,
         "marks": mark_safe("".join(laid.marks)) + data_attributes(table.data),  # noqa: S308 - the layout's own attributes
         "rows": rows,
-        "shared": [(every, value_html(cell, None, drawing, own=False)) for every, cell in table.shared],
+        "shared": [(named, value_html(cell, None, drawing, own=False)) for named, cell in table.shared],
+        # Two rows are seen whole, so what they share is said with no count.
+        "every": f"All {len(table.things):,}" if len(table.things) > 2 else "",
         # The open line a table whose rows hold cells back draws once, which tables.js clones.
         "frame": mark_safe(LINE_FRAME) if laid.held else "",  # noqa: S308 - the table's own literal markup
     }
@@ -246,10 +249,11 @@ def _empty(table: DataTable, empty: str) -> dict[str, Any]:
 
     region = table.region
     if region["filtered"]:
-        return {"message": "Nothing matches.", "action_url": region["clear"], "action_label": "Clear filters"}
+        return {"message": "Nothing matches."}
     remedy = region["remedy"]
     return {
         "message": empty or region["empty"] or f"{table.label}: none yet.",
+        "why": region["why"],
         "remedy": remedy() if callable(remedy) else remedy,
         "action_url": region["action_url"],
         "action_label": region["action_label"],
@@ -521,9 +525,8 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
 
     # A run's parts past its lead ask its column for nothing, and it wraps
     # between its parts, so its line is its longest part (``_line_run``).
-    runs = cell.fit and len(cell.parts) > LINE_LEAD
+    lead, rest = cut_after(tuple(cell.parts), LINE_LEAD) if cell.fit else ((), ())
     if cell.fit:
-        lead = tuple(cell.parts)[:LINE_LEAD]
         on_line = _length(cell) + max((_length(part) + 1 for part in lead if part.shows not in _OFF_LINE), default=0)
     else:
         on_line = _line_length(cell)
@@ -544,9 +547,9 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
             SHOWN[part.shows]
             for part in (cell, *cell.parts, *cell.lines)
             if part.shows in ("more", "narrow-more")
-            or (part.shows == "gist" and not part.cut and _line_length(part) > LONG)
+            or (part.shows == "gist" and not (part.cut or part.in_full) and _line_length(part) > LONG)
         }
-        | ({"line-rest"} if runs else set())
+        | ({"line-rest"} if rest else set())
         | ({SHOWN["more"]} if any(part.piece and part.piece.more for part in (cell, *cell.parts)) else set()),
         names=int(cell.name),
         record=cell.name and bool(cell.url or cell.link),
@@ -622,13 +625,13 @@ def _whole(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString
 
 def _line_run(drawn: list[SafeString]) -> SafeString:
     """A fitted cell's parts, each drawn already, as a dotted run: the first
-    few on the row's line, the rest only on its open line (table_layout.HELD)."""
+    few on the row's line and how many more there are, the rest only on its open line (table_layout.HELD)."""
 
     if not drawn:
         return safe()
-    css, parts, tail = KINDS["dots"].css, drawn[:LINE_LEAD], drawn[LINE_LEAD:]
-    rest = '<li class="line-rest"><ul class="{} line-run">{}</ul></li>'
-    more = format_html(rest, css, safe(*tail)) if tail else ""
+    css, (parts, tail) = KINDS["dots"].css, cut_after(drawn, LINE_LEAD)
+    rest = '<li class="line-count muted">{}</li><li class="line-rest"><ul class="{} line-run">{}</ul></li>'
+    more = format_html(rest, measured(len(tail), "more"), css, safe(*tail)) if tail else ""
     return format_html('<ul class="{} line-list">{}{}</ul>', css, safe(*parts), more)
 
 

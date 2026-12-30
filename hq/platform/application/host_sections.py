@@ -54,7 +54,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         apps=("hq.domains.calendars",),
         mounts=(Mount("calendar/", "hq.domains.calendars.urls"),),
         swept="hq.domains.calendars.feeds:swept",
-        registry=(("calendar_feeds", "hq.domains.calendars.feeds:plan"),),
+        planned=(("calendar_feeds", "hq.domains.calendars.feeds:plan"),),
     ),
     DomainDescriptor(
         id="hq.projects",
@@ -164,7 +164,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             lookup="slug",
             command="hq.domains.content.services:ContentCommand",
             save="hq.domains.content.services:save_content",
-            title="content item",
+            title="writeup or page",
             variants=(
                 ("create", "writeup_or_page", "Add a writeup or page"),
                 ("create", "writeup", "Add a writeup"),
@@ -347,11 +347,11 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         label="Sites",
         description="The names a machine's Caddy serves from a repository, put there and taken out.",
         integration=PluginIntegration(
-            capabilities=_provider("hq.platform.application.site_publish:capabilities"),
+            capabilities=_provider("hq.platform.application.site_loads:capabilities"),
             sequences=_provider("hq.platform.application.site_flow:sequences"),
             findings=_declared("hq.platform.application.site_flow:RULES"),
         ),
-        swept="hq.platform.application.site_publish:folders_moved",
+        swept="hq.platform.application.site_loads:folders_moved",
     ),
     DomainDescriptor(
         id="hq.firewalls",
@@ -361,6 +361,16 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             capabilities=_provider("hq.platform.application.firewall_change:capabilities"),
             sequences=_provider("hq.platform.application.firewall_flow:sequences"),
         ),
+    ),
+    DomainDescriptor(
+        id="hq.forms",
+        label="Forms",
+        description="A change a repository's own workflow writes, started from a form its file declares.",
+        integration=PluginIntegration(
+            capabilities=_provider("hq.platform.application.repository_forms:capabilities"),
+            sequences=_provider("hq.platform.application.repository_form_flow:sequences"),
+        ),
+        swept="hq.platform.application.repository_forms:forms_due",
     ),
     DomainDescriptor(
         id="hq.infrastructure",
@@ -555,6 +565,8 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         description="What each agent may do, and the brakes on it.",
         navigation=(NavigationItem("agent_policy", HOST_ORDER_MACHINERY + 4, "System"),),
         integration=PluginIntegration(capabilities=_provider("hq.platform.application.agent_access:capabilities")),
+        swept="hq.platform.application.sign_in_addresses:declare_api",
+        swept_as="hq.platform.application.agent_access:DECLARE",
     ),
     DomainDescriptor(
         id="hq.api",

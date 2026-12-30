@@ -373,7 +373,7 @@ class PageTests(TestCase):
     def test_an_asset_page_links_what_it_is(self):
         response = self.client.get(self.asset.get_absolute_url())
 
-        said, linked = fact(response, "This is")
+        said, linked = fact(response, "Tracked in HQ as")
         self.assertEqual(said, "Machine lab-1")
         self.assertEqual(
             [(link.words, link.attrs["href"], link.attrs["data-entity"]) for link in linked],
@@ -382,4 +382,6 @@ class PageTests(TestCase):
 
         # One whose machine has gone keeps its name, as text.
         Asset.objects.filter(pk=self.asset.pk).update(infrastructure="machine:lab-9", infrastructure_name="lab-9")
-        self.assertEqual(fact(self.client.get(self.asset.get_absolute_url()), "This is"), ("Machine lab-9", []))
+        self.assertEqual(
+            fact(self.client.get(self.asset.get_absolute_url()), "Tracked in HQ as"), ("Machine lab-9", [])
+        )

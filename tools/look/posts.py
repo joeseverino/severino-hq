@@ -125,7 +125,7 @@ POSTS = {
     "site-publish-refused": Posted(
         "control_plane:site_publish",
         (),
-        lambda: {"hostname": "the uptime page", "app": "other", "server": EDGE, "snippet": "app", "note": "{old}"},
+        lambda: {"hostname": "the uptime page", "app": "other", "server": EDGE, "note": "{old}"},
     ),
     # The same form refused for a field it hides, which no field in sight can say.
     "site-publish-hidden": Posted(

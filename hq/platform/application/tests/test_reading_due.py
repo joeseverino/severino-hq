@@ -1,11 +1,13 @@
 """Every kind whose reads are stored rows, driven through days of them with the clock held."""
 
 from collections import Counter
+from collections.abc import Callable
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from unittest import mock
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.test import TestCase
 from django.utils import timezone
@@ -15,21 +17,24 @@ from hq.domains.control_plane.observations.calendar import FEED_KIND
 from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, PROFILE_KIND, REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import CONTAINER_CHANGED, UNIT_KIND
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.automation import PACKAGE_UPGRADE
 from hq.platform.core.example_estate.names import EDGE, GITHUB, MACHINE
 from hq.platform.core.example_estate.testing import as_production
-from hq.platform.core.testing import claimed
+from hq.platform.core.testing import claimed, declare, thrown_away
 
-from .. import cadence, github_repositories, read_requests, reading_due, sweep, sweep_verdict
-from ..asks import DONE
+from .. import cadence, read_requests, reading_due, sweep, sweep_verdict
+from ..asks import DONE, QUEUED
 from ..automation_runs import resource_key
 from ..claims import release_lapsed
+from ..controller import ControllerReport, report_operation, schedule_automatic_operations
 from ..derivation_testing import frozen
 from ..host_work import declare_readings, read_here
 from ..inbound_flow import LANDED, Arrived
 from ..inbound_reads import events, item_of
+from ..linked_accounts import keep_grant
 from ..reading_due import LEASE, RETRY_LATEST, RETRY_SOONEST, Clock, own
 from ..report_testing import bridged, connection_record
 from ..sweep_verdict import SweepStep
@@ -135,12 +140,21 @@ RESTARTS, AWAY = {"day": 5, "hours": 15}, MINUTE / 2
 # When a run begins that changes HQ's machine, whose worker stops
 # reporting, and how long it holds the machine as its containers change each minute.
 UPDATES, UPDATING = {"day": 6, "hours": 10}, 12 * MINUTE
+# When a pass is asked to connect somebody's GitHub account, which it then reads.
+CONNECTS, CONNECTING = {"day": 4, "hours": 2}, "example-person"
 # How long each day begins with somebody using HQ, and how long the one day
 # does on which the channel is silent, past the hour a repository is read in.
 USED, USED_UNHEARD, UNHEARD = 15 * MINUTE, 90 * MINUTE, 3
 
 # What keeps a clock of its own.
 SLOWER = (FEED_KIND, PROFILE_KIND, DEPENDENCY_RUN_KIND)
+
+
+def container_told():
+    """How the read the last container's event asked for stands."""
+
+    last = events().filter(event="docker.container.start").latest("applied_at")
+    return LANDED.of(Arrived.of(item_of(last))).standing
 
 
 class _Estate:
@@ -166,6 +180,9 @@ class _Estate:
         # How many passes each day ran with nobody there.
         self.idle: Counter[int] = Counter()
         self.dies = False
+        # The work asked of the next pass, and when each account's profile was first read.
+        self.queued: list[Callable[[], object]] = []
+        self.profiles: dict[str, datetime] = {}
         self.events = self.happens()
 
     def deliver(self):
@@ -201,20 +218,23 @@ class _Estate:
             cadence.note_activity()
         if not self.silent:
             bridged("events", {"source": "worker", "events": []})
+        # What was asked of the pass itself is done before it asks what to read.
+        while self.queued:
+            self.queued.pop()()
         began, owed = timezone.now(), self.next() <= timezone.now()
-        plan = github_repositories.plan()["held"]
         assert bool(sweep_verdict.why_due()) == owed
         verdict = bridged("sweep-due", None, controller_id=CONTROLLER)
         assert verdict["due"] == owed, "a pass is due exactly when a row is"
         if owed:
             again = bridged("sweep-due", None, controller_id="another")
             assert not again["due"], f"a second pass took what the first had: {again}"
-            # One HQ holds no record of is read as one that moved.
-            self.moved |= {name for name in MANY if name not in {held["repository"] for held in plan}}
-            self.run(began, verdict, {held["repository"] for held in plan if held["due"]})
+            self.run(began, verdict)
 
-    def run(self, began, verdict, due):
-        read, steps = verdict["read"], set(verdict["steps"])
+    def run(self, began, verdict):
+        read, steps, plan = verdict["read"], set(verdict["steps"]), verdict["plan"]
+        held = {each["repository"]: each["due"] for each in plan["github_repositories"]["held"]}
+        # One HQ holds no record of is read as one that moved.
+        self.moved |= set(MANY) - held.keys()
         self.idle[(began - self.began) // DAY] += not self.used
         if self.dies:
             self.dies = False
@@ -225,7 +245,12 @@ class _Estate:
             self.connections(began, {SSH_UP, SSH_DOWN} - set(verdict["carry"]))
         payload = {kind: self.report(kind, began) for kind in self.held.keys() & read["kinds"]}
         if REPOSITORY_KIND in payload:
+            due = {name for name, due in held.items() if due}
             payload[REPOSITORY_KIND] = self.repositories(due | set(read["subjects"].get(REPOSITORY_KIND, ())), began)
+        if PROFILE_KIND in payload:
+            self.profiles |= {
+                login: began for login in plan["github_profiles"]["accounts"] if login not in self.profiles
+            }
         # What a report stores of when it read, without the adoption and the findings it leads to.
         sweep._store(payload, CONTROLLER)
         self.left = payload.get(REPOSITORY_KIND, {}).get("left_unread", self.left)
@@ -300,6 +325,14 @@ class _Estate:
         def die():
             self.dies = True
 
+        def connect():
+            person = get_user_model().objects.create_user("connecting")
+            work = ManagedResource(kind=ACCOUNT_KIND, spec={"person": person.pk, "wants": "connect"})
+            account = {"id": 4242, "login": CONNECTING}
+            keep_grant(
+                OperationRequest(resource=work), {"person": person.pk, "was": None, "now": "", "account": account}
+            )
+
         def crash():
             arrived = timezone.now()
             event = {"provider": "host", "subject": "example-app", "received_at": arrived.isoformat()}
@@ -320,6 +353,7 @@ class _Estate:
                 resource=ManagedResource.objects.get(key=resource_key(PACKAGE_UPGRADE)),
                 action=OperationRequest.Action.RUN,
                 attempt_count=1,
+                input={"hosts": [host]},
                 idempotency_key=f"example-{host}",
                 **claimed(until=timezone.now() + UPDATING),
             )
@@ -338,6 +372,7 @@ class _Estate:
             (updates, lambda: update(MACHINE)),
             *((updates + (minute + 0.5) * MINUTE, crash) for minute in range(UPDATING // MINUTE)),
             (updates + UPDATING / 4, fail),
+            (updates + UPDATING / 2, lambda: setattr(self, "waiting", container_told())),
             *((at + UPDATING, lapse) for at in (restarts, updates)),
             *((crashes + minute * MINUTE, crash) for minute in range(CRASHED // MINUTE)),
             (crashes + PRESSED + MINUTE / 2, lambda: cadence.ask(reads=CONTAINER_CHANGED)),
@@ -345,6 +380,7 @@ class _Estate:
             *((restarts + minute * 2 * MINUTE, crash) for minute in range(2)),
             (self.at(day=0, hours=6), lambda: push(MANY[0])),
             (self.at(day=1, minutes=20), die),
+            (self.at(**CONNECTS), lambda: self.queued.append(connect)),
             (self.at(day=2, hours=9), lambda: cadence.ask(reads=(DOWN,))),
             # As HQ restarts, and as somebody asks for a connection whose kinds keep clocks of their own.
             (self.at(day=3, hours=2), lambda: bridged("events", {"source": "host", "events": [], "reconnected": True})),
@@ -420,8 +456,11 @@ class PassWeekTests(TestCase):
         self.assertFalse([at for at in read if updates <= at < ended], "containers were read while a run changed them")
         self.assertLessEqual(min(at for at in read if at >= ended) - ended, slack)
         self.assertLessEqual(min(at for at in estate.read[UNIT_KIND, ""] if at >= failed) - failed, slack)
-        last = events().filter(event="docker.container.start").latest("applied_at")
-        self.assertEqual(LANDED.of(Arrived.of(item_of(last))).standing.state, DONE)
+        self.assertEqual(estate.waiting.state, QUEUED)
+        self.assertIn(MACHINE, estate.waiting.note, "a read held for a run does not say which")
+        self.assertEqual(container_told().state, DONE)
+
+        self.assertLessEqual(estate.profiles[CONNECTING] - estate.at(**CONNECTS), slack)
 
         clocks, apart = sweep_verdict.clocks(), sweep_verdict.subject_clocks()
         repositories = {each["repository"] for each in estate.held[REPOSITORY_KIND]}
@@ -444,3 +483,33 @@ class PassWeekTests(TestCase):
             hours[(began - estate.began) // HOUR] += spent
             self.assertLessEqual(spent, CEILING + COST)
         self.assertLessEqual(max(hours.values()), HOURLY)
+
+
+class NothingAnsweredTests(TestCase):
+    """What gave no answer is read again within minutes, since it may answer with nobody's act."""
+
+    def test_a_connection_that_did_not_answer_is_probed_again_until_it_does(self):
+        with frozen() as clock:
+            declare_readings()
+            for ok, again in ((False, True), (False, True), (True, False)):
+                begun = sweep_verdict.begin(CONTROLLER)
+                probe = connection_record(connection_ref="forgejo", provider="forgejo", ok=ok, probed=True)
+                bridged("connections", [probe], controller_id=CONTROLLER)
+                self.assertIn(SweepStep.CONNECTIONS, begun["steps"])
+                clock.shift(2 * RETRY_SOONEST)
+                steps = {row.kind for row in reading_due.due(sweep_verdict.reach(), timezone.now())}
+                self.assertEqual(SweepStep.CONNECTIONS in steps, again)
+
+    def test_an_apply_nothing_answered_is_tried_again_and_a_refused_one_waits_for_its_interval(self):
+        for unreachable in (True, False):
+            with self.subTest(unreachable=unreachable), thrown_away(), frozen() as clock:
+                declare("pocket-id-api", "pocket_id.api", generation=1)
+                schedule_automatic_operations(CONTROLLER)
+                queued = OperationRequest.objects.get()
+                OperationRequest.objects.filter(pk=queued.pk).update(**claimed(CONTROLLER))
+                report = ControllerReport(success=False, observed_generation=1, unreachable=unreachable)
+                report_operation(str(queued.pk), report, controller_id=CONTROLLER)
+                clock.shift(2 * RETRY_SOONEST)
+                schedule_automatic_operations(CONTROLLER)
+                waiting = OperationRequest.objects.filter(state=OperationRequest.State.QUEUED)
+                self.assertEqual(waiting.exists(), unreachable)

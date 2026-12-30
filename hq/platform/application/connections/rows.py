@@ -264,16 +264,16 @@ def _record_probe(row: ProviderConnection) -> None:
     """A routine event for a connection first seen, or whose probe outcome changed."""
 
     if not row.probed:
-        outcome = "not probed"
+        outcome = "Not tested"
     elif row.reachable:
-        outcome = "reachable"
+        outcome = "Reachable"
     else:
-        outcome = "unreachable"
+        outcome = "Unreachable"
     record_event(
         action=AuditLog.Action.OBSERVED,
         obj=row,
         type_label=CONNECTION_AUDIT_TYPE,
-        message=f"Probed, {outcome}",
+        message=outcome,
         metadata={"controller_id": row.controller_id, "provider": row.provider},
         connection=row.connection_ref,
         name=entity_link(Kind.CONNECTION, row.connection_ref).label,

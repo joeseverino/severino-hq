@@ -20,7 +20,7 @@
 - name: The provider was asked and nothing was kept
   ansible.builtin.assert:
     that:
-      - "'Portainer did not take it' in refused.stderr"
+      - "'connect to Portainer' in refused.stderr"
       - refused_files.matched == 0
     fail_msg: "{{ refused.stdout }}{{ refused.stderr }}"
 
@@ -118,8 +118,8 @@
 - name: Each names the damaged file, what was rendered stays, and the archive is written
   ansible.builtin.assert:
     that:
-      - "'secrets/damaged does not open on this machine' in journal.results[0].stdout"
-      - "'secrets/damaged does not open on this machine' in journal.results[1].stdout"
+      - "'secrets/damaged is unreadable on this server' in journal.results[0].stdout"
+      - "'secrets/damaged is unreadable on this server' in journal.results[1].stdout"
       - "'secrets/drill' not in journal.results[1].stdout"
       - undisturbed.content == rendered.content
       - archives.matched == 1
@@ -157,7 +157,7 @@
         argv: [hq-host, connect]
       register: another
       changed_when: false
-      failed_when: "another.rc != 1 or 'secrets/drill does not open on this machine' not in another.stderr"
+      failed_when: "another.rc != 1 or 'secrets/drill is unreadable on this server' not in another.stderr"
 
     - name: Empty the host of what it kept
       ansible.builtin.command:
@@ -210,7 +210,7 @@
 
     - name: The host keeps none
       ansible.builtin.assert:
-        that: "'This host keeps no connection' in left.stdout"
+        that: "'There are no connections yet' in left.stdout"
   always:
     - name: Put this machine's key back
       ansible.builtin.command:

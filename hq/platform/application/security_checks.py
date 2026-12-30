@@ -248,7 +248,7 @@ def _scope(inputs) -> Reading:
         else counted(len(pairs), "connection needs no key", "connections need no key")
     )
     detail = (
-        "These services offer nothing narrower than full account access."
+        "Some services offer nothing narrower than full account access."
         if whole.names
         else "Each service confirmed the permissions HQ needs."
     )
@@ -311,7 +311,7 @@ FIREWALL = Check(
 # Of HQ's security checks, and of the connections standard (``connections.security``).
 SCOPE = Check(
     "scope",
-    "Tokens hold the permissions HQ uses, and no more",
+    "Credentials are as narrow as their services allow",
     _scope,
     "a stolen token reaching the whole account",
     Do("Give the connection a scoped token holding the permissions it lists.", label="Give it a scoped token"),

@@ -68,7 +68,7 @@ class DocumentationRecord(TimestampedModel):
     doc_id = models.SlugField("doc ID", max_length=80, unique=True)
     title = QuotedCharField(max_length=200)
     doc_type = models.CharField(max_length=32, choices=DocType.choices, default=DocType.RUNBOOK)
-    system_service = models.CharField(max_length=120, blank=True)
+    system_service = models.CharField("system", max_length=120, blank=True)
     environment = models.CharField(
         max_length=20,
         choices=Environment.choices,
@@ -82,7 +82,7 @@ class DocumentationRecord(TimestampedModel):
     external_url = models.URLField("external URL", blank=True)
 
     # The vault stamps it on every edit of the doc, so it is when the doc last changed.
-    last_reviewed = models.DateField("last changed", null=True, blank=True)
+    last_reviewed = models.DateField(null=True, blank=True)
     published_at = models.DateField(null=True, blank=True)
     notes = private(models.TextField(blank=True), SENTENCE)
 

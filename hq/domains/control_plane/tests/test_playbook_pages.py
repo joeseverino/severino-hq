@@ -66,7 +66,7 @@ class PlaybooksPageTests(TestCase):
         return response.content.decode()
 
     def test_a_playbook_names_the_machines_its_last_run_set_up(self):
-        automation.heads_in_sync(web_principal(self.owner))
+        automation.heads_previewed(web_principal(self.owner), automation.HOST_IN_SYNC)
         catch_up()
         table = playbook_table((operation_registry()[automation.HOST_APPLY],), None, web_principal(self.owner))
         machines = str(table.rows[0].cells[2])

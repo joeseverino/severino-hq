@@ -11,14 +11,18 @@ from django.template import Variable
 from django.test import Client, TestCase, override_settings, tag
 from django.urls import resolve
 
+from hq.domains.control_plane.connection_kinds import connection_kinds
+from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import as_production, sign_in
-from hq.platform.core.testing import declare
+from hq.platform.core.testing import connection, declare
 
 from ..checks import Reading, Standing
 from ..inventory_testing import store
 from ..page_reads import here, page_here
 from ..report_testing import report_connections
+from ..routes import routed
 from ..security_checks import Inputs, advanced, security_checks
 from ..services import find_service
 from ..tone import Tone
@@ -112,6 +116,36 @@ class AbsentToolTests(Crawl, TestCase):
         self.assertEqual(Variable("CONNECTION_CHANNEL.tone").resolve(shown.context), shown.context["connection"].tone)
         self.assertNotContains(shown, "Only your sign-in identifies you.")
         self.assertEqual(missing, {"hq.example.com": [], "photos.example.com": [], "plain.example.com": ["proxy"]})
+
+
+KINDS = OBSERVATIONS.keys() | PROVIDERS.keys()
+
+
+class ListedPageTests(TestCase):
+    """The menu leaves out a page only where the install lacks its tool, over
+    every page that says what it reads."""
+
+    def setUp(self):
+        self.pages = {route.name: reads for route in routed() if (reads := getattr(route.view, "page_reads", ()))}
+
+    def listed(self):
+        return set(filter(page_here, self.pages))
+
+    def test_no_reading_takes_a_connected_tools_page_away(self):
+        for provider in connection_kinds():
+            connection(provider)
+        for said in (None, {}, {"connected": False}, {"reachable": False, "error": "It did not answer."}):
+            with self.subTest(said=said):
+                for kind in KINDS if said is not None else ():
+                    store(kind, **said)
+                self.assertEqual(self.pages.keys() - self.listed(), set())
+
+    def test_a_page_is_left_out_where_the_install_has_none_of_its_tools(self):
+        for unread in (True, False):
+            with self.subTest(unread=unread):
+                for kind in () if unread else KINDS:
+                    store(kind, connected=False)
+                self.assertEqual(self.listed(), {name for name, reads in self.pages.items() if "machine" in reads})
 
 
 LOCK = "host.tailnet_lock"
