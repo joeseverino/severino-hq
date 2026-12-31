@@ -568,7 +568,8 @@ have work and runs one container for each, one after another.
 - **Keys.** Each container gets its own profile's keys alone, lent read-only
   from the renderer's tmpfs. No controller pass holds a runner's key.
 - **Bridge.** It has its own socket, which serves the worker's claims, renewals
-  and reports and nothing else. The controller's socket refuses those.
+  and reports, says which profiles have work, and does nothing else. The
+  controller's socket refuses the worker's kinds.
 - **Network.** It reaches the address and port of each login lent to it, and
   public IPv4 addresses. Everything else is dropped, the LAN and the tailnet
   included. A login whose host is not an IPv4 address is not lent. A machine
