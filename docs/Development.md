@@ -259,34 +259,18 @@ to a job never touches the repository's settings (`VerdictNeedsTests`).
 
 ### What a pull request runs
 
-A pull request runs Lint, Lint's `lint:audit`, Test, Test's Go tests and
-Browser only where its change can affect them, and Ready counts a leg left out as passed. Each leg
-declares the files it reads once, as the `sources` of the task its job runs:
-`lint` in `mise.toml`, `lint:audit` in `mise-tasks/lint/audit`, `test` in `mise-tasks/test/_default`, `test:controller`
-in `mise-tasks/test.toml` and `browser` in `mise-tasks/browser`. CI's **Legs**
-job runs `tools/pipeline/legs.py`, which asks mise's `--affected` which of
-those tasks the change touches. A changed path that no leg's sources name runs
-every leg, and the job's summary lists it, so a new top-level path is placed in
-the sources of each leg that reads it. Scan,
-Build, Build verify and Composition run on every pull request.
-
-To see what a change would run, against the base it merges into:
-
-```sh
-python3 -m tools.pipeline.legs origin/main HEAD
-```
+Every gate runs on every pull request, but for `lint:audit`, which runs where
+the change moves a lock: mise's `--affected` reads the `sources` in
+`mise-tasks/lint/audit`.
 
 Open a pull request as a draft at the branch's first push, and read its runs
 with `gh pr checks --watch --fail-fast`. A draft runs everything a ready one does, so it
 finds what only the composed image or the host playbook shows, and once the
 work is done its last run is the proof the merge promotes
-([Checked once](Deployment.md#checked-once)). No push but `main`'s runs CI
-without one. A newer push cancels the older run.
+([Checked once](Deployment.md#checked-once)). A newer push cancels the older run.
 
-A push to `main` whose pull request proved its tree promotes that image and
-runs no leg; any other runs every leg but `lint:audit`
-([Checked once](Deployment.md#checked-once), [Advisories](Dependencies.md#advisories)). So a leg's sources are what keeps a
-change from reaching `main` past a gate that reads it.
+A merge runs no gate again: Deploy signs the images its pull request proved, and
+refuses a tree none did.
 
 Selection by GitHub's `on.pull_request.paths` gates a whole workflow, never a
 job, and a required check whose workflow never starts holds the merge, so it
@@ -488,7 +472,7 @@ A rebase conflict in one is settled by
 
 `mise run setup:extensions <checkout>...`, run once per machine in the main
 checkout, names the set in the gitignored `mise.local.toml`. It reads each
-package of each checkout as Compose reads it: `HQ_LOCAL_PYTHONPATH` lists
+package of each checkout as CI reads it: `HQ_LOCAL_PYTHONPATH` lists
 their `src` directories and `HQ_LOCAL_PLUGINS` the manifests they declare.
 mise writes the file and keeps every other value in it, and
 `mise doctor project` then checks that the set imports.
@@ -660,7 +644,7 @@ finding with every place, and the `dev:look` that finds it again on one page
 at one width in one engine, a catalog entry's where one of its places is one,
 run as printed. That look is a way to work on the defect; the full run stays
 the judge. CI's shares write their findings to `HQ_BROWSER_FINDINGS` instead, and its
-Browser verdict job fails once per defect over every leg's. A `dev:look` says
+Browser results job fails once per defect over every leg's. A `dev:look` says
 its findings the same way, its look again drawn as it was asked (`--css`
 included). After the slowest classes, the run prints two ledgers: each check's time in the page, and each rule's time
 per subtest, each row with where it was slowest. They fail nothing.
@@ -753,7 +737,7 @@ An engine draws in its system's fonts, and macOS's monospace face is wider
 than Linux's, so a part can fit in CI's Linux legs and wrap in Safari. So each
 state of the catalog is walked in one engine: once HQ's scripts have run, in
 WebKit on a macOS runner (`browser:catalog`, WebKit unless `HQ_BROWSER_ENGINE`
-names another), its findings joining the other legs' in Browser verdict, and
+names another), its findings joining the other legs' in Browser results, and
 before any script, in Chromium on Linux (`browser:chromium`). On a Mac,
 `mise run browser` runs `browser:catalog` in the Mac's own fonts.
 
@@ -969,7 +953,7 @@ as `<shot>.before.png` and `<shot>.after.png`, with `summary.md` listing them.
 so that list is the whole report. Both sides start their clock when the base was
 committed, so one base draws the same pictures in every look.
 
-The Browser changes job (`browser:changes`) runs it on every pull request:
+The Visual changes job (`browser:changes`) runs it on every pull request:
 every catalog entry and page at 390, 1000 and 1435, here and at the
 branch it merges into. The table lands in the job summary, and the pairs in
 the `layout-changes` artifact the summary links. Nothing waits for it, and a
@@ -1075,7 +1059,7 @@ signing-key keeper it runs, and the MCP server. The MCP server starts on an
 agent's first call and keeps its SDK's protocol models and the tool contract
 loaded from then on.
 
-`--image` measures the image production runs, composed as Compose builds a
+`--image` measures the image production runs, composed as CI builds a
 pull request's candidate.
 
 `--base` keeps both servers up and asks every page of both in turn over

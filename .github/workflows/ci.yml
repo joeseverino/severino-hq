@@ -52,7 +52,7 @@ jobs:
           fetch-depth: 2
       # Into an integration branch, lint:sdk-breaking also reads
       # the PLUGIN_API_VERSION main spoke where the branch left it
-      # (tools/gate/forks.py, released_fork), which takes main and the history
+      # (tools/gate/landing.py, released_fork), which takes main and the history
       # down to their fork. Whole objects: a partial clone would fetch a
       # missing blob on read, which lint:source's read-only checkout refuses.
       - name: Fetch main to the fork

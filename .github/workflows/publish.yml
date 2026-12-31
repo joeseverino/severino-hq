@@ -6,7 +6,7 @@ name: Publish
 # with its digest in them, and `latest` is moved to it last. A run that stopped
 # after the release was made is finished by a new one.
 #
-# Nothing is built or signed here. The image is the one Compose signed on main
+# Nothing is built or signed here. The image is the one Sign signed on main
 # (compose.yml), checked again by the signature and commit a host checks, and
 # installed on a new server as the page says (Install) before it is offered.
 on:

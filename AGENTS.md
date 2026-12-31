@@ -45,7 +45,7 @@ A CI job is named for the task it runs (`lint`, `test`, `browser`, `build`,
 
 The composed suite (`mise run test --composed`) runs the host and its
 extensions together, as the image runs them. CI runs it once per release, in
-a pull request's Composition job, on the composed image its merge then
+a pull request's Production image job, on the composed image its merge then
 promotes ([Deployment](docs/Deployment.md#checked-once)). Run here, it loads
 [the extension set](docs/Development.md#the-extension-set): which set a
 worktree composes, how one made by hand gets it, and how to compose an
@@ -300,7 +300,7 @@ shows also needs `mise run dev:look` on each page its templates draw.
 The whole-tree runs belong to CI and `check`. A shared sheet or part reaches
 pages the change never named, so the browser suite on the pushed branch judges
 every page in both engines; no whole-tree run is repeated on the Mac. The
-Browser changes job lists, in its summary, every catalog entry and page drawn
+Visual changes job lists, in its summary, every catalog entry and page drawn
 differently from the base, with both shots: a change to what a page shows is
 done once each one listed is read and none got worse
 ([Looking at a page](docs/Development.md#looking-at-a-page)).
