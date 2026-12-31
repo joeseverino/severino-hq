@@ -1,6 +1,6 @@
 # Severino HQ
 
-[![CI](https://github.com/joeseverino/severino-hq/actions/workflows/ci.yml/badge.svg)](https://github.com/joeseverino/severino-hq/actions/workflows/ci.yml)
+[![Deploy](https://github.com/joeseverino/severino-hq/actions/workflows/deploy.yml/badge.svg)](https://github.com/joeseverino/severino-hq/actions/workflows/deploy.yml)
 &nbsp;[![Scorecard](https://github.com/joeseverino/severino-hq/actions/workflows/scorecard.yml/badge.svg)](https://github.com/joeseverino/severino-hq/actions/workflows/scorecard.yml)
 &nbsp;![python](https://img.shields.io/badge/python-3.15-blue)
 
@@ -105,7 +105,7 @@ Not yet:
 | Secrets | encrypted on the host by `systemd-creds`, or one 1Password vault read through Connect on loopback; rendered to a `noswap` tmpfs |
 | Host | one Linux machine: systemd runs the container, the controller and the scheduled work |
 | Toolchain | [mise](https://mise.jdx.dev) pins every tool by checksum and runs every gate as a task, the same on a laptop, in an agent's worktree and in CI; uv locks Python; Renovate moves the pins |
-| Delivery | GitHub Actions: CI, Compose (host plus extensions, signed with Sigstore), Deploy on a self-hosted runner after approval |
+| Delivery | GitHub Actions: CI on the pull request, then Sign (Sigstore) and Deploy on a self-hosted runner after approval |
 | Tests | Django's runner in parallel, Playwright on WebKit for layout and navigation, and on Chromium in CI, Go tests, shell suites, CodeQL, Scorecard, Trivy |
 
 ## Security
@@ -121,7 +121,7 @@ Not yet:
   environment never enter it, and it reaches HQ only over a Unix socket that
   checks the peer's uid.
 - A strict CSP with nonces and Trusted Types; no inline scripts or handlers.
-- The deployed image is the one Compose signed: the host verifies the
+- The deployed image is the one Sign signed: the host verifies the
   signature as root before running it, and the runner holds one sudo rule
   and no Docker access.
 
@@ -155,24 +155,21 @@ names them.
 - [Scorecard](https://github.com/joeseverino/severino-hq/actions/workflows/scorecard.yml)
   and CI's scan job publish to code scanning; the ruleset holds a merge on an alert.
 
-## Repository
+## How a change reaches production
 
-```text
-hq/            the Django application: config, platform layers, domains
-hq_sdk/        the supported import surface for extensions
-controller/    Go: the controller, hq-host and hq-secrets
-templates/     server-rendered pages and shared partials
-static/        CSS, scripts and pinned vendor bundles
-deploy/        systemd units, tmpfiles rule, remote targets, host.json shape,
-               the GitHub App permissions CI's writes use
-composition/   the composed image
-demo/          the static demo site built from HQ's own pages
-mise-tasks/    mise tasks: one per CI job, its gates in a TOML file of its name, and their scripts
-tools/         development and CI programs, never in the image
-tests/         synthetic extension fixtures, the SDK consumer, property
-               tests and shell suites
-docs/          architecture, operations and guides
+```mermaid
+flowchart LR
+  pr["Pull request:<br/>build the image, test it"] --> sign["Merge:<br/>sign that image"]
+  sign --> rehearse["Rehearse on a copy of<br/>production's data"]
+  rehearse --> approve["A person<br/>approves"]
+  approve --> deploy["Deploy, or roll back<br/>if unhealthy"]
 ```
+
+A change is built and tested once, on its pull request. Merging signs that same
+image, and the server tries it on a copy of its own data. Once a person approves,
+the server checks the signature and the approval itself, then switches to it.
+See [every deploy](https://github.com/joeseverino/severino-hq/actions/workflows/deploy.yml)
+and [how it works](docs/Deployment.md).
 
 ## Working on it
 

@@ -72,7 +72,7 @@ your own, or any with extensions in them, that repository is your copy.
 | The extensions' commit, read only where `EXTENSIONS_REPOSITORY` is set | [`composition/extensions.json`](../composition/extensions.json), moved by Renovate, or by `mise run extensions:pin` | CI |
 | The `production` environment, `main` only, with required reviewers, holding the same two | repository environments; the secrets set by `mise run wire-github-app` | Deploy's approval |
 | HQ's GitHub App: the permissions in [`deploy/github-apps.json`](../deploy/github-apps.json), installed on the host and every extension, its webhook the inbound-events Worker's github route | the account's app settings; the webhook set by `mise run wire-github-app --webhook-secret` ([Provider Events](Provider-Events.md)) | everything above, and the controller |
-| The `inbound-worker` environment, deploying from `main` alone, holding `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `HQ_INBOUND_HOSTNAME` | the repository's settings ([Provider Events](Provider-Events.md)) | Deploy Worker |
+| The `inbound-worker` environment, deploying from `main` alone, holding `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `HQ_INBOUND_HOSTNAME` | the repository's settings ([Provider Events](Provider-Events.md)) | Deploy's Events Worker job |
 | A `main` ruleset requiring **Ready** from GitHub Actions, with code scanning holding a merge on a CodeQL alert | repository rules | merges |
 | A self-hosted runner with the `severino-hq` label | the host ([step 7](#1-from-a-copy-to-a-release)) | Deploy |
 

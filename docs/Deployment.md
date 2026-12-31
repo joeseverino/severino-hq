@@ -23,15 +23,16 @@ repository starts nothing here.
 | Workflow | Started by | Does |
 | :--- | :--- | :--- |
 | **CI** (`ci.yml`) | every pull request, a draft included ([What a pull request runs](Development.md#what-a-pull-request-runs)) | Lint, Test, API properties, Browser and Scan; Build public image, which publishes the host image and the automation worker's image it pins, and Install check, which installs them; Check extensions and Production image, the host image plus every extension its tree pins, verified as one application ([Composition](Plugins.md#composition)); Sign, which signs all three as the pull request's, which no deploy accepts; then **Ready**, which passes only when every job did |
-| **Deploy** (`deploy.yml`) | a merge to `main`; a person, to redeploy or roll back | signs the merge's images ([Checked once](#checked-once)), rehearses the release on the self-hosted runner ([A rehearsal before approval](#a-rehearsal-before-approval)), waits for approval in the `production` environment, then deploys it there |
+| **Deploy** (`deploy.yml`) | a merge to `main`; a person, to redeploy or roll back | signs the merge's images ([Checked once](#checked-once)), rehearses the release on the self-hosted runner ([A rehearsal before approval](#a-rehearsal-before-approval)), waits for approval in the `production` environment, then deploys it there, and once it is live the inbound-events Worker, in the `inbound-worker` environment |
 | **Sign** (`compose.yml`) | CI and Deploy, as a job of each | the one job that holds a signing identity: signs a release's three images, and on `main` attests each one's SBOM and then names it for the commit |
 | **Scan and caches** (`main.yml`) | a merge to `main` | the code scanning a pull request's is compared with, and the caches its jobs restore |
-| **Deploy Worker** (`deploy-worker.yml`) | Deploy, once a release or a rollback is live; a person | deploys the inbound-events Worker from the commit production runs, in the `inbound-worker` environment, or nothing when the Worker Cloudflare serves came from a commit with the same Worker files |
 
 The Worker follows the release rather than the merge, so it never serves a
 route production HQ lacks, and a rollback takes it back with HQ:
 `worker:deploy` refuses any commit but the one production runs, as GitHub's
-deployments record it (`tools/pipeline/production.py`), a manual run included.
+deployments record it (`tools/pipeline/production.py`). To deploy the Worker
+alone, re-run the Events Worker job of the Deploy run that put the release live,
+which GitHub offers for 30 days.
 
 Each CI job is named for the `mise` task it runs, so the gates are declared
 once, as tasks in their job's file under [`mise-tasks/`](../mise-tasks) ([Development](Development.md)).
@@ -56,18 +57,18 @@ people, makes a GitHub release of the public image production runs:
    blocks, and a new Ubuntu by those of
    [Install without Tailscale](Install-Without-Tailscale.md), opened from a laptop
    on the network let in and refused from another (`mise-tasks/image/walk`).
-3. It makes the GitHub release, whose text is Install's blocks with the image's
-   digest. Its name, `YYYY.M.N`, follows the month's highest tag.
-4. It gives the image that name in the registry, and moves `latest` to it last.
+3. It gives the image that version in the registry, and moves `latest` to it.
+4. It makes the GitHub release: Install's blocks with the image's digest, then
+   GitHub's list of what changed since the last version.
 
-It offers nothing where production runs the last release already, a commit older
-than it, or one with no public image. Where a run failed, start a new one, which
-finishes a release already made. An old one run again is refused once a later
-version is released.
+The version is typed when the run is started, as `YYYY.M.N`. The run fails before
+it names anything where that is not past the last version, or where production
+runs nothing newer than it. Each step can be repeated, so a run that failed is
+run again.
 
 To withdraw a release, delete it and leave its tag: GitHub takes no release at
 [a tag an immutable one had](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases),
-and the next version is counted past it.
+so the next version is one never used.
 
 The `pr-` tags name what a pull request built, which says nothing of
 whether it passed. How CI fetches, checks and assembles the extensions is in
@@ -246,12 +247,10 @@ the run shows the deploy step began:
 | *inactive* or *failure* | the step never began: not approved, superseded, or cancelled while it waited | the previous image |
 | *error*, interrupted | the step began, then a person or the job's timeout cancelled it, or its runner was lost; or the record was not read | unknown until `hq-host verify` reads the host |
 
-The run's page says what a person needs before approving, in this order: what
-the release changes in what production runs, by the pull requests it brings or
-takes back, with the comparison; and whether it passed its rehearsal, with each
-failed check. The rest is folded. Deploy's
-`resolve` and `verdict` jobs write it (`tools/pipeline/production.py`), and each check's words are the ones
-HQ's Rehearsal step shows (`hq/platform/application/rehearsal_words.py`).
+The run is titled by its merge, and its page holds what a person needs before
+approving: a link to what the release changes in what production runs, and what
+its rehearsal found. HQ's Rehearsal step words each check
+(`hq/platform/application/rehearsal_words.py`).
 
 Once a release is live the page also gives the `cosign verify` command for the
 image it deployed.

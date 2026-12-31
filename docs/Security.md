@@ -1567,7 +1567,7 @@ or the units.
 The deploy token is the one standing secret a workflow holds. Every other
 write a workflow makes is a GitHub token minted for one permission and one
 job. `CLOUDFLARE_API_TOKEN` lives on the `inbound-worker` environment,
-which deploys from `main` alone (`deploy-worker.yml`), beside the account
+which deploys from `main` alone (Deploy's Events Worker job), beside the account
 and the hostname, which are secrets so GitHub masks them in public logs. It
 has no reviewer: the release's approval is the approval, since it deploys
 only the commit production runs once that release is live, and a Worker

@@ -11,10 +11,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Deploy {0} to 
 #   Resolve  finds the signed image for the commit, and records a deployment
 #            of that commit to the production environment
 #   Rehearse on the self-hosted runner, before anyone is asked: the installed
-#            hq-host starts the image on a copy of production's data. A failed
-#            one still asks
-#   Verdict  says on this run's page what the rehearsal found and what
-#            approving does, below what Resolve says the release changes
+#            hq-host starts the image on a copy of production's data, and the
+#            run's page says what it found. A failed one still asks
 #   Approve  waits for a person. A newer release takes its place in the wait
 #   Deploy   on the self-hosted runner, once approved: hands the image to
 #            root's hq-host, which verifies its signature, refuses one that
@@ -25,8 +23,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Deploy {0} to 
 #            failed, not deployed, a rollback that failed, interrupted after
 #            hq-host began, or not approved
 #   Worker   once a release is live, deploys the inbound-events Worker from
-#            the commit production runs (deploy-worker.yml), so the Worker
-#            never serves routes production lacks and a rollback takes it back
+#            the commit production runs, so the Worker never serves routes
+#            production lacks and a rollback takes it back
 #
 # The deployment is GitHub's own record of where a commit stands: on the
 # commit, the merged pull request and the environment's page. It is created
@@ -34,10 +32,11 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Deploy {0} to 
 # main was at when this run started, and call it a success once approved.
 #
 # Any branch's workflow can name the self-hosted runner, so what keeps a
-# release behind its approval is root on the host: hq-host deploys for the runner only where GitHub signs that this workflow on
-# main asks and GitHub's record of the run says a person approved it for
-# production (controller/host/approval.go). A re-run of the failed jobs alone
-# asks nobody, so it deploys nothing: re-run all of them, or start a new run.
+# release behind its approval is root on the host: hq-host deploys for the
+# runner only where GitHub signs that this workflow on main asks and GitHub's
+# record of the run says a person approved it for production
+# (controller/host/approval.go). A re-run of the failed jobs alone asks nobody,
+# so it deploys nothing: re-run all of them, or start a new run.
 on:
   push:
     branches: [main]
@@ -130,16 +129,15 @@ jobs:
           private-key: ${{ secrets.HQ_APP_KEY }}
           permission-deployments: write
       # The standings the deployment's statuses take before its deploy ends,
-      # and the module that says what the release changes, with those it imports.
+      # and the module that says what production runs, with the one it imports.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout-cone-mode: false
-          sparse-checkout: &production-module |
+          sparse-checkout: |
             /deploy/
             /tools/pipeline/
             /hq/platform/application/release_timeline.py
-            /hq/platform/application/rehearsal_words.py
       - name: Record the deployment
         id: record
         env:
@@ -164,15 +162,16 @@ jobs:
           jq -n --arg log "$RUN_URL" --argjson standing "$awaiting" '$standing + {log_url: $log}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments/$deployment/statuses" --input - --silent
           echo "deploying=$deploying" >> "$GITHUB_OUTPUT"
-      # A reading that failed says so and holds nothing back.
-      - name: Say what the release changes
+      - name: Link what the release changes
+        # Against the release production runs. A reading that failed holds nothing back.
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           COMMIT: ${{ steps.find.outputs.commit }}
         run: |
-          python3 -m tools.pipeline.production changes "$COMMIT" >> "$GITHUB_STEP_SUMMARY" \
-            || echo "What this release changes was not read: the log of the job that finds the image says why." >> "$GITHUB_STEP_SUMMARY"
+          if live=$(python3 -m tools.pipeline.production running --if-live) && [ -n "$live" ]; then
+            echo "[What this changes in production]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$live...$COMMIT)" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   # A release's rehearsal on a copy of production's data (Rehearse,
   # controller/host/rehearse.go): root's installed hq-host verifies the
@@ -193,14 +192,11 @@ jobs:
     permissions:
       # To pull the image, as Deploy does.
       packages: read
-    outputs:
-      verdict: ${{ steps.rehearse.outputs.verdict }}
-      failed: ${{ steps.rehearse.outputs.failed }}
     steps:
       - name: Rehearse the image on a copy of production's data
-        id: rehearse
-        # Verdict words its verdict's lines, since this runner keeps no
-        # checkout. One refused before it rehearsed says why in this log.
+        # Its summary is for whoever is asked to approve: what each check
+        # found, as hq-host prints it. One refused before it rehearsed says why
+        # in this log.
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REGISTRY_USER: ${{ github.actor }}
@@ -211,39 +207,20 @@ jobs:
           printf '%s\n%s\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" \
             | sudo /usr/local/lib/severino-hq/deploy/bin/hq-host rehearse "$IMAGE" | tee "$RUNNER_TEMP/verdict" || status=$?
           {
-            echo "verdict=$(grep -m 1 '^Rehearsal: ' "$RUNNER_TEMP/verdict" || true)"
-            echo "failed=$(grep -m 1 '^Failed: ' "$RUNNER_TEMP/verdict" || true)"
-          } >> "$GITHUB_OUTPUT"
-          exit "$status"
-
-  verdict:
-    name: Rehearsal result
-    needs: [resolve, rehearse]
-    # Whatever the rehearsal did, for whoever is asked to approve.
-    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: *production-module
-      - name: Say what the rehearsal found and what approving does
-        env:
-          VERDICT: ${{ needs.rehearse.outputs.verdict }}
-          FAILED: ${{ needs.rehearse.outputs.failed }}
-          IMAGE: ${{ needs.resolve.outputs.image }}
-        run: |
-          set -euo pipefail
-          {
-            python3 -m tools.pipeline.production rehearsed
-            printf '\n%s\n' "Image: \`$IMAGE\`"
+            if [ "$status" = 0 ]; then
+              echo "**Passed on a copy of production's data.** Approving restarts HQ on this release."
+            else
+              echo "**Did not pass on a copy of production's data.** Approving rehearses it again, and a check that still fails stops the deploy with production as it was."
+            fi
+            echo
+            # Indented, which Markdown shows as it is.
+            sed -n '/^Rehearsal: /s/ /\n/gp; /^Failed: /p' "$RUNNER_TEMP/verdict" | sed 's/^/    /'
           } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
   approve:
     name: Approve
-    needs: [resolve, rehearse, verdict]
+    needs: [resolve, rehearse]
     # Resolve's success, never one of its outputs, which a failed one leaves too:
     # nobody is asked to approve a release with no deployment to move.
     if: ${{ !cancelled() && needs.resolve.result == 'success' }}
@@ -456,19 +433,68 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The inbound-events Worker (worker/), from the commit production runs:
+  # worker:deploy refuses any other, and with --if-changed deploys nothing when
+  # Cloudflare serves a version from a commit with the same Worker files.
+  # Re-running this job alone deploys the Worker alone.
   worker:
     name: Events Worker
     needs: report
     # Only a release now live moves what production runs. Report's own success
     # is what counts, since it runs whatever became of the deploy's job.
     if: always() && needs.report.result == 'success' && needs.report.outputs.production == 'release'
-    uses: ./.github/workflows/deploy-worker.yml
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    # Main's alone, with no reviewer: the release's approval is the approval, and
+    # a Worker deploy takes nothing down. The account and the hostname grant
+    # nothing, and are secrets so that GitHub masks them in this public log. The
+    # Worker's own secrets are set on it once (docs/Security.md).
+    environment:
+      name: inbound-worker
+      deployment: false
+    # One at a time; a newer one waiting takes the place of an older.
+    concurrency:
+      group: deploy-worker
+      cancel-in-progress: false
     permissions:
       contents: read
+      # To read the commit production runs.
       deployments: read
-    # Named, since only the called workflow's job holds the inbound-worker
-    # environment they live on.
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      HQ_INBOUND_HOSTNAME: ${{ secrets.HQ_INBOUND_HOSTNAME }}
+    env:
+      # node and the npm it carries, which install and run the pinned wrangler.
+      MISE_ENABLE_TOOLS: node
+      # No package install script runs in a job that holds a secret.
+      npm_config_ignore_scripts: "true"
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Every commit's trees without their files' contents, so --if-changed
+      # can compare this commit with the one Cloudflare's version came from.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Check out the commit production runs
+        run: |
+          set -euo pipefail
+          commit=$(python3 -m tools.pipeline.production running)
+          git switch --quiet --detach "$commit"
+      - name: Install the pinned node
+        uses: ./.github/actions/host-tool
+        with:
+          host: .
+          tool: node
+      - name: Deploy the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          HQ_INBOUND_HOSTNAME: ${{ secrets.HQ_INBOUND_HOSTNAME }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN$CLOUDFLARE_ACCOUNT_ID$HQ_INBOUND_HOSTNAME" ]; then
+            echo "::notice title=No Worker deployed::The inbound-events Worker is not set up here: docs/Provider-Events.md."
+            exit 0
+          fi
+          mise run worker:deploy --if-changed
+          echo "Cloudflare serves the Worker of the commit production runs, deployed now or by an earlier release with the same Worker files." >> "$GITHUB_STEP_SUMMARY"

@@ -191,8 +191,8 @@ the plain mark and no About control or dialog
 
 `.github/workflows/demo.yml`, on each push to `main`, every Monday (so the
 saved date and every age on the pages stay current while nothing lands), and
-by hand (`workflow_dispatch`): runs `browser:demo` and uploads the folder it
-checked to GitHub Pages. The custom domain is set in the
+by hand (`workflow_dispatch`): builds the demo and uploads it to GitHub Pages.
+`browser:demo` checked it on the pull request. The custom domain is set in the
 repository's Pages settings. `demo/` is not copied into the Docker image.
 
 ## Files

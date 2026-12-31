@@ -18,6 +18,7 @@ from .tone import Tone
 from .ui import counted
 lazy from .inbound_events import channel_standing, events_worker
 lazy from .routes import reverse
+lazy from .web_addresses import web_url
 
 RULE = "event-channel-silent"
 BEHIND = "events-worker-behind"
@@ -52,6 +53,7 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
     if not worker.behind or worker.deploying:
         return ()
     subject = estate.connections.get(worker.connection_ref, "")
+    run = web_url(worker.release_run.url) if worker.release_run else ""
     return (
         Finding(
             subject=subject,
@@ -64,14 +66,7 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
                     for number, tag in worker.versions
                 ),
             ),
-            steps=(
-                ByHand(
-                    "Deploy Worker",
-                    "gh workflow run deploy-worker.yml --ref main",
-                    Why.NO_COMMAND,
-                ),
-            ),
-            primary=opens("Open events", reverse("control_plane:events")),
+            primary=opens("Open Deploy run", run) if run else opens("Open events", reverse("control_plane:events")),
             observed_at=worker.standing.sight.observed_at,
         ),
     )
@@ -129,8 +124,8 @@ RULES: tuple[FindingRule, ...] = (
         claim="The Events Worker is out of date",
         remedy=Yours(
             Do(
-                "Run Deploy Worker, which deploys the commit production runs.",
-                label="Deploy Worker",
+                "Re-run the Events Worker job of the Deploy run that put this release live. GitHub offers it for 30 days, and deploying the release again runs it after that.",
+                label="Re-run job",
             )
         ),
         clears="the deployed Events Worker has HQ's routes",

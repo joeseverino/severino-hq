@@ -252,7 +252,7 @@ def _failed_check(rehearsal: HostRehearsalRecord) -> str:
     """The first check that failed ``rehearsal`` and what it found."""
 
     failed = (each for each in rehearsal.checks if not each.held)
-    return next((f"{CHECKS[each.name].title}: {lower_first(found(each.outcome))}" for each in failed), "")
+    return next((f"{CHECKS[each.name]}: {lower_first(found(each.outcome))}" for each in failed), "")
 
 
 def _rehearse(deploy: Deploy) -> Read | None:
@@ -270,7 +270,7 @@ def _rehearse(deploy: Deploy) -> Read | None:
         # asked for holds nothing back, and a deploy that ended without one never rehearsed.
         return None if release.awaiting or release.ended or not reads_whole((REHEARSAL_KIND,)) else WAITING
     parts = tuple(
-        Step(CHECKS[each.name].title, Standing(DONE if each.held else FAILED, word=found(each.outcome)), by=HOST)
+        Step(CHECKS[each.name], Standing(DONE if each.held else FAILED, word=found(each.outcome)), by=HOST)
         for each in rehearsal.checks
     )
     result = rehearsal.result

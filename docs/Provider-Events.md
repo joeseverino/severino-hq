@@ -38,7 +38,7 @@ and item names for you to fill in.
    ```
 
 3. Create the `inbound-worker` environment, deploying from `main` alone, and
-   give it the token, the account and the hostname. Deploy Worker runs there
+   give it the token, the account and the hostname. Deploy's Events Worker job runs there
    once each release is live, and deploys nothing until they are set:
 
    ```sh

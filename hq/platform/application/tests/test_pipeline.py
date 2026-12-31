@@ -191,7 +191,7 @@ class BrowserInstallTests(SimpleTestCase):
                 codename = codenames[job["runs-on"]]
                 image = f"mcr.microsoft.com/playwright/python:v{locked_version('playwright')}-{codename}"
                 self.assertRegex(container_image(job), rf"^{re.escape(image)}@sha256:[0-9a-f]{{64}}$")
-        self.assertGreater(checked, 1)
+        self.assertTrue(checked)
 
 
 def toolchain() -> dict[str, str]:

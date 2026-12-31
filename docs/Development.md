@@ -272,11 +272,6 @@ work is done its last run is the proof the merge promotes
 A merge runs no gate again: Deploy signs the images its pull request proved, and
 refuses a tree none did.
 
-Selection by GitHub's `on.pull_request.paths` gates a whole workflow, never a
-job, and a required check whose workflow never starts holds the merge, so it
-cannot serve Ready. A path-filter action would restate the paths the tasks
-already declare.
-
 `mise run check` answers "will the pipeline accept it?" and keeps going past a
 failure to name every gate that failed.
 
