@@ -79,13 +79,15 @@ def a_task(name: str, tasks: set[str]) -> bool:
     return any(pattern.fullmatch(task) for task in tasks)
 
 
-# The jobs that run no gate of their own: the proof a push stands on, the legs
-# a pull request runs, the cache writer, the composition and the two verdicts.
-NOT_TASK_JOBS = {"proven", "legs", "caches", "compose", "ready", "release", "start-deploy"}
-# A second job of a task: a pull request's image, verified from the registry
-# beside its composition, the browser legs on macOS, the report of what a pull request draws differently, the verdict over every browser leg's findings, and
-# Compose's checks of the extensions, whose history the scan reads, and the weekly search for new workflow orders.
+# The jobs that run no gate of their own: the production image, its signing and the verdict.
+NOT_TASK_JOBS = {"compose", "sign", "ready"}
+# A second job of a task: the generated API cases, a pull request's image,
+# verified from the registry beside its composition, the browser legs on macOS,
+# the report of what a pull request draws differently, the verdict over every
+# browser leg's findings, the checks of the extensions, whose history the scan
+# reads, and the weekly search for new workflow orders.
 SECOND_JOBS = {
+    "api-properties": "test",
     "build-verify": "build",
     "browser-macos": "browser",
     "browser-changes": "browser",

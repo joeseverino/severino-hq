@@ -13,6 +13,7 @@
   "minimumReleaseAge": "7 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "prConcurrentLimit": 3,
+  "rebaseWhen": "conflicted",
   "labels": ["dependencies"],
   "automerge": false,
   "rangeStrategy": "pin",

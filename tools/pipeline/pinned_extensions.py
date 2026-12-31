@@ -134,8 +134,8 @@ def tell_newer(commit: str) -> int:
     try:
         head = newer(commit, repository, os.environ["EXTENSIONS_DEPLOY_KEY"])
     except subprocess.CalledProcessError:
-        # git's reason names the repository, and Compose seals the same one.
-        print("::error title=Extensions not read::The extensions' main was not fetched. Compose's Extensions job"
+        # git's reason names the repository, and Check extensions seals the same one.
+        print("::error title=Extensions not read::The extensions' main was not fetched. CI's Check extensions job"
               " reads them by the same key and seals the reason.")  # fmt: skip
         return 1
     if head:

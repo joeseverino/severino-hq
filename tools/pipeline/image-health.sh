@@ -10,7 +10,7 @@
 # Exits non-zero if it never reports healthy, with the container's last log
 # lines: printed, or written to WITHHELD_DIR when that is set, because the
 # composed image's logs describe the extensions and the Actions log is public.
-# Used for the host image (CI) and the composed image (Compose), so both are
+# Used for the host image and the composed image, so both are
 # held to the same check.
 #
 # With UPGRADE_FROM naming the release IMAGE follows, it is an upgrade. That

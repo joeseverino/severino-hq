@@ -1590,14 +1590,15 @@ URLs, which are public and name the account.
 
 ## What a host installs
 
-Root runs an image only where its signature says the release's gates passed: Lint,
-Test, Browser, Build and Compose's own, on `main` or on the pull request that
-proved the same tree: the one whose run signed each image at a merge commit
-with that tree, which the signature's certificate says and no label on the
-image can. The Build job, which can push an image, installs none of the
-development packages and reads no layer cache. Code scanning holds the merge before them. Compose's
-Sign job on `main` is the one signer of a release, the public image and the
-composition alike. It runs after the gates, and it builds and runs nothing.
+Root runs an image only where its signature says the release's gates passed on
+the pull request that proved the same tree: the one whose run signed each image
+at a merge commit with that tree, which the signature's certificate says and no
+label on the image can. The job that builds and pushes the public image installs
+none of the development packages and reads no layer cache. Sign (`compose.yml`)
+on `main` is the one signer of a release, the public image and the composition
+alike. It signs only what such a pull request proved, and it builds and runs
+nothing. Deploy's run restores and saves no cache (`cache-mode: none`), so its
+jobs on the self-hosted runner can leave nothing a pull request would restore.
 `hq-host` holds an image to that signer and to the names a release has
 (`signer` and `images` in `deploy/outcomes.json`), for one repository, compiled
 into it (`controller/host/deploy.go`).
@@ -1606,7 +1607,7 @@ into it (`controller/host/deploy.go`).
 | --- | --- |
 | Another repository's image | the image's name, and the certificate's workflow and repository, must be the source's |
 | A pull request's or a branch's image | the certificate's workflow ref and its run's ref must both be `refs/heads/main` |
-| An image of a commit whose gates failed | only Sign holds an identity to sign with, and on `main` it waits for those gates |
+| An image of a commit whose gates failed | only Sign holds an identity to sign with, and on `main` it signs only what a pull request whose Ready passed built |
 | A tag moved between the check and the run | root takes a digest, never a tag, and starts containers with `--pull never` |
 | Another worker image | its digest is in the signed image, and its own signature is checked before it is pulled |
 | An older release, whose faults a later one fixed | the creation time in the image's configuration, which its digest covers, may not be before the running release's |
@@ -1696,7 +1697,7 @@ nothing leaked.
       `/tmp`, its own spool volume and `/run/hq-web`, the directory it is
       handed HQ's port through.
 - [ ] The public image and the composition are cosign-signed by this
-      repository's Compose workflow on `main`, the composition is built on the
+      repository's `compose.yml` on `main`, the composition is built on the
       host image its own run built, by digest, and the deploy verifies the image
       before recreating the container.
 - [ ] `SEVERINO_DATABASE_PATH`, `SEVERINO_MEDIA_ROOT`, `SEVERINO_EXPORTS_ROOT`

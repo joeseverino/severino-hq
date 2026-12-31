@@ -15,7 +15,7 @@ Where every pin lives, and how to move one.
 | Hosted runner image | each workflow's `runs-on`, a versioned label | `lint:workflows`, arbitre's `mutable-runner-label` |
 | The Python release | [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | `PythonVersionTests` |
 | cosign, on the host, and in every workflow | `mise.toml`, checksums in `mise.lock`; the host's verifier, `controller/host/verifier.gen.go`, is generated from that lock's linux-x64 entry | `lint:controller`, which fails a stale `verifier.gen.go`; `hq-host install` checks the download against its digest |
-| The extensions, by one commit of their repository | `composition/extensions.json` | Compose, which builds that commit ([Composition](Plugins.md#composition)) |
+| The extensions, by one commit of their repository | `composition/extensions.json` | CI, which builds that commit ([Composition](Plugins.md#composition)) |
 | The API reference bundle | `static/vendor/scalar/standalone.js`, version and SHA-256 in `UPSTREAM` | a test |
 
 A plain `uv sync` installs the runtime dependencies and the groups
@@ -80,7 +80,7 @@ change `version:` in `static/vendor/scalar/UPSTREAM` and run
 to their jobs:
 
 - `uv audit` against `uv.lock`, every group included. It alone reports a
-  package's adverse status, deprecated or quarantined. Compose
+  package's adverse status, deprecated or quarantined. CI
   audits each extension's lock through the same script where the pin moves,
   with uv alone.
 - osv-scanner against every lockfile git tracks: each `uv.lock`, each

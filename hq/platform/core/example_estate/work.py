@@ -1082,15 +1082,15 @@ def deploying(state: str) -> None:
 
     run = "https://github.com/example/hq/actions/runs/4101"
     held = amend(REPOSITORY_KIND, change=lambda record: {**unheld(record), **_composed(record, state)})
-    if state == "failed":
-        # HQ's main fails on the composing run, as GitHub reads the run on its head.
+    if state == "ended":
+        # HQ's main fails on the run that signed nothing, as GitHub reads the run on its head.
         (hq,) = (record for record in held if record["repository"] == "example/hq")
-        failed = {"name": "CI", "url": run, "status": "completed", "conclusion": "failure", "branch": "main"}
+        failed = {"name": "Deploy", "url": run, "status": "completed", "conclusion": "failure", "branch": "main"}
         named = {"connection_ref": hq["connection_ref"], "repository": hq["repository"], "sha": hq["head"]["sha"]}
         amend(WORKFLOW_RUN_KIND, {**named, **failed})
     if not state:
         return
-    stage = {"running": "CI run 4101 is running", "failed": "CI run 4101 failed"}[state]
+    stage = {"running": "Deploy run 4101 is running", "ended": "Deploy run 4101 ended without deploying it"}[state]
     pinned, running = hexed("pinned", "example.alpha", length=40), hexed("running", "example.alpha", length=40)
     extension = {
         "plugin": "example.alpha",
@@ -1116,10 +1116,10 @@ def deploying(state: str) -> None:
 
 
 def _composed(record, state: str) -> dict:
-    """HQ's main as its composing run left it: its checks failing once that
+    """HQ's main as its Deploy run left it: its checks failing once that
     run failed; any other repository as it is."""
 
-    if state != "failed" or record["repository"] != "example/hq":
+    if state != "ended" or record["repository"] != "example/hq":
         return {}
     # Its log ends on the suite's teardown, and its check run's annotations say what failed.
     failure = {

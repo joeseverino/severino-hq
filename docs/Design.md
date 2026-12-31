@@ -40,7 +40,7 @@ see break: content past the page's edge, cut or out of reach, one thing drawn
 over another, an accessibility or focus failure, a color too faint to read, a
 control too small or unlabeled, the page jumping under a press, a page error.
 What looks imperfect and loses nothing (where a line wraps, a stray word, a
-frame short of its box) has no check: the Browser changes job draws every
+frame short of its box) has no check: the Visual changes job draws every
 page and catalog entry before and after a change, and a person reads what
 moved. Alignment, evenness, placement and proportion are taste, held by
 review and by looking (`mise run dev:look`), never by a number;

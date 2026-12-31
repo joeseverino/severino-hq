@@ -57,8 +57,3 @@ class PipelineReportTests(SimpleTestCase):
 
         self.assertEqual(hosting, ["deploy.yml"])
         self.assertNotIn("pull_request", triggers)
-
-    def test_the_release_starts_the_deploy_of_the_commit_it_proved(self):
-        ci = self.read(".github", "workflows", "ci.yml")
-        self.assertIn("gh workflow run deploy.yml", ci)
-        self.assertIn('-f commit="$GITHUB_SHA"', ci)

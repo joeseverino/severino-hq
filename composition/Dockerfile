@@ -2,7 +2,7 @@
 #
 # One image carries N extensions, so deploying one never replaces another.
 #
-# Compose builds each wheel from the pinned commit and writes the lock that
+# CI builds each wheel from the pinned commit and writes the lock that
 # names them, before it invokes this build. The runtime refuses to boot unless
 # the lock exactly matches the enabled set.
 
@@ -27,7 +27,7 @@ RUN mise install uv ast-grep typos \
 FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS installer-base
 COPY --from=tools /opt/bin/uv /usr/local/bin/uv
 # The extension check's scan and spelling check of a package's source
-# (tools/pipeline/check-plugin.sh), which Compose runs in this base. The
+# (tools/pipeline/check-plugin.sh), which CI runs in this base. The
 # installer stage after it ships only /install, so the runtime never holds them.
 COPY --from=tools /opt/bin/ast-grep /opt/bin/typos /usr/local/bin/
 # Every wheel an installer of this base installs carries its bytecode, as the

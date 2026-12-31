@@ -6,21 +6,26 @@ work as oneshot units beside it. A merge to `main` reaches that host through
 two workflow runs and one approval. Nothing on the host is built there or read
 from a checkout.
 
-![How changes reach HQ: a pull request, whose tree pins the extensions' commit, is checked and composed; its merge promotes the signed composition; Deploy rehearses it on a copy of production's data, waits for approval, and the self-hosted runner hands it to hq-host on the host](diagrams/changes-reach-hq.png)
-
-<sup>Source: [`docs/diagrams/changes-reach-hq.mmd`](diagrams/changes-reach-hq.mmd), pre-rendered with [`diagram`](https://github.com/joeseverino/tools/tree/main/lib/diagram).</sup>
+```mermaid
+flowchart LR
+  pr["Pull request: checks, images built, tested and signed as its own"] --> sign["Merge: Sign signs those images as main's"]
+  sign --> rehearse["Rehearse on a copy of production's data"]
+  rehearse --> approve["A person approves"]
+  approve --> deploy["hq-host deploys, or rolls back if unhealthy"]
+```
 
 ## The pipeline
 
-CI starts Deploy, naming the commit, so nothing waits on a schedule. Only a push
+A merge starts Deploy itself, so nothing waits on a schedule. Only a push
 to `main` makes a release, and one merge makes one: a merge in the extensions'
 repository starts nothing here.
 
 | Workflow | Started by | Does |
 | :--- | :--- | :--- |
-| **CI** (`ci.yml`) | every pull request, a draft included, and push to `main` ([What a pull request runs](Development.md#what-a-pull-request-runs)) | Lint, Test, Browser, Scan and Build (build and publish the host image and the automation worker's image it pins, signing neither), each running the task of its name, and Build verify, which checks the images Build published. On a pull request, the composition runs beside them, then **Ready**, which passes only when every job did. On `main`, **Release** composes HQ and signs its images once they passed, and **Start Deploy** hands Deploy the commit |
-| **Compose** (`compose.yml`) | CI, as a job of its run: on a pull request, and on `main` as Release | the host image plus every extension its tree pins, verified as one application, then every image of the run signed: the worker's, the host image and the composition, as the pull request's, which no deploy accepts, or as `main`'s, each with its SBOM attested and then tagged ([Composition](Plugins.md#composition)) |
-| **Deploy** (`deploy.yml`) | CI's Start Deploy; a person, to redeploy or roll back | rehearses the release on the self-hosted runner ([A rehearsal before approval](#a-rehearsal-before-approval)), waits for approval in the `production` environment, then deploys it there |
+| **CI** (`ci.yml`) | every pull request, a draft included ([What a pull request runs](Development.md#what-a-pull-request-runs)) | Lint, Test, API properties, Browser and Scan; Build public image, which publishes the host image and the automation worker's image it pins, and Install check, which installs them; Check extensions and Production image, the host image plus every extension its tree pins, verified as one application ([Composition](Plugins.md#composition)); Sign, which signs all three as the pull request's, which no deploy accepts; then **Ready**, which passes only when every job did |
+| **Deploy** (`deploy.yml`) | a merge to `main`; a person, to redeploy or roll back | signs the merge's images ([Checked once](#checked-once)), rehearses the release on the self-hosted runner ([A rehearsal before approval](#a-rehearsal-before-approval)), waits for approval in the `production` environment, then deploys it there |
+| **Sign** (`compose.yml`) | CI and Deploy, as a job of each | the one job that holds a signing identity: signs a release's three images, and on `main` attests each one's SBOM and then names it for the commit |
+| **Scan and caches** (`main.yml`) | a merge to `main` | the code scanning a pull request's is compared with, and the caches its jobs restore |
 | **Deploy Worker** (`deploy-worker.yml`) | Deploy, once a release or a rollback is live; a person | deploys the inbound-events Worker from the commit production runs, in the `inbound-worker` environment, or nothing when the Worker Cloudflare serves came from a commit with the same Worker files |
 
 The Worker follows the release rather than the merge, so it never serves a
@@ -40,7 +45,7 @@ lower case, and `hq-host` deploys either (`images` in
 - the composition, `ghcr.io/OWNER/REPO/composition`, which is that image with
   the extensions.
 
-On `main`, once every gate passed, Compose's Sign job signs them, attests
+On `main`, once a pull request proved the merge, Sign signs them, attests
 their SBOMs, and only then tags each with its full commit.
 
 Publish (`publish.yml`), run by hand when a version is worth offering to other
@@ -64,15 +69,15 @@ To withdraw a release, delete it and leave its tag: GitHub takes no release at
 [a tag an immutable one had](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases),
 and the next version is counted past it.
 
-The `sha-` tags name what a run built, which says nothing of
-whether it passed. How Compose fetches, checks and assembles the extensions is in
+The `pr-` tags name what a pull request built, which says nothing of
+whether it passed. How CI fetches, checks and assembles the extensions is in
 [Extensions](Plugins.md#composition). It stamps the released commit into the image
 (`SEVERINO_HQ_REVISION`), so production reports the commit it runs.
 
 Each release also pins the automation worker's image, the Dockerfile's
 `runner` stage (`ghcr.io/OWNER/REPO/runner`). Build builds and pushes it first
 and writes the digest the push reported to `/app/deploy/automation/image`, the
-host image's last layer, which the composition inherits. Compose scans the
+host image's last layer, which the composition inherits. CI scans the
 worker's image with `mise run image:trivy`, and signs it first, so no signed
 image pins an unsigned one. The release's `hq-host release` checks that
 signature before it pulls the worker image, and refuses a pin that is not the source's signed runner image by
@@ -159,7 +164,7 @@ that cannot, and proves the previous one serves again on its own schema.
 
 A release's migrations meet data before it merges, as GitLab's migration
 pipeline runs them on a production-like clone. `image:verify:upgrade`, one of
-the checks `mise run build` runs (CI's Build verify job), pulls the
+the checks `mise run build` runs (CI's Install check), pulls the
 host image of the commit production runs (`tools/pipeline/production.py
 running`). That release migrates a new volume and seeds it with the bench's
 synthetic records at the bench tests' small scale (`manage.py seed scale
@@ -173,26 +178,29 @@ drill.
 
 ### Checked once
 
-When a pull request merges, the push to `main` asks
-`tools/pipeline/proven-on-pr.sh` whether the pull request already proved it.
-That takes three things: its last CI run passed; the merge commit that run
-built has the pushed commit's tree; and Compose signed its host image, worker
-image and composition at that commit, as each signature's certificate says. An
-image an earlier run of the pull request signed names another commit, and is
-not promoted. With all three, Build puts
-the first two under the commit's `sha-` tag by digest, Release promotes the
-public image and the composition, and Lint, Test and Browser are skipped. A leg
-that run left out is one its change cannot reach ([What a pull request
-runs](Development.md#what-a-pull-request-runs)). Short of all three, every gate
-runs again, the extensions' checks among them, and HQ is composed in full.
+When a pull request merges, Deploy's first job, Sign, asks
+`tools/pipeline/proven-on-pr.sh` for the images the pull request proved.
+That takes three things: Ready passed in its last CI run; the merge commit that
+run built has the pushed commit's tree; and `compose.yml` signed its host image,
+worker image and composition at that commit, as each signature's certificate
+says. An image an earlier run of the pull request signed names another commit,
+and is not taken. Short of all three the job fails, and nothing of that commit
+is signed or deployed. The ruleset's **Require branches to be up to date before
+merging** keeps a merge's tree the one its pull request tested. A commit that
+missed it reaches production with the next pull request merged current with
+`main`.
+
+A fork's pull request reads no secret, so its images are not built and its merge
+would be refused here. A maintainer pushes its branch to this repository and
+merges that pull request instead.
 
 The tree names everything a composition is made of, the extensions' commit
 among it, so the proof of the tree is the proof of the composition. The pull
-request pushed it as `composition:pr-<head>` once its suite, boot and scan
-passed, and signed it once the extensions' checks had too, as the pull
-request's (`compose.yml@refs/pull/<number>/merge`, which `hq-host deploy`
-refuses). Release signs and attests that manifest as main's, and puts it, byte
-for byte, under `composition:<commit>`, as it does the public image: no build,
+request pushed its images under `pr-<head>` tags and signed them once every
+check of theirs had passed, as the pull request's
+(`compose.yml@refs/pull/<number>/merge`, which `hq-host deploy`
+refuses). On `main`, Sign signs and attests those manifests as main's, and puts
+the public image and the composition, byte for byte, under `<commit>`: no build,
 suite, boot or scan. This follows promotion by digest as SLSA frames it: the
 artifact verified is the one released, its provenance checked before it is
 promoted, as GitHub's merge queue holds a merge to the tree it tested.
@@ -209,8 +217,8 @@ GitHub's own records say it:
 - **Ready** on a pull request is the one check the `main` ruleset requires,
   expected from GitHub Actions. It fails when a job it needs did not pass, and
   its summary names each job that did not.
-- A **deployment** to the `production` environment, on the commit Deploy was
-  handed: *queued* while it waits for approval, *in progress* once approved,
+- A **deployment** to the `production` environment, on the commit Deploy
+  takes: *queued* while it waits for approval, *in progress* once approved,
   then its outcome ([Deployment outcomes](#deployment-outcomes)). GitHub shows
   it on the commit, the merged pull request and the environment's page.
 - **Severino HQ · Production** on the extensions' commit `main` pins: opened and
@@ -241,14 +249,14 @@ the run shows the deploy step began:
 The run's page says what a person needs before approving, in this order: what
 the release changes in what production runs, by the pull requests it brings or
 takes back, with the comparison; and whether it passed its rehearsal, with each
-failed check. The rest is folded. Resolve and Verdict
-write it (`tools/pipeline/production.py`), and each check's words are the ones
+failed check. The rest is folded. Deploy's
+`resolve` and `verdict` jobs write it (`tools/pipeline/production.py`), and each check's words are the ones
 HQ's Rehearsal step shows (`hq/platform/application/rehearsal_words.py`).
 
 Once a release is live the page also gives the `cosign verify` command for the
 image it deployed.
 
-Resolve records the deployment itself: the environment's job sets
+Deploy records the deployment itself: the environment's job sets
 `deployment: false`, since the deployment GitHub would record names the
 commit `main` was at when the run started and succeeds once approved.
 
@@ -294,9 +302,9 @@ Every log is public, so each failure is reported at two levels:
 | Fuzz's `failure-logs-fuzz` artifact | each input that failed, at its path under `controller/` | public, as the inputs are |
 | the host, `/var/log/severino-hq/` | the pull, sync, install and failed-health output, root-only | the host's own detail |
 
-Compose writes what it withholds to `WITHHELD_DIR`;
+CI writes what it withholds to `WITHHELD_DIR`;
 `tools/pipeline/seal-failure-logs.sh` encrypts it with [age](https://age-encryption.org)
-to `FAILURE_LOG_RECIPIENT` in [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env),
+to the key in [`tools/pipeline/failure-log-recipients.txt`](../tools/pipeline/failure-log-recipients.txt),
 and to the repository variable `FAILURE_LOG_CONTROLLER_RECIPIENT` where it is
 set. A repository that names no extensions has nothing private to withhold, so its
 job's own log shows it instead. `mise run failure-logs RUN_ID` opens a sealed
@@ -343,7 +351,7 @@ for only what it does:
 | Who | Holds the key as | Asks for |
 | :--- | :--- | :--- |
 | the controller | an SSH Key item in the vault, rendered for openssl only | what each read or report needs; Contents and Pull requests write on one repository to merge a pull request you approved |
-| CI's Start Deploy; Deploy's Resolve and Report; Release; HQ Edge; Renovate | `HQ_APP_KEY` and `HQ_APP_CLIENT_ID` on the `hq-app` environment, `main` only | Actions write to start Deploy; Deployments write to say where a release stands; Contents write to make a release, and for Release Workflows write, which GitHub asks of a tag on a commit whose workflows are not main's; what an update's pull request takes |
+| Deploy, to find the image and record the outcome; Publish; HQ Edge; Renovate | `HQ_APP_KEY` and `HQ_APP_CLIENT_ID` on the `hq-app` environment, `main` only | Deployments write to say where a release stands; Contents write to make a release, and for Publish Workflows write, which GitHub asks of a tag on a commit whose workflows are not main's; what an update's pull request takes |
 | Deploy's Approve | the same two on `production`, `main` only, once it is approved | Deployments write |
 
 Every use under one installation shares its hourly allowance. The controller
@@ -709,7 +717,7 @@ account no name. Anything unattended is then taken for the runner.
 `hq-host deploy` then:
 
 1. Refuses anything but a digest-pinned reference to one of the source's two
-   images, and verifies its signature as root, against the Compose workflow on `main` and
+   images, and verifies its signature as root, against `compose.yml` on `main` and
    the run that called it (`Source.Signed` in `controller/host/deploy.go`, the
    one copy of that identity). The certificate of a reusable workflow names the
    file and the ref it was called at, whoever called it, so root also asks for
@@ -1049,7 +1057,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_TEST_LEAK_LEDGER` | development | the file parallel test workers record leaked resources in |
 | `HQ_TEST_STALL_SECONDS` | development | seconds a test process may go without progress before it prints what it is running, every stack and the browser's log, and fails that test; 300 when unset, `0` turns it off |
 | `HQ_BROWSER_ENGINE` | development | the engine a run of browser tests draws in, installed as the run starts: `webkit` by default, or `chromium` |
-| `HQ_BROWSER_FINDINGS` | development | the folder a share of CI's browser run writes its findings to, which the Browser verdict job reads; unset, the run fails on its own findings; set by CI |
+| `HQ_BROWSER_FINDINGS` | development | the folder a share of CI's browser run writes its findings to, which the Browser results job reads; unset, the run fails on its own findings; set by CI |
 | `HYPOTHESIS_PROFILE` | development | the Hypothesis profile every property runs under: `dev` by default, `ci` where Hypothesis detects CI, `search` for new examples each run, which the weekly Fuzz workflow sets |
 | `HQ_HEAVY` | development | `github` leaves the longest test runs to GitHub; set in `mise.local.toml` on a small machine, and unset they run |
 | `HQ_RUN_HEAVY` | development | `1` runs the longest tests even where `HQ_HEAVY` is `github`; set by `test --yes` and by `check` |
@@ -1569,7 +1577,7 @@ you sign in; the audit log records the sign-in.
 | 502 from the proxy | nothing holds `127.0.0.1:8000`: `systemctl status severino-hq-web.socket` |
 | the web unit stays `activating` | the environment has not rendered: `journalctl -u severino-hq-secrets.service` |
 | CSRF errors on sign-in | `address` in `host.json` is not the address in the browser, or the proxy's address is not in `SEVERINO_TRUSTED_PROXIES`, so HQ does not believe its `X-Forwarded-Proto` |
-| Compose fails in "Fetch the pinned extensions" | no commit of the extensions' repository is the one `composition/extensions.json` pins (its branch was never pushed), or `EXTENSIONS_DEPLOY_KEY` is not set |
+| CI fails in "Fetch the pinned extensions" | no commit of the extensions' repository is the one `composition/extensions.json` pins (its branch was never pushed), or `EXTENSIONS_DEPLOY_KEY` is not set |
 | an extension merged and nothing deployed | the host's `main` does not pin its commit: `mise run extensions:pin` in a host pull request |
 | the Deploy step failed | the deployment's description says what production runs: the previous image, or unknown when the rollback failed too or the deploy was interrupted after hq-host began; the detail is in `/var/log/severino-hq/` on the host |
 | a deploy refuses an image that drops an extension | the composition does not say it was meant: name the extension in `retired.json` in the extensions' repository and pin that commit, or restore it |

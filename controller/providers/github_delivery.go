@@ -20,8 +20,8 @@ import (
 
 // Continuous delivery: the extensions' commit main pins runs in production.
 // The running image's lock says which commit of each extension production
-// runs; the repository's main says which one it pins, and GitHub which CI or
-// Deploy run started after that. Each stage is worded on its own,
+// runs; the repository's main says which one it pins, and GitHub which Deploy
+// run started after that. Each stage is worded on its own,
 // so each new stage is a new reconcile and the same stage is never acted on
 // twice. HQ starts nothing here: it reports each stage as a check run on the
 // extension's commit, and comments once on the merged pull request once
@@ -31,9 +31,8 @@ const (
 	githubCheckName = "Severino HQ · Production"
 	// githubPin is where a tree pins the extensions' commit.
 	githubPin = "composition/extensions.json"
-	// A merge's way to production: CI composes it, then Deploy rehearses it,
-	// waits for approval and hands it to the host.
-	githubCI            = ".github/workflows/ci.yml"
+	// A merge's way to production: Deploy signs what its pull request composed,
+	// rehearses it, waits for approval and hands it to the host.
 	githubDeploy        = ".github/workflows/deploy.yml"
 	githubDeliveryMark  = "<!-- severino-hq-delivery:%s -->"
 	githubPipelinePage  = 20
@@ -87,7 +86,7 @@ func (r *Registry) composition() Composition {
 // extensionDelivery is how far one extension's pinned commit is from production.
 type extensionDelivery struct {
 	plugin, repository, running, pinned string
-	// run is the newest CI or Deploy run that started since main pinned it.
+	// run is the newest Deploy run that started since main pinned it.
 	run *githubapi.WorkflowRun
 	// unreported is HQ's check run on the running commit while it does not yet
 	// say so: still open, or closed as not delivered before the new image.
@@ -103,24 +102,22 @@ const (
 	stageStarting = "not_started"
 	stageWaiting  = "waiting"
 	stageRunning  = "running"
-	stageFailed   = "failed"
-	// stageEnded is a Deploy run that ended without deploying: turned down by
-	// its reviewer or failed, which only the deployment it recorded tells apart.
+	// stageEnded is a run that ended without deploying: turned down by its
+	// reviewer or failed, which only the deployment it recorded, if it did,
+	// tells apart.
 	stageEnded = "ended"
 )
 
 // stage is where the delivery stands, and in words; the check run and the
 // condition follow it. A run that ended in success while production still
-// reads behind is between steps: CI has not yet started its deploy, or
-// production has not been read since it. One canceled made way for a newer
-// merge, whose tree holds its own, so it is no failure either. So only a run
-// that ended otherwise has failed, and a next step that never comes stalls in HQ.
+// reads behind is not yet read since. One canceled made way for a newer merge,
+// whose tree holds its own, so it is no failure either.
 func (e extensionDelivery) stage() (state, words string) {
 	run := e.run
 	if run == nil {
 		return stageStarting, "No deploy has started"
 	}
-	which := cmp.Or(run.Name, "CI") + " run " + strconv.Itoa(run.ID)
+	which := cmp.Or(run.Name, "Deploy") + " run " + strconv.Itoa(run.ID)
 	switch {
 	case run.Status == "waiting":
 		return stageWaiting, which + " is waiting for approval"
@@ -133,18 +130,7 @@ func (e extensionDelivery) stage() (state, words string) {
 	case "cancelled":
 		return stageStarting, which + " made way for a newer one"
 	}
-	// Deploy alone is dispatched; CI's runs are of a push.
-	if run.Event == "workflow_dispatch" {
-		return stageEnded, which + " ended without deploying it"
-	}
-	switch run.Conclusion {
-	case "failure":
-		return stageFailed, which + " failed"
-	case "":
-		return stageFailed, which + " ended"
-	default:
-		return stageFailed, which + " ended (" + strings.ReplaceAll(run.Conclusion, "_", " ") + ")"
-	}
+	return stageEnded, which + " ended without deploying it"
 }
 
 // says is one plugin's distance from production, as whole sentences.
@@ -158,13 +144,14 @@ func (e extensionDelivery) says() string {
 
 func (e extensionDelivery) pending() bool { return e.behind() || e.unreported != nil }
 
-// workflowRuns is a workflow's runs on a branch, by its file name.
-func (r *Registry) workflowRuns(ctx context.Context, c githubConnection, repository, workflow string, query githubapi.ActionsListWorkflowRunsParams, scope []string) ([]githubapi.WorkflowRun, error) {
-	owner, repo, err := githubRepositoryName(repository)
+// deployRuns is Deploy's recent runs on the branch, by its workflow's file.
+func (r *Registry) deployRuns(ctx context.Context, c githubConnection, spec runtime.GitHubDeliverySpec) ([]githubapi.WorkflowRun, error) {
+	owner, repo, err := githubRepositoryName(spec.Repository)
 	if err != nil {
 		return nil, err
 	}
-	answer, err := json200(r.githubAs(ctx, c, scope, githubActionsRead).ActionsListWorkflowRunsWithResponse(ctx, owner, repo, path.Base(workflow), &query))
+	query := githubapi.ActionsListWorkflowRunsParams{Branch: new(spec.Branch), PerPage: new(githubPipelinePage)}
+	answer, err := json200(r.githubAs(ctx, c, []string{spec.Repository}, githubActionsRead).ActionsListWorkflowRunsWithResponse(ctx, owner, repo, path.Base(githubDeploy), &query))
 	return answer.WorkflowRuns, err
 }
 
@@ -264,11 +251,11 @@ func (r *Registry) delivery(ctx context.Context, c githubConnection, spec runtim
 	}
 	var run *githubapi.WorkflowRun
 	if slices.ContainsFunc(composed.Extensions, func(each runtime.AdmittedExtension) bool { return pin != "" && each.SourceCommit != pin }) {
-		pipeline, err := r.pipelineRuns(ctx, c, spec)
+		deploys, err := r.deployRuns(ctx, c, spec)
 		if err != nil {
 			return nil, err
 		}
-		run = runAfter(pipeline, since)
+		run = runAfter(deploys, since)
 	}
 	settled := []extensionDelivery{}
 	for _, extension := range composed.Extensions {
@@ -288,22 +275,6 @@ func (r *Registry) delivery(ctx context.Context, c githubConnection, spec runtim
 		settled = append(settled, found)
 	}
 	return settled, nil
-}
-
-// pipelineRuns is CI's and Deploy's recent runs on the branch: a merge is one
-// until it is composed, then the other until it is live.
-func (r *Registry) pipelineRuns(ctx context.Context, c githubConnection, spec runtime.GitHubDeliverySpec) ([]githubapi.WorkflowRun, error) {
-	found := []githubapi.WorkflowRun{}
-	for _, workflow := range []string{githubCI, githubDeploy} {
-		runs, err := r.workflowRuns(ctx, c, spec.Repository, workflow,
-			githubapi.ActionsListWorkflowRunsParams{Branch: new(spec.Branch), PerPage: new(githubPipelinePage)}, []string{spec.Repository})
-		if err != nil {
-			return nil, err
-		}
-		// A fork's pull request may come from a branch of the same name.
-		found = append(found, slices.DeleteFunc(runs, func(run githubapi.WorkflowRun) bool { return run.Event == "pull_request" })...)
-	}
-	return found, nil
 }
 
 // production is the contract's word for current, or what stands between
@@ -371,7 +342,7 @@ func checkReport(extension extensionDelivery, spec runtime.GitHubDeliverySpec, i
 	run := extension.run
 	if run == nil {
 		return githubCheckReport{Status: "queued", DetailsURL: githubWeb + "/" + spec.Repository + "/actions/workflows/" + path.Base(githubDeploy),
-			Title: "Waiting for its deploy", Summary: "The host's main pins it. CI composes it, then its deploy waits for approval."}
+			Title: "Waiting for its deploy", Summary: "The host's main pins it. Its deploy signs it, then waits for approval."}
 	}
 	state, words := extension.stage()
 	report := githubCheckReport{DetailsURL: run.HTMLURL, ExternalID: strconv.Itoa(run.ID), Summary: words}
@@ -467,8 +438,7 @@ func (r *Registry) announce(ctx context.Context, c githubConnection, extension e
 }
 
 // githubDeliveryReconcile reports each pending extension's stage on its
-// commit, and announces a newly live one. A composition that ended without
-// deploying is degraded and never retried here.
+// commit, and announces a newly live one.
 func (r *Registry) githubDeliveryReconcile(ctx context.Context, spec runtime.GitHubDeliverySpec, _ Object) (Result, error) {
 	c, err := r.githubConnection("")
 	if err != nil {
@@ -496,18 +466,8 @@ func (r *Registry) githubDeliveryReconcile(ctx context.Context, spec runtime.Git
 		}
 	}
 	status := deliveryRecord(spec, extensions)
-	failed := []string{}
-	for _, extension := range extensions {
-		if state, _ := extension.stage(); extension.behind() && state == stageFailed {
-			failed = append(failed, extension.says())
-		}
-	}
-	switch {
-	case len(failed) > 0:
-		return degraded(len(reporting) > 0, status, "NotDelivered", strings.Join(failed, " ")+" Re-run it on GitHub."), nil
-	case len(reporting) > 0:
+	if len(reporting) > 0 {
 		return result(true, status, "Delivering", status.Production, "Updated its checks on GitHub."), nil
-	default:
-		return result(false, status, "Current", status.Production+".", "Up to date."), nil
 	}
+	return result(false, status, "Current", status.Production+".", "Up to date."), nil
 }

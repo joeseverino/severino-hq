@@ -1,0 +1,116 @@
+name: Scan and caches
+
+# What main keeps for the pull requests after a merge: the analysis code
+# scanning compares theirs with, and the caches they restore. Deploy
+# (deploy.yml) takes the merge itself to production.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+cache-mode: read
+
+concurrency:
+  group: main
+  cancel-in-progress: true
+
+jobs:
+  # The Scan job of ci.yml, by the same category.
+  scan:
+    name: Scan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # scan:secrets reads the commits a push or pull request brings.
+          fetch-depth: 0
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: python
+          # The suite is named in the config, beside the rules it filters.
+          config-file: ./.github/codeql/codeql-config.yml
+      - name: Perform CodeQL analysis
+        id: analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:python"
+      - uses: ./.github/actions/toolchain
+      - name: No secret in the commits this run brings, and no open alert
+        # The alerts on the ref the analysis was uploaded for, GITHUB_REF.
+        run: mise run scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CODEQL_SARIF_ID: ${{ steps.analyze.outputs.sarif-id }}
+
+  # The one writer of the caches a pull request's jobs restore. A branch reads
+  # main's and writes none, so a pull request adds no entries.
+  caches:
+    name: Save caches
+    # Above the run's read, so a push saves here alone.
+    cache-mode: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: toolchain
+        uses: ./.github/actions/toolchain
+        with:
+          go: true
+          npm: true
+          save: true
+      - name: Fill the caches
+        if: >-
+          steps.toolchain.outputs.uv-hit != 'true' ||
+          steps.toolchain.outputs.go-hit != 'true' ||
+          steps.toolchain.outputs.npm-hit != 'true' ||
+          steps.toolchain.outputs.grammars-hit != 'true'
+        run: mise run ci:caches
+      - if: steps.toolchain.outputs.uv-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.toolchain.outputs.uv-path }}
+          key: ${{ steps.toolchain.outputs.uv-key }}
+      - if: steps.toolchain.outputs.go-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.toolchain.outputs.go-path }}
+          key: ${{ steps.toolchain.outputs.go-key }}
+      - if: steps.toolchain.outputs.npm-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.toolchain.outputs.npm-path }}
+          key: ${{ steps.toolchain.outputs.npm-key }}
+      - if: steps.toolchain.outputs.grammars-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.toolchain.outputs.grammars-path }}
+          key: ${{ steps.toolchain.outputs.grammars-key }}
+      # The production image's scan restores the newest: one a day, by the day in its key.
+      - name: Read the day
+        id: day
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - id: trivy-db
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/trivy
+          key: cache-trivy-${{ steps.day.outputs.date }}
+          lookup-only: true
+      - if: steps.trivy-db.outputs.cache-hit != 'true'
+        run: mise x trivy -- trivy image --download-db-only --cache-dir .cache/trivy
+      - if: steps.trivy-db.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/trivy
+          key: ${{ steps.trivy-db.outputs.cache-primary-key }}

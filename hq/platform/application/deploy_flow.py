@@ -1,5 +1,5 @@
 """HQ's deploy, declared as a sequence (``sequences.SequenceSpec``): what is
-on its way to production, the run that composes it, the rehearsal on a copy of
+on its way to production, the run that signs it, the rehearsal on a copy of
 production's data, the approval GitHub's required reviewer gives, the image's
 signature root's hq-host verifies, the deploy and the production HQ reads
 after it. Each step is read from a record HQ already keeps: the
@@ -52,12 +52,12 @@ lazy from .references import Kind
 if TYPE_CHECKING:
     from .workflow_contracts import ActionLink
 
-# How long a deploy may run before that is a problem, and CI, which checks a
-# merge whole and composes it where its pull request proved another tree.
+# How long a deploy may run before that is a problem.
 STALLED_AFTER = timedelta(minutes=30)
-COMPOSED_WITHIN = timedelta(hours=1)
-# The controller's stage of an extension behind production (github_delivery.go, stage).
+# The controller's stage of an extension behind production (github_delivery.go,
+# stage), and HQ's own of a run that ended before it recorded a release.
 _STARTING, _RUNNING, _WAITING, _ENDED = "not_started", "running", "waiting", "ended"
+_UNSIGNED = "unsigned"
 WAITING = Read(Standing(IDLE))
 
 
@@ -81,11 +81,21 @@ class Deploy:
 
     @cached_property
     def stage(self) -> Mapping[str, Any] | None:
-        """The least advanced of ``behind``: a failed run first, then one that ended, one held, running, not started."""
+        """The least advanced of ``behind``: one whose run ended first, then one held, running, not started."""
 
-        order = ("failed", _ENDED, _WAITING, _RUNNING, _STARTING)
+        order = (_ENDED, _WAITING, _RUNNING, _STARTING)
         ranked = sorted(self.behind, key=lambda item: order.index(s) if (s := item.get("stage_state")) in order else 0)
         return ranked[0] if ranked else None
+
+    @cached_property
+    def standing(self) -> str:
+        """Where ``stage`` stands. A run that ended and recorded no deployment
+        signed nothing: no pull request proved its commit, or signing failed."""
+
+        stage = self.stage or {}
+        state, url = str(stage.get("stage_state") or ""), stage.get("run_url")
+        recorded = self.repository is None or any(each.url == url for each in self.repository.releases)
+        return _UNSIGNED if state == _ENDED and not recorded else state
 
     @cached_property
     def held(self) -> Mapping[str, Any] | None:
@@ -185,7 +195,7 @@ def _compose(deploy: Deploy) -> Read | None:
     stage = deploy.stage
     if stage is None:
         return None
-    state, url, since = stage.get("stage_state"), str(stage.get("run_url") or ""), deploy.started
+    state, url, since = deploy.standing, str(stage.get("run_url") or ""), deploy.started
     if deploy.held is not None or deploy.release is not None or state in (_WAITING, _ENDED):
         return Read(Standing(DONE, word="Done", ended=deploy.release.created_at if deploy.release else None))
     if state == _STARTING:
@@ -215,11 +225,11 @@ def _approval(deploy: Deploy) -> Read | None:
         return Read(standing, until=since + timedelta(minutes=wait) if since and wait else None)
     stage = deploy.stage or {}
     url = str(stage.get("run_url") or "")
-    if stage.get("stage_state") == _ENDED:
+    if deploy.standing == _ENDED:
         # Its deployment says whether its reviewer turned it down.
         return Read(Standing(IDLE, word="Not approved" if deploy.turned_down else "Not deployed", url=url))
     # The repository unread, only the controller's stage of the delivery says it waits.
-    if stage.get("stage_state") == _WAITING:
+    if deploy.standing == _WAITING:
         return Read(
             Standing(QUEUED, str(stage.get("stage", "")), since=deploy.started, word=ApprovalState.PENDING, url=url)
         )
@@ -253,7 +263,7 @@ def _rehearse(deploy: Deploy) -> Read | None:
     release = deploy.release
     if release is None:
         # Asked for already, or turned down, its approval says so by itself.
-        asked = deploy.held or (deploy.stage or {}).get("stage_state") in (_WAITING, _ENDED)
+        asked = deploy.held or deploy.standing in (_WAITING, _ENDED)
         return WAITING if deploy.going and not asked else None
     if (rehearsal := deploy.rehearsal) is None:
         # Read on the host's next pass. One not read by the time its approval is
@@ -333,7 +343,7 @@ ON_ITS_WAY = Finds(
 )
 
 MERGED = StepSpec("Merged", _merged, GITHUB, stalls_after=STALLED_AFTER)
-COMPOSE = StepSpec("Compose", _compose, GITHUB, stalls_after=COMPOSED_WITHIN, finds=ON_ITS_WAY)
+COMPOSE = StepSpec("Compose", _compose, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 REHEARSAL = StepSpec("Rehearsal", _rehearse, HOST, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 APPROVAL = StepSpec(
     "Approval",
@@ -361,7 +371,7 @@ DEPLOYS = SequenceSpec(
     ),
     finds=ON_ITS_WAY,
     # Production behind what main pins, as its reconcile and its reading each say it.
-    explains=frozenset({"NotDelivered", REPORTED}),
+    explains=frozenset({REPORTED}),
     examples={
         "held": Example("deploy-held", _DELIVERY, APPROVAL, QUEUED),
         "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING, row="wait"),

@@ -727,8 +727,8 @@ def _pushed(repository: str, commit: str, said: Mapping[str, str], _at: datetime
 def _moves_deploy(event: str, repository: str, said: Mapping[str, str]) -> bool:
     """Whether an event moves how far HQ's deploy is, which the controller
     reads from the pin on its repository's default branch and, while that is
-    not live, from CI's and Deploy's runs there (``github_delivery.go``): a push
-    to that branch, a run on it, or a review its deploy waits on."""
+    not live, from Deploy's runs there (``github_delivery.go``): a push to that
+    branch, a run on it, or a review its deploy waits on."""
 
     branch = said.get("default_branch", "")
     if event == "push":

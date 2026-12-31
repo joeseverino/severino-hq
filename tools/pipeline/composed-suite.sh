@@ -4,7 +4,7 @@
 # Extension tests name their models, routes and fixtures, and this repository's
 # Actions logs are public. The log gets the totals, the ids of failing host tests
 # and a count of failing extension tests; the full output goes to WITHHELD_DIR,
-# which Compose seals for the operator (tools/pipeline/seal-failure-logs.sh).
+# which CI seals for the operator (tools/pipeline/seal-failure-logs.sh).
 # Run from the host checkout: a test id is the host's when its package is here.
 set -euo pipefail
 

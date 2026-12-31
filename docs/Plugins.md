@@ -241,7 +241,7 @@ host's typed `hq_sdk`, with django-stubs pointed at
 `hq.config.settings_typecheck`, the host's settings with that package
 installed.
 
-In CI, Compose's Extensions job runs it on every package at the pinned commit
+In CI, the Check extensions job runs it on every package at the pinned commit
 and on the example (`tools/pipeline/check-extensions.sh`), against the pull
 request's own host.
 
@@ -296,7 +296,7 @@ which root verifies before it runs one
 
 ## Composition
 
-![How the host and its extensions become one application: extensions import only hq_sdk; the host's tree pins their repository's commit, and Compose builds each from it onto the scanned host image](diagrams/host-and-extensions.png)
+![How the host and its extensions become one application: extensions import only hq_sdk; the host's tree pins their repository's commit, and CI builds each from it onto the scanned host image](diagrams/host-and-extensions.png)
 
 <sup>Source: [`docs/diagrams/host-and-extensions.mmd`](diagrams/host-and-extensions.mmd), pre-rendered with [`diagram`](https://github.com/joeseverino/tools/tree/main/lib/diagram).</sup>
 
@@ -329,10 +329,10 @@ the host changes with it. That pull request opens in one of two ways.
    back.
 2. The host's pull request proves that commit against that host:
 
-   | Compose's job | Does |
+   | CI's job | Does |
    | --- | --- |
-   | Extensions | fetches the commit (`tools/pipeline/pinned_extensions.py`), runs `check-plugin.sh` on each package, scans its whole history for secrets, and audits each lock where the pin moved |
-   | Build HQ | builds each wheel from it in a container without credentials, writes the lock, installs the wheels by their digests onto the host image, then runs Django's checks and the whole suite in the assembled image, boots it and scans it |
+   | Check extensions | fetches the commit (`tools/pipeline/pinned_extensions.py`), runs `check-plugin.sh` on each package, scans its whole history for secrets, and audits each lock where the pin moved |
+   | Production image | builds each wheel from it in a container without credentials, writes the lock, installs the wheels by their digests onto the host image, then runs Django's checks and the whole suite in the assembled image, boots it and scans it |
    | Sign | once both passed, signs the composition, and the host and worker images it is built on, as this pull request's. It alone holds the signing identity, and it runs no extension code |
 
 3. Merge it. The merge promotes the image it verified

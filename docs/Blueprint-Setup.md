@@ -12,7 +12,7 @@ repository must change. Three kinds exist:
 
 ## 1. From a copy to a release
 
-A host runs what one repository's Compose workflow signed. To run images of
+A host runs what one repository's `compose.yml` signed. To run images of
 your own, or any with extensions in them, that repository is your copy.
 
 1. Fork or copy this repository; on a fork, enable Actions on its Actions tab.
@@ -36,15 +36,15 @@ your own, or any with extensions in them, that repository is your copy.
    and commit it ([Extensions](Plugins.md#composition)). Without them, leave the
    pin as it is: nothing reads it.
 6. Add a `main` ruleset requiring the **Ready** check, with GitHub Actions
-   as its expected source.
+   as its expected source, and branches to be up to date before merging.
 7. Add a self-hosted runner to your repository with the label `severino-hq`,
    on the host, following GitHub's
    [Adding self-hosted runners](https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/adding-self-hosted-runners),
    and install it as a service. Run it as an unprivileged account that is not in
    the `docker` group. The host's setup finds it and lets it deploy, and do
    nothing else as root.
-8. Merge to `main`, or run again all the jobs of CI's latest run there. Once
-   its gates pass, **Release** publishes and signs your images. [Install](Install.md)
+8. Merge a pull request to `main`. **Deploy**'s Sign job names and signs the
+   images it built. [Install](Install.md)
    the one it names, with your repository's name in place of this one's in
    both blocks: `ghcr.io/OWNER/REPO/composition`, in lowercase, carries your
    extensions, and `ghcr.io/OWNER/REPO` none. `docker login ghcr.io` first
@@ -57,7 +57,7 @@ your own, or any with extensions in them, that repository is your copy.
 
 | Value | Set in | Used by |
 | :--- | :--- | :--- |
-| The failure-log recipient (an age public key), with extensions | `FAILURE_LOG_RECIPIENT` in [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | `tools/pipeline/seal-failure-logs.sh` ([Deployment](Deployment.md#when-a-run-fails)) |
+| The failure-log recipient (an age public key), with extensions | [`tools/pipeline/failure-log-recipients.txt`](../tools/pipeline/failure-log-recipients.txt) | `tools/pipeline/seal-failure-logs.sh` ([Deployment](Deployment.md#when-a-run-fails)) |
 | The controller's failure-log recipient (an age public key), optional, with extensions | the repository variable `FAILURE_LOG_CONTROLLER_RECIPIENT`, its identity the GitHub App connection's `failure_log_identity` | `tools/pipeline/seal-failure-logs.sh`, and the controller's read of why a job failed |
 | The repository and the public demo addresses | `REPOSITORY` and `DEMO` in [`hq/platform/core/source.py`](../hq/platform/core/source.py) | the outbound `User-Agent` (`USER_AGENT` in `hq/platform/application/http_read.py`), the demo's About panel, the inbound Worker's pages and the links to the source |
 
@@ -67,9 +67,9 @@ your own, or any with extensions in them, that repository is your copy.
 
 | Value | Where | Read by |
 | :--- | :--- | :--- |
-| The `hq-app` environment, `main` only, holding `HQ_APP_KEY` and `HQ_APP_CLIENT_ID` | set by `mise run wire-github-app` | CI starting Deploy, Deploy recording where a release stands, Renovate |
-| `EXTENSIONS_REPOSITORY`, `EXTENSIONS_DEPLOY_KEY` | repository secrets, set by `mise run wire-github-app --extensions` | Compose, and Renovate's workflow for the commit to pin next: the repository of the extensions, and a deploy key that only reads it |
-| The extensions' commit, read only where `EXTENSIONS_REPOSITORY` is set | [`composition/extensions.json`](../composition/extensions.json), moved by Renovate, or by `mise run extensions:pin` | Compose |
+| The `hq-app` environment, `main` only, holding `HQ_APP_KEY` and `HQ_APP_CLIENT_ID` | set by `mise run wire-github-app` | Deploy recording where a release stands, Renovate |
+| `EXTENSIONS_REPOSITORY`, `EXTENSIONS_DEPLOY_KEY` | repository secrets, set by `mise run wire-github-app --extensions` | CI, and Renovate's workflow for the commit to pin next: the repository of the extensions, and a deploy key that only reads it |
+| The extensions' commit, read only where `EXTENSIONS_REPOSITORY` is set | [`composition/extensions.json`](../composition/extensions.json), moved by Renovate, or by `mise run extensions:pin` | CI |
 | The `production` environment, `main` only, with required reviewers, holding the same two | repository environments; the secrets set by `mise run wire-github-app` | Deploy's approval |
 | HQ's GitHub App: the permissions in [`deploy/github-apps.json`](../deploy/github-apps.json), installed on the host and every extension, its webhook the inbound-events Worker's github route | the account's app settings; the webhook set by `mise run wire-github-app --webhook-secret` ([Provider Events](Provider-Events.md)) | everything above, and the controller |
 | The `inbound-worker` environment, deploying from `main` alone, holding `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `HQ_INBOUND_HOSTNAME` | the repository's settings ([Provider Events](Provider-Events.md)) | Deploy Worker |

@@ -1,5 +1,5 @@
 #!/bin/sh
-# One extension package's contract check against this host, as Compose runs
+# One extension package's contract check against this host, as CI runs
 # it. Run by path where there is no mise (the installer image); `mise run
 # plugin:check` is the same program.
 #   tools/pipeline/check-plugin.sh [--plugin-root PATH] [--own]
