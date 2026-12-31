@@ -19,6 +19,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import to_json
 
 from hq.platform.application.command_fields import NonEmpty, Reason, checked, names_of
 from hq.platform.application.contracts import Closed
@@ -869,8 +870,9 @@ class ProviderSpec[R: ObservationRecord = Any]:
     def schema(self) -> dict[str, Any]:
         return json_schema(adapter(self.spec_type))
 
-    def validate(self, payload: dict[str, Any]) -> Any:
-        return adapter(self.spec_type).validate_python(payload)
+    def validate(self, payload: dict[str, Any], *, sent: bool = False) -> Any:
+        read = adapter(self.spec_type)
+        return read.validate_json(to_json(payload), strict=True) if sent else read.validate_python(payload)
 
 
 @dataclass(frozen=True, slots=True)

@@ -514,12 +514,14 @@ def stored_spec(resource: Any) -> dict[str, Any]:
     return validate_spec(resource.kind, resource.spec)
 
 
-def validate_spec(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+def validate_spec(kind: str, payload: dict[str, Any], *, sent: bool = False) -> dict[str, Any]:
+    """``payload`` as a spec of ``kind``, in JSON's types; one a caller ``sent`` is read as strictly as its command."""
+
     try:
         provider = PROVIDERS[kind]
     except KeyError as exc:
         raise ValueError(f"Unknown record type {kind!r}.") from exc
-    validated = provider.validate(payload)
+    validated = provider.validate(payload, sent=sent)
     dumped: dict[str, Any] = adapter(provider.spec_type).dump_python(validated, mode="json")
     return dumped
 
