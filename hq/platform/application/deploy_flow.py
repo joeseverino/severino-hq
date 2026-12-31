@@ -11,7 +11,7 @@ alone takes it."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
@@ -99,10 +99,11 @@ class Deploy:
 
     @cached_property
     def held(self) -> Mapping[str, Any] | None:
-        """The newest run GitHub holds for a reviewer."""
+        """The newest run GitHub holds for production's reviewer."""
 
-        runs = sorted(self.repository.waiting if self.repository else (), key=lambda run: run.get("created_at") or "")
-        return runs[-1] if runs else None
+        runs = self.repository.waiting if self.repository else ()
+        ours = (run for run in runs if deploy_outcomes.PRODUCTION in (run.get("environments") or ()))
+        return max(ours, key=lambda run: run.get("created_at") or "", default=None)
 
     @property
     def unended(self) -> Deployment | None:
@@ -118,17 +119,6 @@ class Deploy:
         return bool(self.behind or self.held or self.unended)
 
     @property
-    def started(self) -> datetime | None:
-        """When what is on its way set out: the held run's start, else when
-        production fell behind, else when its release was recorded."""
-
-        if self.held is not None:
-            return moment(self.held.get("created_at"))
-        if self.behind:
-            return held_since(self.record.conditions, DEGRADED)
-        return self.unended.created_at if self.unended else None
-
-    @property
     def turned_down(self) -> Deployment | None:
         """Production's newest deployment where its reviewer turned it down: a
         choice, never a failure. Production stays as it was until the next merge."""
@@ -138,16 +128,16 @@ class Deploy:
 
     @cached_property
     def release(self) -> Deployment | None:
-        """Production's deployment of what is on its way, since it set out;
-        the last one while nothing is on its way. One nobody approved is
-        neither, nor one a newer release took the place of."""
+        """Production's deployment of what is on its way, by its run's
+        address; the last one while nothing is on its way. One nobody approved
+        is neither, nor one a newer release took the place of."""
 
         every = self.repository.releases if self.repository else ()
         releases = tuple(each for each in every if each.outcome != NOT_APPROVED)
         if not self.going:
             return next(iter(releases), None)
-        started = self.started
-        return next((each for each in releases if started and each.created_at and each.created_at >= started), None)
+        url = (self.held or {}).get("url") or (self.stage or {}).get("run_url")
+        return next((each for each in releases if each.url == url), None) if url else self.unended
 
     @cached_property
     def approved(self) -> Deployment | None:
@@ -187,15 +177,18 @@ def _merged(deploy: Deploy) -> Read:
         )
         return Read(Standing(DONE, word=counted(len(parts), "extension", "extensions")), parts)
     subject, sha = _carrying(deploy)
-    set_out = deploy.release.created_at if deploy.release else None
-    return Read(Standing(DONE, subject, word=short_commit(sha) or "Merged", ended=set_out))
+    # GitHub dates the commit a merge makes at the merge; HQ reads the date of main's newest alone.
+    head = deploy.repository.head if deploy.repository else {}
+    merged = moment(head.get("date")) if sha and head.get("sha") == sha else None
+    return Read(Standing(DONE, subject, word=short_commit(sha) or "Merged", ended=merged))
 
 
-def _compose(deploy: Deploy) -> Read | None:
+def _sign(deploy: Deploy) -> Read | None:
     stage = deploy.stage
     if stage is None:
         return None
-    state, url, since = deploy.standing, str(stage.get("run_url") or ""), deploy.started
+    state, url = deploy.standing, str(stage.get("run_url") or "")
+    since = held_since(deploy.record.conditions, DEGRADED)
     if deploy.held is not None or deploy.release is not None or state in (_WAITING, _ENDED):
         return Read(Standing(DONE, word="Done", ended=deploy.release.created_at if deploy.release else None))
     if state == _STARTING:
@@ -230,9 +223,7 @@ def _approval(deploy: Deploy) -> Read | None:
         return Read(Standing(IDLE, word="Not approved" if deploy.turned_down else "Not deployed", url=url))
     # The repository unread, only the controller's stage of the delivery says it waits.
     if deploy.standing == _WAITING:
-        return Read(
-            Standing(QUEUED, str(stage.get("stage", "")), since=deploy.started, word=ApprovalState.PENDING, url=url)
-        )
+        return Read(Standing(QUEUED, str(stage.get("stage", "")), word=ApprovalState.PENDING, url=url))
     return WAITING if deploy.reviewed else None
 
 
@@ -261,14 +252,15 @@ def _rehearse(deploy: Deploy) -> Read | None:
     read, and a failed deploy only once the deploy ended on it."""
 
     release = deploy.release
-    if release is None:
-        # Asked for already, or turned down, its approval says so by itself.
-        asked = deploy.held or deploy.standing in (_WAITING, _ENDED)
-        return WAITING if deploy.going and not asked else None
-    if (rehearsal := deploy.rehearsal) is None:
-        # Read on the host's next pass. One not read by the time its approval is
-        # asked for holds nothing back, and a deploy that ended without one never rehearsed.
-        return None if release.awaiting or release.ended or not reads_whole((REHEARSAL_KIND,)) else WAITING
+    if release is None or (rehearsal := deploy.rehearsal) is None:
+        # A deploy that ended without one never rehearsed.
+        ended = release.ended if release else deploy.standing == _ENDED
+        if ended or not deploy.going or not reads_whole((REHEARSAL_KIND,)):
+            return None
+        # GitHub asks for the approval once the rehearsal ended, whatever it found.
+        if deploy.held or deploy.approved or deploy.standing == _WAITING:
+            return Read(Standing(DONE, "Result not read yet"))
+        return Read(Standing(RUNNING, since=release.created_at)) if release else WAITING
     parts = tuple(
         Step(CHECKS[each.name], Standing(DONE if each.held else FAILED, word=found(each.outcome)), by=HOST)
         for each in rehearsal.checks
@@ -343,7 +335,7 @@ ON_ITS_WAY = Finds(
 )
 
 MERGED = StepSpec("Merged", _merged, GITHUB, stalls_after=STALLED_AFTER)
-COMPOSE = StepSpec("Compose", _compose, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
+SIGN = StepSpec("Sign", _sign, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 REHEARSAL = StepSpec("Rehearsal", _rehearse, HOST, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 APPROVAL = StepSpec(
     "Approval",
@@ -361,7 +353,7 @@ _DELIVERY = "delivery"
 
 DEPLOYS = SequenceSpec(
     "deploy",
-    (MERGED, COMPOSE, REHEARSAL, APPROVAL, SIGNATURE, DEPLOY, PRODUCTION),
+    (MERGED, SIGN, REHEARSAL, APPROVAL, SIGNATURE, DEPLOY, PRODUCTION),
     about=lambda _deploy: "Deploy",
     record=KIND,
     subject=lambda filed: Deploy(filed.record, repository_for(str((filed.record.spec or {}).get("repository", "")))),
@@ -374,8 +366,8 @@ DEPLOYS = SequenceSpec(
     explains=frozenset({REPORTED}),
     examples={
         "held": Example("deploy-held", _DELIVERY, APPROVAL, QUEUED),
-        "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING, row="wait"),
-        "not-composed": Example("deploy-failed", _DELIVERY, COMPOSE, FAILED, row="do"),
+        "signing": Example("deploy-running", _DELIVERY, SIGN, RUNNING, row="wait"),
+        "not-signed": Example("deploy-failed", _DELIVERY, SIGN, FAILED, row="do"),
         "not-rehearsed": Example("deploy-rehearsal-failed", _DELIVERY, REHEARSAL, FAILED, row="do"),
         "deploying": Example("deploy-approved-late", _DELIVERY, DEPLOY, RUNNING, row="wait"),
         "live": Example("deploy-live", _DELIVERY),

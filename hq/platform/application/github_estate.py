@@ -395,27 +395,30 @@ class Repository(OpenAlerts):
 
     @property
     def waiting(self) -> list[WaitingRun]:
-        """Its runs held for a reviewer: production's newest release while its
-        status, read or told since, says it waits, then each run the read
-        holds whose own deployments say neither that nor that they began."""
+        """Its runs held for a reviewer, each since its job that waits for one
+        was made: production's newest release while its status, read or told
+        since, says it waits and none of its jobs is still to end first, then each run the
+        read holds whose own deployments say neither that nor that they began."""
 
         newest = {(item.run_id, item.environment): item for item in reversed(self.deployments) if item.run_id}
         said = {at for at, item in newest.items() if item.awaiting or item.ended or item.state == "in_progress"}
-        held = [
-            run
+        held: list[WaitingRun] = [
+            {**run, "created_at": iso(self._asked(run.get("id", 0))) or run.get("created_at", "")}
             for run in self.record.waiting
             if not any((run.get("id"), environment) in said for environment in run.get("environments") or ())
         ]
         release = next(iter(self.releases), None)
         if release is None or not release.awaiting:
             return held
-        run = self._run(release.run_id)
+        run, asked = self._run(release.run_id), self._asked(release.run_id)
+        if asked is None and run is not None and any(job.status != "completed" for job in run.jobs):
+            return held
         waits = WaitingRun(
             id=release.run_id,
             name=run.name if run is not None else "",
             sha=release.sha,
             url=release.url,
-            created_at=iso(release.created_at) or "",
+            created_at=iso(asked or release.created_at) or "",
             environments=[PRODUCTION],
         )
         return [waits, *held]
@@ -652,6 +655,12 @@ class Repository(OpenAlerts):
 
     def _run(self, run_id: int) -> WorkflowRunRecord | None:
         return next((run for run in self.runs if run_id and run.id == run_id), None)
+
+    def _asked(self, run_id: int) -> datetime | None:
+        """When the run's job that waits for a reviewer was made, which GitHub gives as its start until it has one."""
+
+        jobs = run.jobs if (run := self._run(run_id)) is not None else ()
+        return max((job.started_at for job in jobs if job.status == "waiting" and job.started_at), default=None)
 
     @property
     def deployed_sha(self) -> str:

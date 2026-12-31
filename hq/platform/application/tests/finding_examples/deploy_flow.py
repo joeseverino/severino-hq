@@ -116,13 +116,13 @@ EXAMPLES = (
     Examples(
         "deploy-running",
         fires=(
-            raising(RUNNING, deploy("Compose running")),
-            raising(delivery("No deploy has started", "not_started"), deploy("Compose not started")),
+            raising(RUNNING, deploy("Sign running")),
+            raising(delivery("No deploy has started", "not_started"), deploy("Sign not started")),
             # A run that failed, and one on its way for longer than a deploy takes, are problems rather than news.
-            raising(UNSIGNED, deploy("Compose failed", severity=Tone.SERIOUS)),
+            raising(UNSIGNED, deploy("Sign failed", severity=Tone.SERIOUS)),
             raising(
                 delivery("Deploy run 9 is running", "running", behind_for=STALLED),
-                deploy("Compose stalled", severity=Tone.SERIOUS),
+                deploy("Sign stalled", severity=Tone.SERIOUS),
             ),
             # A rehearsal that refused the release, which leaves the deploy behind it waiting.
             raising(

@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import InboundEvent
 from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, PULL_REQUEST_KIND, REPOSITORY_KIND
-from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
+from hq.domains.control_plane.observations.host import CONTAINER_CHANGED, REHEARSAL_KIND
 from hq.domains.control_plane.provider_adapters.github import INBOUND, KIND as DELIVERY, PROVIDER
 from hq.domains.control_plane.tests import bridge_client
 from hq.platform.core.models import AuditLog
@@ -352,7 +352,7 @@ class ApplyEventsTests(TestCase):
         where it was said, and the subject's next read ends what was told. A
         push to the default branch asks its repository's run too, while HQ
         holds a pull request of Renovate's there, and what moves HQ's deploy
-        has how far it is read again, whatever else the event asks."""
+        or ends its rehearsal has that read again, whatever else the event asks."""
 
         from hq.domains.control_plane.inbound_spec import pointed
         from hq.domains.control_plane.provider_adapters import INBOUND
@@ -366,15 +366,15 @@ class ApplyEventsTests(TestCase):
         store(PULL_REQUEST_KIND, {**pull, "connection_ref": "example"})
         extensions = [{"plugin": "example", "pinned": "b" * 40, "running": "a" * 40}]
         declare("delivery", DELIVERY, {"repository": "example/app"}, status={"extensions": extensions})
-        moved = []
+        moved, apart = [], INBOUND[PROVIDER].where
 
         def due(event):
-            """What the event asked for of its declaration's, but how far HQ's deploy is, kept apart."""
+            """What the event asked for of its declaration's, but what only some of its events change, kept apart."""
 
             found = asked_kinds()
-            moved.extend([event] * (DELIVERY in found))
+            moved.extend((event, kind) for kind in found if kind in apart)
             nothing_asked()
-            return [kind for kind in found if kind != DELIVERY]
+            return [kind for kind in found if kind not in apart]
 
         walked = 0
         for provider, spec in INBOUND.items():
@@ -392,7 +392,7 @@ class ApplyEventsTests(TestCase):
                         **said,
                     }
                     self.assertEqual(self.apply(worker(arrived))["applied"], 1)
-                    reads = sorted(set(spec.events[event]) - {DELIVERY})
+                    reads = sorted(set(spec.events[event]) - set(apart))
                     self.assertEqual(
                         due(event),
                         reads if not fact.asking and fact.asks_when else [],
@@ -426,8 +426,16 @@ class ApplyEventsTests(TestCase):
                 worker({**PUSH, "event": "deployment_review.requested", "subject": subject, "delivery_id": subject})
             )
             due(f"a deploy of {subject} held for review")
-        # A run on the default branch, a push to it, and a review, of the repository HQ is deployed from.
-        self.assertEqual(sorted(moved), ["a deploy of example/app held for review", "push", "workflow_run"])
+        # Each on the default branch of the repository HQ is deployed from.
+        self.assertEqual(
+            sorted(moved),
+            [
+                ("a deploy of example/app held for review", DELIVERY),
+                ("push", DELIVERY),
+                ("workflow_job", REHEARSAL_KIND),
+                ("workflow_run", DELIVERY),
+            ],
+        )
         (rung,) = AuditLog.objects.filter(object_type=RUN_NOW)
         self.assertEqual(rung.metadata["pushed"], INBOUND[PROVIDER].facts["push"].asking["after"])
 
