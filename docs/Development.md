@@ -1,1113 +1,618 @@
 # Development
 
-Setup, the gates, and where things live.
+How to set up, run, check and look at HQ on your machine.
+
+Read [`AGENTS.md`](../AGENTS.md) before a change: it is the engineering
+contract, with where each change belongs and the definition of done. How agents
+work on HQ is in [AI](AI.md).
 
 ## Setup
 
 Install [mise](https://mise.jdx.dev) and a `python3`, then run README's lines
-under [Working on it](../README.md#working-on-it): `mise install` brings uv
-with the other tools `fast` and `check` run, and `dev` serves this
-checkout, its log ending on an `Open:` link that signs a browser in as the
-throwaway account.
+under [Working on it](../README.md#working-on-it). `mise install` brings the
+pinned tools, and `mise run dev` serves this checkout and prints an `Open:` link
+that signs you in.
 
-Before a change, read [`AGENTS.md`](../AGENTS.md): it is the engineering
-contract, with the architecture map, placement rules, the host/extension
-boundary and the definition of done. How agents work on HQ through these gates
-is in [AI](AI.md).
-
-A tool only a heavier gate needs (Scorecard, age) is `lazy` in `mise.toml`: its
-first use installs it, checked against `mise.lock` like the rest. The audit
-sandbox refuses that install, so an `audit:` task names each lazy tool it runs
-to `setup:sandbox` (`depends = ["setup:sandbox ripgrep"]`), which installs it
-before the sandbox opens.
-
-Go is the one tool `mise.toml` does not pin itself. It reads the release from
-`go.mod`'s `toolchain` line, which Renovate moves, so mise loads
-`mise.toml` only beside that file.
-
-Nothing reads a `.env` file: production's configuration is in [Deployment](Deployment.md#configuration).
+- **Lazy tools.** A tool only a heavier gate needs is `lazy` in `mise.toml`: its
+  first use installs it, checked against `mise.lock`. The audit sandbox refuses
+  that install, so an `audit:` task names each lazy tool it runs to
+  `setup:sandbox`, which installs it first.
+- **Go.** Its release is `go.mod`'s `toolchain` line, which `mise.toml` reads.
+- **Python packages.** They come from `uv.lock`. `mise.toml` sets `UV_LOCKED`,
+  so `uv run` refuses a lock that `pyproject.toml` has moved past. `uv lock` and
+  `uv add` honor it too: change the lock outside a mise task, or with
+  `UV_LOCKED=0`. Which groups a sync installs is in
+  [Dependencies](Dependencies.md#pins).
+- **Settings.** Nothing reads a `.env` file. Production's configuration is in
+  [Deployment](Deployment.md#configuration).
 
 ## Tasks
 
-Every gate and server is a mise task, and
+Every gate and server is a mise task.
 [AGENTS.md](../AGENTS.md#start-here) says which to start from and how to list
-the rest. `mise doctor project` says whether this checkout can compose its
-extensions, with the fix for each gap.
+the rest, and `mise tasks info <task>` says what one takes.
 
 ### Proving a test fails without the fix
 
-`mise run test --at <ref> <label>...` runs this tree's test files,
-uncommitted work included, on `<ref>`'s code. Reach for it to show that a new
-test, written where no walk (a Part's example, a seed, the OpenAPI contract, a
-finding's or capability's example) reaches the class it holds, fails on the
-old code, or that a failure was already there. The ref is
-the code before the fix, so a fix's test is proven with `--at <fix>^`.
-`mise tasks info test` says what `--at`, `--keep` and `--go` take, and how a
-shell suite's path is run.
-
-The closing line names each support file laid over that replaced the ref's
-own copy. A pass with one may have tested this tree's code: run it again with
-`--keep <path>`, which keeps the ref's. `--keep` only what holds the fix, since
-a fixture the new test needs fails there for a reason the fix never touched.
+`mise run test --at <fix>^ <label>` runs this tree's test files on the code
+before the fix. The closing line names each support file laid over that replaced
+the ref's own. A pass with one may have tested this tree's code, so run it again
+with `--keep <path>`, which keeps the ref's copy. Keep only what holds the fix.
 
 ### Audits
 
-The `audit:` tasks measure without writing anything tracked, so a read-only
-auditor may run any of them; `mise tasks --hidden` lists them, and
-`mise tasks info <task>` says what each takes. mise runs each in its OS
-sandbox (the `audit` template in `mise.toml`), where a write outside the
-temporary and Go build cache paths fails, and `setup:sandbox` syncs the
-`.venv` before it opens, since the sandbox refuses uv's write. `audit:findings --path`
-reads a real database only through a copy it makes in the temporary
-directory. `audit:memory` also writes `var/perf`.
+The `audit:` tasks measure and write nothing tracked, so a read-only auditor may
+run any of them. mise runs each in its OS sandbox (the `audit` template in
+`mise.toml`). `audit:findings --path` reads a real database through a copy it
+makes. `audit:memory` also writes `var/perf`.
 
 ### Watching a resource
 
-`mise run watch <address>` prints one line each time HQ stores a change to a
-resource, as a person's own device, so a session waits on HQ instead of
-polling GitHub: `mise run watch pull_requests example.app.12` says when a
-pull request's checks move, which job failed, and the path and line of each
-annotation. Run under Claude Code's Monitor, each line wakes the session.
-It is an MCP client of HQ's endpoint (`hq/platform/watch.py`), whose
-docstring says how it signs in. It reads `HQ_WATCH_URL` and
-`HQ_WATCH_CLIENT` from `mise.local.toml`: the second is an identity provider
-client with the `own_device` permission and the redirect URI
-`http://localhost:8977/callback`. The Agents page lists what each of its
-streams watches. The first run opens the
-browser to sign in, and later ones refresh on their own.
+`mise run watch <address>` prints a line each time HQ stores a change to a
+resource, so a session waits on HQ instead of polling GitHub.
+`mise run watch pull_requests example.app.12` follows one pull request's checks.
+
+It reads two values from `mise.local.toml`: `HQ_WATCH_URL`, and
+`HQ_WATCH_CLIENT`, an identity provider client with the `own_device` permission
+and the redirect URI `http://localhost:8977/callback`. The first run opens the
+browser to sign in. `hq/platform/watch.py` says how it works.
 
 ## Development servers
 
-Each server is a mise task, and its env says where it listens and which
-database it opens; `tools/dev/dev.sh` refuses what env cannot express.
-
 | Server | For |
 | --- | --- |
-| `dev` | a throwaway server on this checkout's scratch database, the example homelab in it, loopback only, on port 8020; its sign-in link works once |
-| `dev --port 0` | one beside a server of another checkout, on any free port |
-| `dev --fresh --seed <seed>` | one on a new database filled with that set, the last one deleted; without `--fresh`, each start opens the database as the last one left it |
-| `dev --no-reload` | one that only needs to answer: one process instead of three |
-| `dev --runner` | one with the automation worker beside it, to walk Playbooks end to end ([The automation worker beside a development server](#the-automation-worker-beside-a-development-server)) |
-| `dev:live` | the long-lived server behind a TLS proxy, configured by the gitignored `dev.local.toml` (copy `tools/dev/dev.local.example.toml`), with the automation worker always beside it |
-| `dev:live --sign-in-key` | prints the Issuer, Subject, Audience and public key `dev:live`'s sign-in client registers at the identity provider ([Single sign-on](Single-Sign-On.md)), its key kept beside `dev:live`'s database |
+| `dev` | a throwaway server on this checkout's scratch database, holding the example homelab, on loopback at port 8020 |
+| `dev --port 0` | one beside another checkout's server, on any free port |
+| `dev --fresh --seed <seed>` | a new database filled with that set; without `--fresh`, a start opens the database as the last one left it |
+| `dev --no-reload` | one process instead of three, when it only needs to answer |
+| `dev --runner` | one with [the automation worker](#the-automation-worker-beside-a-development-server) beside it |
+| `dev:live` | the long-lived server on real data behind a TLS proxy, with the worker always beside it. The gitignored `dev.local.toml` configures it: copy `tools/dev/dev.local.example.toml` |
+| `dev:live --sign-in-key` | prints what `dev:live`'s client registers at the identity provider ([Single sign-on](Single-Sign-On.md)) |
 
-Every one collects versioned assets and runs Uvicorn with reload on the
-production ASGI path, through `tools/dev/serve.py`, which answers a loopback
-host on both 127.0.0.1 and ::1, so `localhost` loads in every browser. It
-watches the folders its code comes from (`hq/`, `hq_sdk/`, `hq_bridge/`,
-`templates/`) and each extension's sources through watchfiles (the `dev`
-group): a Python file or a template restarts it, a test module does not. The
-extension set is the one `mise.local.toml` names
-([The extension set](#the-extension-set)).
+- **It runs the production ASGI path.** It reloads on a change to a Python file
+  or a template of HQ or of a composed extension, and never on a test module.
+- **It migrates itself,** at each start and each reload
+  (`hq/config/dev_asgi.py`), so a new migration needs no restart.
+- **No controller runs beside it.** A page shows the readings its database
+  holds, and a reading HQ asks for stays asked.
+- **One server to a database.** Each checkout has its own scratch database, so
+  servers of different worktrees run side by side, each on its own port. A
+  second server on one database is refused.
+- **Where it may listen.** `dev` takes loopback alone. `dev:live` refuses a
+  bind past loopback and the tailnet, and refuses a linked worktree.
+- **The `Open:` link signs in once,** within 10 minutes, from loopback only
+  (`hq/platform/core/dev_sign_in.py`). Each start and reload prints a new one.
+  The account has no password.
+- **Two servers at `localhost` share cookies** whatever their ports, so signing
+  in to the second signs the first out. Open the second's link with `127.0.0.1`.
 
-A server migrates its database before it starts, and each worker a reload
-starts applies the migrations it ships that the database has not recorded
-before it serves (`hq/config/dev_asgi.py`, the application factory Uvicorn
-loads), as the container migrates at boot. A landing that adds a migration
-needs no restart.
-
-No server runs the controller, `dev:live` included: the readings a page shows are
-those its database already holds, and a reading HQ asks for stays asked
-until a controller answers it.
-
-Only `dev:live` reads `dev.local.toml`, and a new worktree does not copy it, so the
-others never take its bind or database. Each checkout has its own scratch
-database, so servers in different worktrees run side by side, each on a port of
-its own; a second server on one database is refused, and so is a port that is
-taken. `dev:live` refuses a linked worktree and a bind past
-loopback and the tailnet range; scratch refuses anything but loopback.
-
-The scratch server's `Open:` link signs in its throwaway account
-(`hq/platform/core/dev_sign_in.py`, as Jupyter's token URL does). It works
-once and expires after its `LIFETIME`, and each start, a reload's included,
-prints a new one. The account has no password. From the environment, the link
-is routed only on a scratch server with DEBUG on and bound to loopback, and
-answers a caller on loopback alone.
-
-`hq/config/trial.py` makes the scratch database, its key and its account, and
-is what the image runs as `hq-trial`, README's line to try HQ
-([The trial](Security.md#the-trial)). Every page of either says from its
-corner that its data is an example, unless the set is `empty`. `image:verify:trial`, one of the checks `mise run build` runs, reads
-that line from README and runs it on the image just built.
-
-Every loopback server shares the browser's cookies for one host name whatever
-the port, so signing in to a second one at `localhost` signs the first out:
-open the second's link with `127.0.0.1` in place of `localhost`.
+`hq/config/trial.py` makes the scratch database, its key and its account. The
+image runs the same code as `hq-trial`, README's line to try HQ
+([The trial](Security.md#the-trial)).
 
 ### The automation worker beside a development server
 
-`mise run dev:live` always serves the bridge and runs the real automation worker
-(`hq_runner`) beside it, and `mise run dev --runner` does the same
-for a scratch server. Without `--runner`, a scratch server's scan or run
-stays queued.
+`dev:live` always serves the bridge and runs the real worker (`hq_runner`).
+`dev --runner` does the same for a scratch server, where a scan or a run
+otherwise stays queued.
 
-A workflow is walked to its end on a fresh install, the `empty` set,
-since everything a run needs comes from the
-worker as it starts, which no seed can hold: the commit of the local
-playbooks, and the machine this server runs on. The showcase's catalog names
-a commit no repository holds, and its two machines stand busy on purpose.
-`mise run dev --fresh --seed empty --runner`, then:
+Walk a workflow to its end on the `empty` set, since the commit and the machine
+a run needs come from the worker as it starts. The showcase names a commit no
+repository holds. Start `mise run dev --fresh --seed empty --runner`, then:
 
-1. Playbooks shows the local commit waiting for adoption: press Adopt all.
-2. Report a mount's use: choose `scratch-host` and press it. Its run page
-   goes from Running, claimed by `dev-worker`, to Done with its tasks and
-   what it found.
-3. Ask for a change as an agent, with `hq_call` (below). Notifications holds
-   example-claude's ask to run "Write a note": press Approve. The row stays,
-   Running, until the run ends, then shows it done for 15 minutes, with
-   Dismiss.
-4. Report a mount's use on the mount `/missing`: its run page shows Failed at
-   the task that failed, with Run again.
+1. On Playbooks, the local commit waits for adoption: press Adopt all.
+2. Run "Report a mount's use" on `scratch-host`. Its run page goes from Running
+   to Done, with its tasks and what it found.
+3. Ask for a change as an agent, as below. Notifications holds its ask to run
+   "Write a note": press Approve and follow the run.
+4. Run "Report a mount's use" on the mount `/missing`. Its run page shows
+   Failed at the task that failed, with Run again.
 
-The server serves the bridge as the image does (`SEVERINO_BRIDGE_SOCKET`,
-and the worker's `SEVERINO_AUTOMATION_BRIDGE_SOCKET` beside it, which the worker
-is given), on a socket in a private directory under `$TMPDIR`, one per database, since the
-database's directory can be too long a path for one. `tools/dev/scratch_automation.py` stands
-where the host's automation units stand: as the server starts, on each
-automation doorbell, and 15 minutes after the last worker ended, it writes a
-connections document for the machine the server runs on and starts the
-worker from the runner group's
-environment (`var/runner/venv`, which `smoke:runner` shares, with the
-collections `hq_runner/collections.yml` pins installed in it as the image
-installs them, by `tools/lib/runner-environment.sh`). It watches the
-reloader's own process, so a reload leaves it running and starts no second
-one, and each worker it starts runs the code as it stands then. No controller
-reads the local repository, so once a worker ends it asks for a scan of the
-local commit unless the newest scan result is of it, as a reading that finds
-the branch moved does (`automation_sources.scan_when_due`). It stops with the
-server and removes the socket's directory.
+`tools/dev/scratch_automation.py` stands where the host's automation units
+stand. It starts the worker with the server, on each automation doorbell, and 15
+minutes after the last one ended. A reload starts no second one, and each new
+worker runs the code as it then stands. Its environment is `var/runner/venv`,
+which `smoke:runner` shares.
 
 What it holds to:
 
-- The bridge is a Unix socket only this account reaches; the web server
-  listens where it did.
-- The worker gets its `HQ_AUTOMATION_*` variables and nothing of HQ's
-  environment, and no token or credential.
-- Its repository is `tools/dev/scratch_playbooks/`, committed to a repository
-  in an `automation/` directory beside the database at each start and fetched
-  over git's file transport, whatever the database adopted before. The
-  commit's dates are fixed, so the same files are the same commit. HQ's own
-  scan and adoption judge those files in
-  `tools/pipeline/tests/test_check_playbooks.py`, so a playbook HQ would
-  refuse fails there.
-- Its one login is to the machine HQ's inventory says the server runs on
-  (the machine page's "runs HQ", matched by this host's addresses), so
-  Playbooks offers that machine alone and a run's page names where it ran.
-  A scratch server with no such machine declares `scratch-host` at this
-  host's addresses in its own database, through the operator's create
-  command, when the worker first starts; `dev:live` declares nothing in its real
-  data, and with no such machine its worker has no login. The login reaches
-  127.0.0.1 and every play there sets its connection to local, so a run acts
-  on this Mac alone.
-- Its one change, `example.note_write`, writes one file in the run's own
-  temporary directory, which the worker removes as the run ends; where it
-  writes is no input's to say.
+- **The bridge** is a Unix socket in a private directory under `$TMPDIR`,
+  removed with the server.
+- **Its environment** is its own `HQ_AUTOMATION_*` variables. It gets nothing of
+  HQ's, and no token or credential.
+- **Its repository** is `tools/dev/scratch_playbooks/`, committed beside the
+  database at each start. The same files are always the same commit, and
+  `tools/pipeline/tests/test_check_playbooks.py` holds that HQ would adopt them.
+- **Its one login** is to the machine HQ's inventory says the server runs on.
+  A scratch server with none declares `scratch-host` in its own database;
+  `dev:live` declares nothing, and its worker then has no login. Every play
+  connects locally, so a run acts on this computer alone.
+- **Its one change,** `example.note_write`, writes a file in the run's own
+  temporary directory, which goes as the run ends.
 
-What it cannot show: GitHub's word on a commit's signature, so the worker
-reports each commit it scans as verified; the renderer's real runner
-connections and identities; and the egress table and container confinement the
-host gives the worker. A run that names a commit the local repository does not
-hold, as the showcase's do, is ended as failed to fetch by the first pass that
-finds it waiting. Adopting the local commit makes `example.disk_report`,
-`example.container_report` (a read through a shipped collection's module) and
-`example.note_write` its playbooks; the two walked take a moment first, as a
-run on a real machine does, so their steps can be watched.
+What it cannot show:
 
-An agent's path is walked on the same server with `hq_call --agent <client>
---grant <permissions>`, one MCP tool call made as that agent, the request on
-stdin as `hq_call` takes it:
+- GitHub's word on a commit's signature: the worker reports each commit it scans
+  as verified;
+- the renderer's real connections and identities;
+- the egress table and container confinement the host gives the worker.
+
+An agent's call is made on the same server with `hq_call --agent`, which reads
+one MCP tool call from stdin:
 
 ```sh
 echo '{"tool": "execute_capability", "arguments": {"name": "automation.example.note_write.run", "payload": {"hosts": ["scratch-host"], "parameters": {"text": "hello"}, "idempotency_key": "walk-1"}}}' \
   | mise run manage --scratch -- hq_call --agent example-claude --grant read,manage_infrastructure
 ```
 
-It answers only with DEBUG on and every host the server serves a loopback one,
-as a scratch server's are. The agent holds the permissions named and no more,
-and a name no agent's token can carry is refused. The call is admitted and
-served as an agent's over `/api/mcp/` (its rate, the Agents page's brakes, its
-authorization and approval), so the change above answers `awaiting_approval`
-until a person approves it.
-
-Python dependencies come from `uv.lock`. `mise.toml` sets `UV_LOCKED`, so
-every task's `uv run` refuses a lock that `pyproject.toml` has moved past, and
-no virtualenv is made by hand. `uv lock` and `uv add` honor it too: change the
-lock outside a mise task, or with `UV_LOCKED=0`.
-
-Which dependency groups a sync installs, and which tasks add the others:
-[Dependencies](Dependencies.md#pins).
+It runs only with DEBUG on, on a server that serves loopback names alone. The
+agent holds the permissions named and no more, and is admitted and held as one
+calling `/api/mcp/` is. So the change above answers `awaiting_approval` until a
+person approves it.
 
 ## The gates
 
-Every gate is a task named `<job>:<gate>` (`mise run lint:mypy` runs one).
-Each CI job is named for the task it runs (`lint`, `test`, `browser`, `build`
-and `scan`) and reaches its job's gates through a wildcard.
-`GateReferenceTests` holds every job id to its task.
+A gate is a task named `<job>:<gate>`: `mise run lint:mypy` runs one. Each is
+declared in its job's file in `mise-tasks/`, or in the folder beside it when its
+body is a script. A CI job reaches its gates through a wildcard, so a new gate
+needs no change to a workflow.
 
-A gate is declared in its job's file in `mise-tasks/` (`mise-tasks/lint.toml`
-holds `lint:*`), or beside it in `mise-tasks/lint/` when its body is a script.
-`mise.toml` keeps the tools, the environment, the templates, the development
-servers and the `lint` and `scan` tasks.
-
-A task outside `mise.toml` names no file in its env. mise reads an env path,
-and renders `config_root` inside env, from the directory of the file that
-declares the task (`GateReferenceTests`).
-
-On a pull request CI's **Ready** job needs every other job and fails when one
-did not pass. It is the one check the `main` ruleset requires, so a gate added
-to a job never touches the repository's settings (`VerdictNeedsTests`).
+A task outside `mise.toml` names no file in its env, since mise reads an env
+path from the folder of the file that declares the task (`GateReferenceTests`).
 
 ### What a pull request runs
 
-Every gate runs on every pull request, but for `lint:audit`, which runs where
-the change moves a lock: mise's `--affected` reads the `sources` in
-`mise-tasks/lint/audit`.
+Every gate runs on every pull request, except `lint:audit`, which runs where a
+lock it reads moved. The **Ready** job fails when any other did not pass
+(`VerdictNeedsTests`), and is the one check the `main` ruleset requires.
 
-Open a pull request as a draft at the branch's first push, and read its runs
-with `gh pr checks --watch --fail-fast`. A draft runs everything a ready one does, so it
-finds what only the composed image or the host playbook shows, and once the
-work is done its last run is the proof the merge promotes
-([Checked once](Deployment.md#checked-once)). A newer push cancels the older run.
+Open the pull request as a draft at the first push, and read its runs with
+`gh pr checks --watch --fail-fast`. A draft runs everything a ready one does,
+and a newer push cancels the older run. A merge runs no gate again:
+Deploy signs the images the pull request proved
+([Checked once](Deployment.md#checked-once)).
 
-A merge runs no gate again: Deploy signs the images its pull request proved, and
-refuses a tree none did.
-
-`mise run check` answers "will the pipeline accept it?" and keeps going past a
-failure to name every gate that failed.
+### Reading a verdict
 
 `fast`, `check`, `lint`, `test`, `browser`, the composed suite and an
-extension's check (`tools/pipeline/check-plugin.sh`) end on a verdict line
-(`tools/gate/verdict.py`). It names each failed task and test and the one
-command that reruns just those. How long each task took is
-`mise tasks history`, and what one that passed printed `mise tasks log <task>`.
+extension's check end on one line that names each failed task and test, and the
+command that reruns just those (`tools/gate/verdict.py`).
 
-The whole verdict is kept in `var/gate/<name>.txt`, with each failed test's
-exception and traceback and each failed task's last lines, and all the run
-printed in `var/gate/<name>.log` (`HQ_GATE_VERDICTS` names another folder),
-with the run before's in `<name>.prev.txt` and `<name>.prev.log`. A gate's first
-line names both files.
+| File | Holds |
+| --- | --- |
+| `var/gate/<name>.txt` | the verdict, each failed test's traceback and each failed task's last lines |
+| `var/gate/<name>.log` | everything the run printed; follow one in progress with `tail -f` |
+| `<name>.prev.txt`, `<name>.prev.log` | the run before |
+| `var/gate/look-survey-<engine>.txt` | the last `dev:look --rule survey` without `--css`, with the pages and widths it judged |
 
-What a gate prints is short enough to read whole: on a failure, each failed
-task's last lines and each failed test's traceback from its last frame in the
-test's own code, then the verdict line, which names the rerun. A terminal and
-a CI job (`CI` set) are shown all of the run too. Follow one in progress with
-`tail -f` on its log.
+A verdict opens on `tree <hash>`, the tree a commit of the checkout's files
+would hold. A pass holds for a commit whose `git rev-parse <commit>^{tree}` is
+that hash, which is how an agent's hand-back proves its gates. `tree -` means the
+checkout changed during the run, so it judged no one tree.
 
-The file opens on `tree <hash>`, the tree a commit of the checkout's files
-would hold (staged or not, tracked or not, as both the repository's and the
-user's ignore rules leave them), taken as the gate starts and again as it
-ends; the verdict line follows it. A pass is then attested by the file alone:
-it holds for a commit whose `git rev-parse <commit>^{tree}` that line names,
-which is how an agent's hand-back states its gates. A checkout that changed
-during the run judged no one tree, and the line is `tree -`. `HQ_GATE_TREE`
-names another checkout, as an extension's check names its package's.
-
-A `dev:look --rule survey` without `--css` is kept so too, per engine, in
-`var/gate/look-survey-<engine>.txt`, the pages and widths it judged beneath;
-one that found anything or judged nothing fails. A `--base` look is a survey
-too, so its verdict replaces the record and names only the pages it was asked.
-
-The suite requests one worker per core (per performance core on Apple silicon).
-`DJANGO_TEST_PROCESSES` sets another count, and `mise run test <label> --parallel 1` rules
-parallelism out when a failure looks order- or isolation-dependent.
-
-A worker imports lazily, as the process that starts the run does. The suite
-stores passwords with Django's fast hasher ahead of HQ's Argon2
-(`hq/config/settings.py`), and `test_settings_env` holds production's
-list.
+`mise tasks history` says how long each task took, and `mise tasks log <task>`
+what one printed.
 
 ### What `fast` runs
 
-`mise run fast` answers in under a minute whether a change is worth pushing. It runs:
+`mise run fast [BASE]` says whether a change is worth pushing. It reads the
+change against the merge base with `BASE` (or `$CHECK_BASE`), else with the
+branch HEAD lands on (`landing` in `tools/gate/landing.py`), and runs:
 
 - `lint:files`, the checks that read one file at a time (`hk.pkl`), on the
   changed files, or on every file where a pin or a check's own rules changed;
-- the other quick gates: each task tagged `fast` or `fix` whose `sources` hold
-  a changed file, as mise's `--affected` picks them;
+- the other quick gates: each task tagged `fast` or `fix` whose `sources` hold a
+  changed file;
 - the test modules the change edits;
 - for each changed module, the one named for it in the same package's tests:
-  `test_foo.py` for `foo.py`. A module with no such file runs no test.
+  `test_foo.py` for `foo.py`.
 
-Nothing else is worked out from the change, and tests tagged `walk` are left
-out. So a pass never proves a change: GitHub's run on the pushed branch does.
-To try a test `fast` does not name, name it: `mise run test <label>`.
+It works out nothing else, and leaves out tests tagged `walk` or `heavy`. So a
+pass never proves a change: GitHub's run on the pushed branch does. Run any other
+test by name with `mise run test <label>`.
 
-First `lint:files` and each gate tagged `fix` write what their tools fix, and
-the verdict line names the files they rewrote, which are left uncommitted. The
-other gates and the tests then judge what that left. Each run goes on past a
-failure, so one `fast` names every one.
+The fixes run first, and the verdict names the files they rewrote, which are
+left uncommitted. A failure does not stop the rest, so one run names every one.
 
-`mise run fast [BASE]` reads the change against the merge base with `BASE` (or
-`$CHECK_BASE`), or with the branch HEAD lands on (`landing` in
-`tools/gate/landing.py`). `var/gate/fast.txt` keeps the verdict and the tree it
-judged, the one record of a pass.
+### Running tests
 
-Go decides for itself which of the controller's tests to run again: its test
-cache reruns a package once a file its tests read changes, and the module
-stands at the repository's root so that holds for every file here. On GitHub
-(`CI` set) `test:controller` runs them all, uncached and under the race
-detector.
+- **Quiet by default.** A run prints its failures alone. Add
+  `--no-buffer -v 1` to see everything.
+- **Workers.** One to a core, or to a performance core on Apple silicon.
+  `DJANGO_TEST_PROCESSES` sets another count. Add `--parallel 1` when a failure
+  looks like it depends on order, or to use `breakpoint()` or `--pdb`.
+- **A slow test.** `mise run test <label> --profile` before you change anything:
+  it ends on each class's costliest frames and keeps the profiles in
+  `var/profile/`. Set `HYPOTHESIS_PROFILE=ci` to compare two runs of a random
+  walk, since that draws the same steps.
+- **Go.** Go's test cache reruns a package once a file its tests read changes.
+  On GitHub `test:controller` runs uncached, under the race detector.
+- **A test tagged `source`** reads the repository's files. It runs in
+  `mise run lint:source <label>` alone.
 
-A test run prints its failures, each with what the test printed, and nothing
-of a passing test or of its own progress: the runner sets Django's `--buffer`
-and verbosity 0 by default. `mise run test <label> --no-buffer -v 1` prints
-it all.
-`mise run test <label> --profile` is for a slow test, before anything is
-changed to speed it up: each class it runs is profiled by cProfile in
-whichever worker ran it, the profile kept in `var/profile/<class>.prof`
-(the run before's in `var/profile.prev`), and the run ends on each class's
-costliest frames by cumulative time. A random walk draws other steps on each
-run, so set `HYPOTHESIS_PROFILE=ci`, which draws the same ones, to compare two
-runs of it.
-A debugger prompts as usual in a serial run (`--parallel 1`), from
-`breakpoint()` or `--pdb`: the runner points `breakpoint()` at the process's
-own output, past the buffer.
+A source test that reads the whole tree keeps the parsing out of the test
+worker, which would hold every tree it parsed:
+
+| The check | Where it goes |
+| --- | --- |
+| is one match | a rule in `tools/lint/ast-grep/rules`, with its cases in `rule-tests/` |
+| judges facts across files | `scan(rules, *paths)` in `hq/platform/application/tests/facts.py`, in a test tagged `source` |
+| has to stay a Python walk | `apart(walk, *args)` in `hq/platform/application/tests/apart.py`, which runs it in a process that exits |
+
+Wording rules are Vale's, in `tools/lint/vale`, and each swaps one word or
+character for another. A rule that would ask for a rewrite is a line in
+[Design](Design.md#rules).
+`uv run python -m hq.platform.core.plain_words <paths>` prints every finding in
+those paths, template attributes included. A word that must stand in one file is
+disabled for that file in `.vale.ini`, with the reason.
 
 ### What `check` runs
 
-`mise run check` runs what CI's gate jobs run, one task at a time so no two
-suites share the machine's memory:
+`mise run check` runs what CI's gate jobs run, one task at a time, and goes on
+past a failure to name every gate that failed.
 
 | Job | What it runs |
 | --- | --- |
-| `lint` | every `lint:*` gate, the Go controller's static half and the derived files among them |
-| `test` | the `test:*` gates side by side: the suite as production configures it with `DJANGO_DEBUG` unset, the Go controller's tests and the rest |
-| `browser` | the browser gates ([Browser layout](#browser-layout)) |
-| `build` | the image build and what an image must pass |
-| `scan` | no secret in the history; in CI, where CodeQL's own action analyzes, no alert GitHub holds open on the analyzed ref, so a dismissed one passes |
+| `lint` | every `lint:*` gate, the controller's static half and the derived files among them |
+| `test` | the suite with production's settings (`DJANGO_DEBUG` unset), the controller's tests and the other `test:*` gates |
+| `browser` | [the browser gates](#browser-layout) |
+| `build` | builds the images, then runs each `image:verify:*` check |
+| `scan` | no secret in the history; in CI also no open code scanning alert |
 
-A Go fuzz target's seeds and kept inputs run as plain tests in `test`; the
-search for new inputs is `mise run fuzz`, outside every gate, which runs each
-target for a bounded time, as the weekly Fuzz workflow does. A parser of
-input from outside a privilege boundary has a `Fuzz` target in its package's
-tests that holds its promise: a refusal is the parser's own error, and what it
-reads round-trips or keeps the invariant it documents. An input a run finds
-failing is kept in that package's `testdata/fuzz` with its fix.
-That workflow also draws new orders of the events that move a workflow
-(`WorkflowTests` under `HYPOTHESIS_PROFILE=search`), where a pull request walks
-the openings and five fixed orders. One it finds failing is kept as an opening.
+`mise run check:release` says whether the pushed `HEAD` may be released: GitHub's
+checks on its pull request, the day's advisories, and the deploy host, read-only
+([Deployment](Deployment.md)). It keeps its verdict in
+`var/gate/check-release.txt`.
 
-A setting whose default follows `DEBUG` is held by a test that loads the
-settings both ways. The suite inside an image runs once, in the pull
-request's Production image job, on the composed image production runs: its release
-promotes that image ([Deployment](Deployment.md#checked-once)).
-
-`mise run check:release` says whether the pushed `HEAD` may be released:
-GitHub's checks on its pull request, the day's advisories, and the deploy
-host, read-only. Its verdict is `var/gate/check-release.txt`
-([Deployment](Deployment.md)).
-
-A test tagged `source` runs once, on the checkout, in `lint:source`
-(`mise run lint:source <label>...` runs only the tagged tests those labels
-name). A whole-suite run leaves the tag out; a run that asks for a tag no test
-carries fails.
-
-A source test that reads the whole tree leaves the parsing out of the test
-worker, which would hold every tree it parsed for the rest of the run:
-
-- A check that is one match is a rule in `tools/lint/ast-grep/rules`, with its
-  cases in `rule-tests/`.
-- A check that judges facts across files reads them through `scan(rules,
-  *paths)` in `hq/platform/application/tests/facts.py`, one ast-grep run that
-  streams back only the nodes its rules match. It serves only a test tagged
-  `source`, since the image ships no ast-grep. Those fact rules sit inline
-  beside the Python that judges them, and a planted case runs through the same
-  scan, since `ast-grep test` skips a rule of `severity: off` and still
-  reports ok.
-- A walk that stays Python runs through `apart(walk, *args)`
-  (`hq/platform/application/tests/apart.py`), in a process that exits; the
-  walk takes and answers JSON. `django_printers` is one.
-
-The wording rules are Vale's, in `tools/lint/vale`: `.vale.ini` there says
-which files each style reads, `styles` holds the rules, and `lint:files` runs
-them. Each rule swaps one word or character for another; a wording rule that
-would ask for a rewrite is a line in [Design](Design.md#rules), never a check.
-`hq/platform/core/plain_words.py` hands Vale the template attributes and tag
-literals it cannot read. `uv run python -m hq.platform.core.plain_words
-<paths>` prints every finding in those paths at its line, on the text and the
-attributes; `vale --output=line` alone sees only the text.
-
-A finding names its rule and what to say instead. A word that must stand in
-one file is disabled for that file in that `.vale.ini`, with the reason
-beside it.
+`mise run fuzz` searches for new inputs outside every gate, as the weekly Fuzz
+workflow does. A Go parser of input from across a privilege boundary has a
+`Fuzz` target in its package's tests. An input that fails is kept in that
+package's `testdata/fuzz` with its fix, and runs as a plain test from then on.
+The workflow also draws new orders of the events that move a workflow
+(`WorkflowTests` under `HYPOTHESIS_PROFILE=search`).
 
 ### Derived files
 
-A file generated from a source is declared once, by the `lint:drift-*` gate
-that holds it, in `mise-tasks/lint.toml`: the gate is tagged `derived`, and its
-`vars.writes` names each file its fix mode writes whole. `mise tasks -x
---hidden --tag derived` lists them. README.md is written by hand around the one
-table `connections_reference` writes into it, so no gate names it. Adding one is
-its writer and that gate; everything else reads the declaration:
+A file generated from a source is declared once, by the `lint:drift-*` gate that
+holds it (`mise-tasks/lint.toml`). The gate is tagged `derived`, and its
+`vars.writes` names each file it writes whole. List them with
+`mise tasks -x --hidden --tag derived`.
 
-- `mise run fix` (`fix:derived`) runs every derived gate's fix mode. That of
-  `lint:drift-server-contract`, which runs a Go program, starts with
-  `go generate` for the Go types the controller's contracts feed, which
-  `lint:controller` holds and declares in its own `vars.writes`. The
-  writers declared with `vars.command` share one Django process, and the
-  rest run as their own tasks. A file whose source has not moved is left
-  untouched, its timestamp included, by both kinds of writer
-  (`DerivedFileCommand` and `tools.derived.hold`);
-- `.gitattributes` marks each declared file `linguist-generated`, written by
-  `lint:drift-gitattributes` (a hand-written attribute goes in a
-  `.gitattributes` in its own directory);
-- `tools/tests/test_drift_sources.py` fails on a drift gate that neither
-  declares its files nor records itself, and on a declared file that is not
-  in the checkout.
-
-`mise run fix` then formats as the lint gates read.
-
-Each `lint:drift-*` gate checks one against its source without writing. Its
-failure names the command that rewrites that file alone, in seconds; `fast`
-runs those tagged `fast` a change reaches, and `mise run fix` writes them all.
-A rebase conflict in one is settled by
-`mise run fix`, never by hand.
+- `mise run fix` rewrites them all and then formats. A failing gate names the
+  command that rewrites its file alone.
+- A rebase conflict in one is settled by `mise run fix`, never by hand.
+- To add one, write its writer and its gate. `.gitattributes` then marks it
+  generated, and `tools/tests/test_drift_sources.py` holds the declaration.
+- A hand-written Git attribute goes in a `.gitattributes` in its own directory.
+- `connections_reference` writes one table into README.md. The rest of README is
+  written by hand, so no gate names the file.
 
 ### The extension set
 
-`mise run setup:extensions <checkout>...`, run once per machine in the main
-checkout, names the set in the gitignored `mise.local.toml`. It reads each
-package of each checkout as CI reads it: `HQ_LOCAL_PYTHONPATH` lists
-their `src` directories and `HQ_LOCAL_PLUGINS` the manifests they declare.
-mise writes the file and keeps every other value in it, and
-`mise doctor project` then checks that the set imports.
+Run `mise run setup:extensions <checkout>...` once per machine, in the main
+checkout. It names the set in the gitignored `mise.local.toml`:
+`HQ_LOCAL_PYTHONPATH` lists each package's `src`, and `HQ_LOCAL_PLUGINS` the
+manifests. `mise doctor project` checks that the set imports, with the fix for
+each gap.
 
-A worktree Claude Code makes gets a copy of the file, and of mypy's cache,
-through `.worktreeinclude`, so it composes the extensions' main checkouts.
-One made with plain `git worktree add` has neither: `mise run setup:worktree`
-there copies from the main checkout each path `.worktreeinclude` names, keeping
-any the worktree already has, and syncs the branch's locked environment.
-A value of either variable already in the environment wins. So an extension
-worktree is composed by naming its sources on the command line, one `src` per
-package, joined by `:`, and another set by naming its manifests:
+A worktree Claude Code makes gets a copy of that file. In one made with plain
+`git worktree add`, run `mise run setup:worktree`.
+
+A value already in the environment wins, so an extension worktree is composed
+by naming its sources, joined by `:`:
 
 ```sh
 HQ_LOCAL_PYTHONPATH=<worktree>/packages/<name>/src mise run test --composed
-HQ_LOCAL_PLUGINS=tests.fixtures.example_hq_plugin.plugin:plugin mise run dev
 ```
 
-Every step that composes the set (the composed suite, the dev servers and
-`manage --scratch`, perf and its base, `dev:look --composed` and its base,
-`image:compose` and `audit:memory`) loads the set as one host tree can load
-it, picked in one place, `pick` in `tools/dev/extension_set.py`. A file task reaches it through
-`tools/lib/extension-set.sh`. A host tree lands where `landing` says (What
-`fast` runs), asked about the branches a named checkout's repository carries
-and its default. Where it lands on one of them other than the default, that
-branch is composed, the other half of the work in hand:
-the worktree checked out on it as it stands, else the branch's commit,
-unpacked under `var/extensions/`. So a worktree of a host branch composes the
-extensions' branch of the same name whatever `mise.local.toml` names. Each
-other package is asked the plugin API its manifest requires, beside the
-`PLUGIN_API_VERSION` of the host tree or commit the step runs:
+Every step that composes the set picks it in one place, `pick` in
+`tools/dev/extension_set.py`, for the host tree it runs:
 
-- every package requires it: the trees named are composed as they stand;
-- a repository's packages require another: its newest commit on HEAD whose
-  manifests all require the host's API, made before the host moved on from
-  the commit it stands on, is composed instead, unpacked once per commit
-  under `var/extensions/` (an extension's later commit at the same API may use
-  what the host added since);
-- no commit does: no extension is composed, and the step runs the host alone.
+| The extensions' repository | What is composed |
+| --- | --- |
+| has a branch of the name this host tree lands on, other than its default | that branch: its worktree as it stands, else its commit |
+| requires the host's plugin API in every package | the checkouts named, as they stand |
+| requires another API | its newest commit that requires the host's, made before the host moved on |
+| has no such commit | nothing: the step runs the host alone |
 
-The step's first line says which: the `src` each package is imported from, the
-commit of each repository composed (HEAD, and whether its files hold
-uncommitted changes) and why, or why none is composed. Before it, a checkout
-named whose HEAD stands behind its upstream, fetched first and bounded to a
-few seconds, says by how many commits and the `git pull --ff-only` that brings
-it up; the step never moves the checkout itself.
+A commit is unpacked under `var/extensions/`. The step's first line says what it
+composed and why. It also says when a checkout stands behind its upstream, with
+the command that brings it up, and never moves the checkout itself.
 
-`mise run test --composed` runs the suite as the image does: in a copy of only
-the files `Dockerfile.dockerignore` admits, less what the Dockerfile's
-`COPY --exclude` keeps out of `/app`, with `DEBUG` off, `SEVERINO_HQ_SOURCE`
-stamped and only the runtime dependencies (`.venv-image`). A test that reads a
-file the image leaves out, or loads a development tool, fails here.
+`mise run test --composed` runs the suite as the image does: on the files the
+image holds, with `DEBUG` off and only the runtime dependencies. A test that
+reads a file the image leaves out fails here. It runs the extensions' tests, and
+the host tests that read what is installed
+(`hq/platform/core/tests/composed.py`). `image:verify:tree` holds its copy of the
+files to the built image.
 
-Beside the extensions' own tests it runs the host tests whose class names a
-registry reader, a public function that asks for nothing and answers a
-collection drawn from the installed set (`hq/platform/core/tests/composed.py`),
-and the Test job runs every host test.
+CI composes the commit the tree pins, whatever this machine composes. So push an
+extension's change, then pin it with `mise run extensions:pin <checkout>`
+([Composition](Plugins.md#composition)).
 
-Without a set it runs the host alone, whole, and says so.
-
-That copy is read from the two files by `tools/lib/image-tree.sh`.
-`image:verify:tree`, one of the checks `mise run build` runs, holds it to the
-built image's `/app`, so a form the reading misses fails the build naming each
-path.
-
-`mise run build` also builds the automation worker's image, the Dockerfile's
-`runner` stage (`--runner-tag`, `severino-hq-runner:ci-local` by default), and
-`image:verify:runner` checks it: the account it runs as, the programs a run
-reaches, its entry point, and `mise run smoke:runner --image <tag>`, the real
-playbook run inside it under the worker's confinement. The checks read the
-host image from `IMAGE` and the worker's from `RUNNER_IMAGE`; a host image
-handed over needs its worker image handed over beside it. The worker's image is
-built first, and `--push-runner`, which CI passes, pushes it so the host image
-pins its digest. An image built without it pins none, and `hq-host` refuses it.
-
-The same file holds this machine's other values, each written with
+`mise.local.toml` holds this machine's other values, each written with
 `mise set --file mise.local.toml NAME=value`:
 
 | Value | What it is |
 | --- | --- |
-| `SEVERINO_HQ_DEPLOY_HOST` | the SSH destination `mise run check:release` checks read-only before a release |
-| `SEVERINO_FAILURE_LOG_IDENTITY` | the age identity that opens a failed run's sealed logs (`mise run failure-logs`): a password-manager reference read at use, or a file path |
-
-CI composes the commit the tree pins, whatever this machine composes. So an
-extension's change reaches a pull request once it is pushed and pinned
-(`mise run extensions:pin <checkout>`, [Composition](Plugins.md#composition)).
+| `SEVERINO_HQ_DEPLOY_HOST` | the SSH destination `check:release` checks |
+| `SEVERINO_FAILURE_LOG_IDENTITY` | the age identity that opens a failed run's sealed logs (`mise run failure-logs`): a password manager reference, or a file path |
+| `HQ_HEAVY=github` | leaves heavy runs to GitHub, as below |
 
 ### What runs at once
 
 `mise run test` runs one at a time on the machine, whichever checkout asked,
-through mise's own task lock, since test runs side by side push an 8 GB Mac
-into swap and end no sooner. Every other gate starts when it is asked for. A
-worktree runs `fast` and the tests it names, and the whole suites are
-GitHub's; `mise run check` runs them here one after another, for a machine
-with room for it.
+since suites side by side push an 8 GB computer into swap. Every other gate
+starts when asked.
 
-A test tagged `heavy` takes a CI runner two minutes or more, and a browser
-sweep (`@sweep`) is one while it reads every page. A machine too small for
-them sets `HQ_HEAVY=github` in `mise.local.toml`. There, a run that has loaded
-one stops before it begins and exits 2 (`hq/platform/core/heavy.py`); so do
-the whole of `test`, `browser` and `check`, and `dev:look` on every page.
-`mise run test --yes` runs a test here all the same. One share of a sweep
-(`HQ_SHARD=1/4`) always runs.
+A test tagged `heavy` takes a CI runner two minutes or more. With
+`HQ_HEAVY=github`, a run that holds one exits 2 before it begins, as do the
+whole of `test`, `browser` and `check`, and `dev:look` on every page
+(`hq/platform/core/heavy.py`). `mise run test --yes` runs a test all the same,
+and one share of a sweep (`HQ_SHARD=1/4`) always runs.
 
 ### What the gates need
 
-mise supplies the pinned tools; [Dependencies](Dependencies.md) says where
-each pin lives. Beyond those:
+mise supplies the pinned tools ([Dependencies](Dependencies.md)). Beyond those:
 
-- **An unprivileged account and a checkout it can write.** The systemd unit
-  contracts model the host's runner with the current account, which must not
-  be root. The readiness tests need `var/` writable.
-- **System tools:** `ssh-keygen`, `sqlite3` and `zstd` for the shell suites.
-- **A container runtime** for `build`'s gates and `perf --image`. On a Mac each
-  of those tasks starts colima's VM when no daemon answers and stops it when
-  the run that started it ends (`mise-tasks/image/docker`), since a running VM
-  never hands its memory back to macOS; a VM started by hand is left alone.
-- **Network, the first time:** mise downloads and verifies each tool.
-  Scorecard's vulnerability check queries `api.osv.dev` on every run.
+- **An account that is not root,** and a checkout it can write.
+- **`ssh-keygen`, `sqlite3` and `zstd`** for the shell suites.
+- **A container runtime** for `build` and `perf --image`. On a Mac those tasks
+  start colima's VM when no daemon answers, and stop the one they started.
+- **The network,** the first time each tool is used.
 
-### Browser layout
+`mise run build` also builds the automation worker's image. The host image pins
+the worker's digest only when `--push-runner` pushed it, as CI does.
 
-`mise run browser` installs the WebKit the locked Playwright pins (HQ is read
-in Safari) and runs the package `tools.browser`. It renders
-the dashboard, service, connections, machine, topology and project pages over
-a synthetic `example.*` homelab at phone through desktop widths, with
-JavaScript off and on.
+## Browser layout
 
-It checks what a reader would lose:
+`mise run browser` runs the package `tools.browser` in the WebKit the locked
+Playwright pins, since HQ is read in Safari. It draws HQ's pages over synthetic
+data at phone through desktop widths, with JavaScript off and on, and checks what
+a reader would lose:
 
-- nothing escapes the page sideways;
-- a table fits its region at each width its page is read at, and keeps every
-  table check at every width, its rows open;
+- nothing escapes the page sideways, and nothing is out of reach;
 - no text runs out of its box or over other text;
-- nothing is out of reach;
+- a table fits its region at every width, its rows open;
 - text and controls keep their contrast;
-- [axe-core](https://github.com/dequelabs/axe-core)'s WCAG A and AA rules and
-  its best practices hold, text contrast in each palette, run as every probe
-  is so a page's policy never meets it
-  (`tools/browser/probes/axe.py`, whose `LEFT_OUT` names each
-  rule it does not hold, and why);
-- in the Chromium leg, each page's Cumulative Layout Shift stays within 0.1.
+- [axe-core](https://github.com/dequelabs/axe-core)'s WCAG A and AA rules and its
+  best practices hold, less those `LEFT_OUT` names with why
+  (`tools/browser/probes/axe.py`);
+- in Chromium, each page's Cumulative Layout Shift stays within 0.1.
 
-`setup:lint-tools` installs the axe-core `tools/lint/package.json` pins before
-every browser gate. Taste (evenness, placement, row height) is written in
-[Design](Design.md#held-by-eye) and judged by eye.
+Taste (evenness, placement, row height) is judged by eye, by
+[Design](Design.md#held-by-eye).
 
-A failed subtest saves a screenshot of its page as it failed, named for its
-page, width and rule (`example-two-402-overflow.png`). It goes in a
-`<test>-*` folder of `var/browser-failures/<task>/`, which the next browser run
-of that task replaces; a test that fails outside its subtests saves `page.png`
-there.
+### When a browser test fails
 
-A sweep's failure also names the `dev:look` that draws its page again. Beside
-any other test's screenshot is a Playwright trace of the same name (`.zip`):
-what it did, each step with the page as it stood.
-`uv run --group browser playwright show-trace <file>` opens it. CI uploads
-every such folder.
+One layout defect fails once, however many classes, engines, widths and shares
+found it (`hq/platform/core/verdicts.py`). The verdict names the rule, what a
+reader sees broken, the Part that draws it and that Part's file, every place it
+was found, and the `dev:look` that draws it again. Work with that look; the full
+run stays the judge. In CI, the Browser results job says the verdicts of every
+leg.
 
-A layout defect fails once, however many classes, engines, widths and
-shares found it (`hq/platform/core/verdicts.py`). A subtest whose check finds
-something records each finding with where it was found (the engine and the
-system it drew on, the class, the page, the width and the state) and the Part that draws what it
-names: the Part the check measures, else the Part owning the first class the
-finding names, which the verdict marks unconfirmed. The run then fails once
-for each defect, a rule broken where one Part draws (or, where no Part does,
-findings alike but for their numbers): its rule, what a reader sees broken
-(`Check.reader_sees`), its Part, that Part's file (the one place to fix), each
-finding with every place, and the `dev:look` that finds it again on one page
-at one width in one engine, a catalog entry's where one of its places is one,
-run as printed. That look is a way to work on the defect; the full run stays
-the judge. CI's shares write their findings to `HQ_BROWSER_FINDINGS` instead, and its
-Browser results job fails once per defect over every leg's. A `dev:look` says
-its findings the same way, its look again drawn as it was asked (`--css`
-included). After the slowest classes, the run prints two ledgers: each check's time in the page, and each rule's time
-per subtest, each row with where it was slowest. They fail nothing.
+A failed subtest saves a screenshot named for its page, width and rule under
+`var/browser-failures/<task>/`, which that task's next run replaces. A Playwright
+trace (`.zip`) beside it holds what the test did: open it with
+`uv run --group browser playwright show-trace <file>`. CI uploads the folder.
 
-A check is declared once, beside its probe: an entry of its probe module's
-`CHECKS` (`tools/browser/probes/__init__.py` says what an
-entry holds), which the survey collects from every module there, so a new check lands as
-its `CHECKS` entry, never an edit to `survey.py`. The entry carries its own
-examples, markup it must find (`plants`, each with the findings it expects)
-and markup it must pass (`clear`), and one test walks them all in each engine
-(`tools/browser/plants.py`), so a check needs no test of its
-own. `dev:look` draws an example by the name that test gives it
-(`plant/cells/1`), which a failure prints.
+A test that fails only sometimes is a race a reader can meet. Reproduce it by
+taking the reader's steps back to back, and wait on the state the page settles
+in, never on a longer timer.
 
-A check selects markup only through `SELECTORS`, handing a selector to the
-page through `css` (`hq/platform/core/tests/browser/selectors.py`), which
-fails where the selector matches nothing on a page the check asks it of,
-naming the part it belongs to and the fix. A selector some pages lack (one a
-sweep reads on every page) is declared `optional`, and is then held only on
-its part's catalog entry.
+### Adding a check
 
-A browser test that fails only sometimes is a race a reader can meet.
-Reproduce it by taking the reader's steps back to back, which opens the race
-where CPU load does not, and wait on the state the page reaches when it
-settles, never on a longer timer.
+- **Declare it beside its probe,** as an entry of its module's `CHECKS`
+  (`tools/browser/probes/__init__.py` says what an entry holds). The survey
+  collects it from there.
+- **Give it examples:** markup it must find (`plants`) and markup it must pass
+  (`clear`). One test walks them all (`tools/browser/plants.py`), so a check needs
+  no test of its own. `dev:look plant/cells/1` draws one.
+- **Select markup through `SELECTORS`**
+  (`hq/platform/core/tests/browser/selectors.py`), which fails where a selector
+  matches nothing. One that some pages lack is declared `optional`, and is held
+  on its part's catalog entry.
 
-#### The two homelabs
+### The two homelabs
 
-The crowded homelab is the example homelab with crowding laid on top
-(`crowd()` in `hq/platform/core/tests/crowding.py`): long names, many rows,
-held requests and long histories, added in the test tree so the demo never
-loads them. Its pages are `PAGES` in
-`hq/platform/core/tests/test_browser_fixtures.py`.
+- **The example homelab** (`hq/platform/core/example_estate/`) is what the demo
+  shows. `tools/browser/estate.py` reads every page the navigation declares and a
+  record's page of each kind. Its values have the shapes and lengths real
+  providers give, and are invented: `lint:files` fails on a private host name, and
+  on an address outside the ranges set aside for examples.
+- **The crowded homelab** lays long names, many rows and long histories on top
+  (`crowd()` in `hq/platform/core/tests/crowding.py`), in the test tree so the
+  demo never loads them.
 
-Every list page is also filled from its own model
-(`hq/platform/core/tests/test_browser_derived_fixtures.py`). Each view drawn
-through `ListPageMixin` is found in the URLconf, and its rows carry every
-field at its length, money at the largest a household records, and the
-longest label of every choice. So a new list or field is measured at its worst
-the day it exists (`dev:look derived/<app>/<name>` shows one).
+Every list page is also filled from its own model with the longest value each
+field holds, so a new list is measured at its worst with nothing to add:
+`mise run dev:look derived/<app>/<name>`. The widths each gate reads are in
+`tools/browser/widths.py`.
 
-The example homelab (`hq/platform/core/example_estate/`, which the demo
-and `manage.py seed showcase` show) is read by
-`tools.browser.estate` on every page the navigation declares, a record's page
-of each kind it lists, and one record's page of each route those lead to
-(`estate_pages.each_route`), the walk dev:look names a page from. Each
-page is judged by the reader `dev:look --rule every_layout_check_holds` uses
-(`BrowserGate.findings`), so the two never disagree on a page both draw.
-It is read with script on and deferred parts loaded, at 402, 820 and 1360
-pixels and, on a page that draws a table, at `WIDE_TABLES`, in the light
-palette at each and the dark at 402 and 1360 (in
-Chromium at 402 and 1360 only). A finding names its check, page, width and
-theme.
-
-A list's tables are also read at every shape of the layout
-(`a_table_fits_its_box_at_every_width`): from 320 pixels up, at each edge
-of the stylesheet's viewport queries and wherever a box around a table
-changes shape or its table lets a rank go between two, every row a reader
-can open is opened and every table check is read, with what opening the rows
-moved. A finding names its check and the first width it was found at.
-
-`WIDE_TABLES` is read from the stylesheet: the narrowest window where a
-table's region, on the page and in a card, has passed the breakpoint its wide
-rules need. So the columns that keep their line are measured with the least
-room; the crowded homelab is held there too.
-
-The example homelab's values have the shapes and lengths real providers give
-(both tailnet addresses and a MagicDNS name per device, long image tags, a
-zone with many records), so a layout that holds there holds on real data.
-Each is invented or shared by every network:
-`lint:files` fails on an address outside the ranges set aside for
-examples and shared by every network, and on a private host name.
-
-#### Engines and legs
+### Engines and legs
 
 | To run | Command |
 | --- | --- |
-| both homelabs in another engine | `HQ_BROWSER_ENGINE=chromium` |
 | the legs named | `mise run browser <leg>...` (`webkit`, `catalog`, `demo`) |
-| one CI share of a leg | `HQ_SHARD=2/4 mise run browser:webkit` |
+| another engine | `HQ_BROWSER_ENGINE=chromium` before the command |
+| a Playwright channel of that engine | `HQ_BROWSER_CHANNEL=<channel>` before the command |
+| one share of a leg, as CI's matrix does | `HQ_SHARD=2/4 mise run browser:webkit` |
 | one browser test | `mise run test <label>`, which installs the engine first |
 
-`browser:webkit` runs every browser test but the catalog's walks in WebKit,
-which judges, since HQ is read in Safari. Chromium is a second opinion,
-`browser:chromium`, which `mise run browser` leaves to CI: the catalog of
-shared parts as the server drew it, the example homelab at a phone and a
-laptop, and the layout shifts only Chromium records.
+WebKit is the judge. Chromium is a second opinion that runs in CI alone
+(`browser:chromium`): the catalog before any script, the example homelab, and
+layout shift. CI also walks the catalog on macOS, whose fonts are wider than
+Linux's, so a part can fit on Linux and wrap in Safari.
 
-An engine draws in its system's fonts, and macOS's monospace face is wider
-than Linux's, so a part can fit in CI's Linux legs and wrap in Safari. So each
-state of the catalog is walked in one engine: once HQ's scripts have run, in
-WebKit on a macOS runner (`browser:catalog`, WebKit unless `HQ_BROWSER_ENGINE`
-names another), its findings joining the other legs' in Browser results, and
-before any script, in Chromium on Linux (`browser:chromium`). On a Mac,
-`mise run browser` runs `browser:catalog` in the Mac's own fonts.
+### Policy, fonts and stalls
 
-CI splits each engine's gate into shares that run side by side, `i/n` in
-the browser jobs' matrices. A sweep marked `@sweep` runs in every share and reads
-its share of the pages (`BrowserGate.mine`); any other test runs in the one
-share its id picks (`hq/platform/core/tests/shards.py`). The shares
-together run the whole gate, which GateReferenceTests holds.
+Every page a gate serves runs under the content security policy HQ sends. A
+policy refusal, a console error or an uncaught script error fails the test and
+names the page.
 
-What the browser gates read from the environment:
+A test that stops making progress fails with `Stalled` and says where, and the run
+goes on (`hq/platform/core/stalls.py`):
 
-| Variable | Set by | Does |
-| :--- | :--- | :--- |
-| `HQ_BROWSER_ENGINE` | development | the browser gates' engine: `webkit` by default, or `chromium` |
-| `HQ_BROWSER_CHANNEL` | development | a Playwright browser channel for that engine |
-| `HQ_SHARD` | CI's browser matrices | `i/n` runs one share of a browser gate; unset, the whole of it |
+- Progress is a test, a class fixture or a subtest starting, a subtest ending, or
+  CPU spent by the process and everything under it. So a loaded machine never
+  stalls a test.
+- The bound is `HQ_TEST_STALL_SECONDS`, 300 by default. Set `0` to disable it for
+  a debugger.
+- The report holds every thread's and greenlet's stack, and in a browser gate the
+  end of Playwright's log.
+- A test that does not stop within 30 seconds more ends its process, which stops
+  the run.
+- A loop that spins spends CPU, so the watch keeps it. A gate therefore waits on a
+  page only through Playwright's own waits, held to a timeout (`bounded` in
+  `tools/browser/reading.py`). A spin anywhere else ends at its job's
+  `timeout-minutes`.
 
-#### Policy, fonts and stalls
+## Looking at a page
 
-Every page a gate serves runs under the policy HQ sends. A page rendered
-through the test client keeps its response's headers (`gate.answered`), the
-API reference its own derived policy, and a page a test puts together HQ's.
+`mise run dev:look <page>...` draws pages in the gates' own browser for you to
+look at. `mise run dev:look --help` says how to name a page and what each flag
+does, with commands to copy. This section says how a look behaves.
 
-A policy refusal, a console error or an uncaught script error fails the test,
-naming the page: a refusal its directive and what it refused, an uncaught
-error the width, its message and the frame it was thrown from. The example
-homelab fails page by page, every other gate at the end of its test.
+- A catalog entry (`part/notice`) has no server behind it, so it is the quickest
+  way to see a change to a shared part.
+- A record's page must be of a record the seed holds.
+- An unknown page, rule, probe or seed is refused before anything is drawn, with
+  exit 64 and the command that looks at the nearest names instead.
+- An extension's page needs `--composed`.
+- A page that answers anything but 200 fails the run, except a `post:` name, which
+  must answer the status its entry declares.
+- The page's clock is frozen as the run begins, and shots are taken with
+  animations finished.
 
-A test that stalls fails and says where. Each test process (every parallel
-worker) watches for progress: a test, a class fixture or a subtest starting, a
-subtest ending, a page in `dev:look`, or CPU spent by the process and every
-process under it, a browser included. A tree under 1% of a core is idle; one
-at work spends more however loaded the machine is, so load never stalls a
-test.
+### What a look keeps
 
-Once none has come for `HQ_TEST_STALL_SECONDS` (300 unless the environment
-says otherwise; `0` turns it off, for a debugger), it prints a stall report.
-The report holds what it was running, every thread's and greenlet's stack, and
-in a browser gate the end of Playwright's own log (the browser's launch and output, each
-call and navigation). Then the test or fixture fails with `Stalled` and the
-run goes on.
+Each run has its own folder, `var/look/<when it began>/`, which its last line
+names. Folders older than a day are removed, beyond the newest five.
 
-One that does not stop within 30 seconds of that ends its process, and a
-parallel worker that ends stops the whole run. So a hang never holds
-a CI job until its bound. A loop that spins spends CPU, so the watch
-keeps it. A page that keeps drawing while a gate waits on it is the usual
-one, so every wait a gate's page does is Playwright's own, held to the
-context's timeout: a promise a gate's `page.evaluate` is handed back is
-waited on through `wait_for_function` (`tools/browser/reading.py`,
-`bounded`), whose timeout fails the test with what it waited on. A spin anywhere else is bounded by its job's
-`timeout-minutes` on CI.
+| File | Holds |
+| --- | --- |
+| `<page>-<width>.png` | the whole page |
+| `<page>-<width>.band-01.png` on | a tall page, one window at a time |
+| `<page>-<width>.popover-<id>.png` | one popover of each kind, with `--open` |
+| `<page>-<width>.failed.png` | a page that could not be looked at, as it stood |
+| `<page>-<width>.txt`, `report.txt` | what the rule found, by page and in all |
+| `<page>-<width>.eval.txt`, `.probe.txt` | what `--eval` returned and `--probe` found |
+| `base/`, `changed/` | the base's shots, and each pair that differs |
 
-A test process stopped from outside dumps its stacks as it ends (faulthandler,
-on `SIGTERM`). A hang outside every test process's watch (a worker that never
-starts, a parent waiting on a pipe, a process stuck on its way out) ends at
-its task's timeout or its job's `timeout-minutes`.
+The migrated test database is kept in `var/dev-look/`, so a second run migrates
+nothing. Each run works on its own copy.
 
-#### Looking at a page
+### Judging a page
 
-`mise run dev:look <pages>...` is the same browser for looking rather than
-gating. `mise run dev:look --help` gives its pages, its flags and the commands
-to copy. What follows is how a look behaves, which the help does not say.
+`--rule survey` runs every check the gates hold, at the widths and with the folds
+and rows open that the page's own gate uses. So what it finds on a page the gates
+read is what they fail on. Console errors, script errors and policy refusals
+count as findings.
 
-A record's page is found in the data the seed builds, and a record's address
-that seed does not hold is refused with the ones it does. Composed, the
-showcase and standard seeds hold each extension's demo too, and `all` reads
-the record pages it names ([Plugins](Plugins.md#demo-data)). A bare word is the
-one page whose path it ends (`contacts`), and the run's lines name that
-page as `estate/<path>`; a word that ends several paths or none is refused with
-the nearest. An unknown page, rule, probe or seed is refused in seconds, before a page
-is drawn; a record's page, named by its route or a template,
-is checked once the run has built its data. Either refusal exits 64 and
-ends on the command that runs the look again with each refused name swapped
-for its nearest, the flags as given. Without `--composed`, a
-template no host directory holds, or a route under a namespace the host lacks,
-is refused as an extension's page, with the flag that loads them. A
-page that answers anything but 200 fails the run. A query rides on the page's name as it does on an address
-(`'search/?q=docker'`, `'control_plane:containers?q=hq'`), on any page the
-server answers, so a page drawn from its query (Search's results, a
-filtered list) is a name like any other.
+A run that judges takes no screenshots unless you add `--shots`, `--base` or
+`--eval`.
 
-A page named `demo/<path>` is the saved demo's: the task builds the seed's demo
-first (`demo:build`, which does nothing while the site is newer than its
-sources) and the look asks every file of the page from that site served as
-`browser:demo` serves it, so a check judges what a visitor of the published
-demo draws, its policy and scripts included. `mise run dev:look demo/all`
-looks at each page `browser:demo` loads.
+`--eval` prints what a script returns. An element in the answer prints as its tag,
+id and classes, with the shot that shows it.
 
-A page named `finding/<rule>` is each example that raises the rule
-(`hq/platform/application/tests/finding_examples/`), drawn on that example's
-own data at the moment the examples are read: the page of the record it is
-about, or the findings of its rule where it is about none, and its row on
-Notifications. `finding/<rule>/<n>` is the nth alone, the number a failing
-`test_finding_examples` names. No data set is written to see a finding, and
-no gate draws these pages.
+### Comparing with a base
 
-A component catalog entry (`part/notice-error`, `table/figures`, every key of
-`CATALOG`, which `hq/platform/core/tests/browser/catalog/` gathers from each
-`Part`'s examples and its families' modules) is drawn by the
-catalog gate's own `catalog.page`, so a look and that gate never
-draw an entry apart. HQ's System > Design page draws each part's default
-entry once, grouped by its `Part.purpose` as docs/Shared-UI.md groups its
-rules, under the part's name, which opens a page of its own below it
-(`/design/facts/`) drawing that part's every entry, as each family's page
-draws the family's. Each entry stands in a region named for it, its part in a
-shadow root of its own, so no entry reaches another. A checkout's server
-draws them from the catalog it runs on each request, and the image reads its
-build's copy. An entry is answered from memory as a gate page is, with no
-server or data behind it, so a look at one entry is the quick way to see a
-change to a shared part, ahead of the catalog's whole browser class. A name that begins entries
-(`part/notice`, `table`) is each of them, in the catalog's order. An
-entry's page loads HQ's scripts as base.html does (`scripts/page.html`), and
-the gate reads it twice, as the server drew it and once its scripts have run,
-so a look draws an entry with script, as any page, unless `--no-script`. A
-page drawn without script runs no frame or timer, so the look waits on none
-there: `--eval`, `--css` and `--open` read it as it stands.
-The catalog builds its entries as it is imported, so a look reads it only
-for `all` or a name no other page is: a `--base` whose parts' constructors this
-checkout's catalog does not fit still looks at every other page.
+`--base <ref>` looks at the same pages at `<ref>`, in a temporary worktree with
+the base's own code and data and this checkout's probes. Both sides draw on one
+machine, engine and clock, so a shot that holds still is the same file byte for
+byte.
 
-A form's refused state is looked at by name, `post:<name>`, one of `POSTS` in
-`tools/look/posts.py`: the seed's owner sends that form
-once, as its page sends it, and the page is what the refusal
-answers, its errors drawn. What it sends is written there or read from the
-seed's data, never typed, and the page must answer the refusal's status: one the
-form accepts fails the run, as does a page that answers anything but 200. A new
-refused state to look at is one entry there.
+- Each shot that differs is copied to `changed/` as `<shot>.before.png` and
+  `<shot>.after.png`, with `summary.md` listing them. `--only-shots` makes that
+  list the whole report.
+- Only new findings fail the run. A finding matches the base's by page, width,
+  check and its words, with ids and row numbers taken out and sizes kept to a
+  power of four. So one that moved a row or grew a few pixels is not new, and one
+  many times larger is.
+- A page the base cannot draw is judged here alone, and named.
+- A base that cannot be looked at is said in one line, and every finding then
+  counts.
 
-A look saves a full-page screenshot of each page at each width in a folder of
-the run's own, `var/look/<when it began>/`, which its last line names. A page
-taller than the window is also shot as window-sized bands
-(`<page>-<width>.band-01.png` on), whatever the shot: a page whose height
-never holds still is cut from one reading of it, and its line says so, as is a
-`.failed.png`.
+The Visual changes job (`browser:changes`) runs this on every pull request, over
+every catalog entry and page at 390, 1000 and 1435 pixels. The job's summary holds
+the list, and links the pairs in its `layout-changes` artifact. A shot that differs
+fails nothing, so read the summary before you call layout work done: open each
+pair, and fix each one that got worse.
 
-A run removes the folders older than a day beyond the newest `KEPT_RUNS` of
-them (`tools/look/runs.py`) as it starts, so an earlier run's shots
-stay where it printed them. A page that could not be looked at (refused, no
-`main`, a rule that could not run) is shot as it stands, as
-`<page>-<width>.failed.png`.
+## Measuring performance
 
-The look keeps a migrated test database in `var/dev-look/`, so a second run
-migrates nothing, and an edited migration starts it afresh. Each run works on
-a copy of its own, so no look sees what another wrote. A composed look keeps
-its database in `var/dev-look/composed/`.
+`mise run perf <pages>...` measures how light and fast HQ is, page by page, and
+gates nothing. `mise tasks info perf` gives its flags.
 
-A look holds still: the page's clock is frozen at the moment the run began
-(its `--base` run shares that instant), and each screenshot is taken with
-animations finished.
+| Measured | Numbers |
+| --- | --- |
+| on the server | time, queries, HTML size and the rows drawn |
+| in Chromium | bytes, requests, first and largest contentful paint, script time, long tasks and layout shift |
+| of the server | memory and cold start |
 
-`--open` opens disclosures round after round until nothing more opens, then
-shows one popover of each kind on its own, shot as
-`<page>-<width>.popover-<id>.png`. A kind is the popover's classes and the
-table and column it sits in, so a list's many panels from one partial cost one
-run.
+- `page q` is the first of each SQL statement a page sends, and `row q` every
+  repeat (N+1), which grows with its rows. `page KB` is the HTML outside the rows,
+  and `B/row` the bytes of one.
+- **Memory** is what the server allocated: its footprint on macOS, its
+  proportional set size with swap on Linux, and an image's cgroup `anon`, as a
+  release's page shows for production. `docker stats` counts mapped files too, so
+  it reads higher.
+- **`--base <ref>`** keeps both servers up and asks each page of both in turn. A
+  page whose difference is past its own spread is marked moved, and the closing
+  line counts those.
+- **Extensions:** each side composes the set its own commit can load. Where either
+  can load none, both are measured alone, and the closing line says why.
+- **A page that answers anything but 200** fails the run, except one the base
+  lacks, which is measured here alone.
 
-With `--expand` an open row holds the columns at the widths they had before it
-opened (`tables.js`). `--dialog` presses a control that opens the dialog,
-after any menu holding it, so the page's own wiring opens it. A dialog fills
-itself from its region's own request (`X-Fragment`), which only a server
-answers, so `--dialog` signs in to the seed's data behind any page, a gate
-page answered from memory too, and a region of another page is asked of it.
+Each run is kept in `var/perf/`: `<run>.json` has every number, `<run>.txt` the
+summary, `<run>.table` every page, and `<run>.<side>.log` a server's output.
 
-`--rule survey` runs every check the gates hold (`BrowserGate.findings`), so
-what it finds on a page the gates read is what they fail on. Markup a vendored
-script draws (`data-vendored` on its mount, `SELECTORS["vendored"]`: the API
-reference's viewer) is styled by its own rules alone, and the gates read
-none of it. It reads each page as its gate does (`Judged` in
-`tools/browser/widths.py`, which the sweeps read too): at
-its widths, `WIDE_TABLES` among them on a page that draws a table, and where
-the gate opens a page (a catalog entry, a list, a page without script),
-again with every fold open, a fold within a fold and one a region brings in
-included (`survey.open_every_fold`), and with script every row a reader
-can open opened by its own toggle, saying only what that adds under "with
-every fold open", and with each anchored popover shown at the widths the
-gate shows one. The folds close again before a dialog opens. Where the gate
-reads a page's tables at every window width (a catalog entry and a dense page
-with script), the survey does too, from the first width it looks at, under
-"at every width".
+To time a page against a base over a few years of records, add `--seed scale`:
+an empty database hides a cost that grows with rows. Read the counts before the
+times, since load on the machine moves a time and never a count.
 
-A run that judges takes no screenshots, since a shot and its bands cost more
-than the rule that reads the page: `--shots` takes them too, and `--base`
-and `--eval`, which read them, take them anyway. What a rule
-finds is written in the run's folder (`<page>-<width>.txt`) as the run goes, so a run stopped part way keeps it, and to `report.txt` there
-once the run ends; a run that fails prints each page's first finding, its
-check named first. Console errors, uncaught script errors and policy refusals
-are judged as findings are: without a base any fails the run, against one only
-a new one does. A look run under a gate keeps no pass of a tree that changed
-while it drew (`tree -`).
+For the counts alone, with no browser or base, ask
+`mise run manage --scratch -- page_costs <address>`: a page's queries, its repeats,
+its rows and its HTML bytes. It counts an ask that derives nothing. A page that
+never settles names the derivation that kept running, and what moved it.
 
-`--base <ref>` looks at the same pages at `<ref>` beside this checkout's look,
-a process each, in a temporary worktree that runs the base's own look, catalog, fixtures and seeds, with only
-this checkout's probes laid over it, so both are judged by this checkout's
-rules. A probe laid over that does not import there is put back as the base
-has it, or taken out where the base has none, and should the base's own look
-still not import, every probe is the base's own; the closing line names them.
-A base that cannot be looked at even so (its look does not import or does not
-finish) is said in one line, and the run judges without a base, every finding
-counting. A page or catalog entry the base cannot
-draw, such as one added here or a record its data lacks or does not answer, is said there,
-judged here alone, every finding on it new, and named in the closing line. The base's
-screenshots are kept in
-`base/` inside the run's folder, under the same names as this checkout's
-beside them, so the two sides of a change can be compared once the worktree is
-gone and after later runs.
+Tests hold the counts, and no gate holds a time:
 
-A look against a base also lists each shot drawn differently there. Both
-sides draw on one machine, in one engine and on one clock, so a shot that
-holds still is the same file byte for byte: any change is a pixel that moved,
-however small. The run copies each changed pair into its `changed/` folder,
-as `<shot>.before.png` and `<shot>.after.png`, with `summary.md` listing them.
-`--only-shots` drops the survey and the bands a tall shot is cut into,
-so that list is the whole report. Both sides start their clock when the base was
-committed, so one base draws the same pictures in every look.
+| Held | By |
+| --- | --- |
+| a page's queries are the same at any size of data, none is sent twice, and a second visit derives nothing | `test_page_budgets` |
+| an action's queries are the same at any size | `test_action_budgets` |
+| the bytes of a table's row, and of a page with no rows | `test_table_contract` |
 
-The Visual changes job (`browser:changes`) runs it on every pull request:
-every catalog entry and page at 390, 1000 and 1435, here and at the
-branch it merges into. The table lands in the job summary, and the pairs in
-the `layout-changes` artifact the summary links. Nothing waits for it, and a
-shot that differs fails nothing, since a change may mean to move a layout. A
-page it could not draw fails the job and leaves the run passing. Before
-layout work is called done, read that summary: each entry or page it lists
-is opened before and after, and one that got worse (a line wrapped under its
-figure, a card stretched alone across a row, a band stacked one to a row) is
-fixed before it reaches anyone. To see the same list before pushing, run the
-command the job runs, which `mise tasks info browser:changes` prints, with
-`CHECK_BASE=origin/main`.
+`hq/platform/core/bench_requests.py` finds the pages in the URL configuration. A
+new route that takes an argument needs an entry in its `SAMPLES`, the seeded record
+the route is asked with.
 
-Findings are matched as a multiset by page, width, check and a key. The key
-takes out every UUID, hex id and origin panel's id, every number other than a
-size or contrast, and the record named after a measure; each size and
-contrast is kept to its power of four. So a finding whose row number moved,
-whose overflow grew by a few pixels, or that names another record is neither
-new nor fixed, and one grown many times over is new.
+## Tracing
 
-With `--eval` or `--probe`, each line the base measured otherwise
-is printed under this checkout's, marked with the ref.
-
-`--probe <module>:<NAME>` runs one probe of
-`tools/browser/probes/` on each shot, as the survey runs it,
-with `--arg`'s JSON as its argument (the selector the survey passes it, from
-`SELECTORS`). Its findings print a line each beside the shot and are kept as
-`.probe.txt`, so a probe is tried on a page before it is wired into the
-survey.
-
-`--css` lays a stylesheet over every page the look loads, before the shot,
-`--eval`, `--probe` and the rule. It is adopted as a constructed sheet, which
-the page's content security policy does not govern; lifting the policy
-instead would hide the refusals the run reports. The base is drawn without
-it, so `--base HEAD --css <file> --rule survey` reports what a candidate fix
-fixes and what it breaks before any sheet in `static/css` is edited.
-
-`--eval` takes a file holding a function, called with nothing, or one
-expression. What it returns prints under the page and width (as JSON unless
-it is text) and is kept beside the screenshot as `.eval.txt`. An element in
-it, at any depth of arrays and plain objects, prints as its tag, id and
-classes and the shot file that shows it: the band (`.band-NN.png`) whose part
-of the page holds its box, or "not shown". The page settles after the script,
-so the screenshot draws what it changed. A computed style, or an element's
-chain of ancestors with their widths:
-
-```js
-() => {
-  const chain = [];
-  for (let el = document.querySelector('.table-scroll td'); el; el = el.parentElement) {
-    chain.push(`${el.localName}.${[...el.classList].join('.')} ${Math.round(el.getBoundingClientRect().width)}`);
-  }
-  return chain;
-}
-```
-
-#### Measuring performance
-
-`mise run perf <pages>...` measures how light and fast HQ is, page by page;
-`mise tasks info perf` gives its flags. It is a report, not a gate. It
-measures:
-
-- on the server: time, the rows its tables hold, and its queries and HTML
-  split into what the page costs once and what it costs per row;
-- in Chromium: bytes, requests, first and largest contentful paint (first
-  visit and repeat), script time and layout shift;
-- memory and cold start.
-
-A page's queries are `page q`, the first of each SQL statement it sends, and
-`row q`, every repeat of one (N+1), which grows with the rows it draws. Its
-HTML is `page KB`, outside its records' rows, and `B/row`, their bytes per
-record. Each ref is measured on its own seed, so a page that drew more rows at
-the same cost moves only `rows`, `row q` and its total HTML. A scratch
-server's queries are counted last, once it stops, so its background passes
-(the keeper, the sweeps) add none. The closing line names the extension commit
-each side composed.
-
-A first load's bytes are also shown by type (document, stylesheet, script,
-font, image). A load whose stylesheets and scripts all came uncompressed, as a
-live server sends them, shows no byte figure.
-
-A page asked that answers anything but 200 fails the run, except one the
-`--base` answers 404 and this tree serves: perf says it is not at the base and
-measures it on this side alone, outside the count of pages compared. The
-stress sets live in the test tree, so no server can serve them to `--seed`. Like `dev:look`,
-perf refuses a page or data set it cannot serve, with the nearest names, before
-it starts a server.
-
-Each run is kept as `var/perf/<run>.json`, saved after each measurement. A
-failed one is recorded with its error and the rest go on, and each step says
-how long it took. `<run>.txt`, which the session log shows, is the summary,
-and `<run>.table` has every page.
-
-Memory is what the server allocated: a scratch server's footprint on macOS
-and its proportional set size with its swapped share on Linux, the readings
-a measured run's peak memory takes, or an image's cgroup `anon`, the same
-reading a release's page shows of production. A container's
-`memory.current`, `docker stats` and a process's RSS add clean pages of the
-files it mapped or read (the shared libraries, the database), charged to
-whichever container read them first. The title names the machine measured.
-
-Production holds more than a pass over the pages does: the bridge and the
-signing-key keeper it runs, and the MCP server. The MCP server starts on an
-agent's first call and keeps its SDK's protocol models and the tool contract
-loaded from then on.
-
-`--image` measures the image production runs, composed as CI builds a
-pull request's candidate.
-
-`--base` keeps both servers up and asks every page of both in turn over
-`--requests` rounds, alternating which goes first, before anything else
-touches either server. Each number is shown beside how far it moved, and each
-page's server time beside its median round-by-round difference and that
-difference's interquartile range. A page whose difference is past that range
-is marked moved, and the closing line counts those pages.
-
-Each side composes the extension set its own commit can load
-([The extension set](#the-extension-set)): a base at another plugin API
-composes the extensions' newest commit at that API. Where either side can load
-no commit of them, the run measures the host alone on both, as `--host-alone`
-asks, so the extensions' cost is never counted as the change's.
-Its closing line says why. A server that will not start is a failure that line
-names, its output kept in `<run>.<side>.log`.
-
-With `--base`, one page takes about 40 s and every page about two and a half
-minutes.
-
-### Tracing
-
-A request, the capability it runs and an automation worker's pass can be
-read as traces in otel-tui, a terminal viewer pinned in `mise.toml`. The
-OpenTelemetry SDK and its OTLP exporter are in the `dev` group and never in
-the image, and nothing of them loads unless `OTEL_EXPORTER_OTLP_ENDPOINT` is
-set. Start the viewer on loopback in one terminal, then the server with the
-endpoint in another:
+A request, the capability it runs and a worker's pass can be read as traces in
+otel-tui, a terminal viewer `mise.toml` pins. Start the viewer in one terminal and
+the server in another:
 
 ```sh
 otel-tui --host 127.0.0.1
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 mise run dev
 ```
 
-The same variable on `mise run smoke:runner` sends the worker's pass. A web
-or MCP request is one trace whose id is its request id, the operation id of
-every audit row it writes, with a span for each capability it runs
-(`hq/platform/core/tracing.py`). Work it queues carries that trace on its
-record as a W3C `traceparent`, as OpenTelemetry's messaging conventions
-attach a creation context to a message, and the claim and report that take
-it up continue it: a press, the merge it queued and the Apply after it are one
-trace, as they are one chain in the audit log (`AuditLog.trace`). A job a
-press asks for and a read it asks the controller for carry it the same way,
-and the job's rows and what the sweep that answers the read found join the
-chain. A worker's pass is a trace of its own: its
-claim to its report, with each task outcome and lease renewal as an event
-(`hq_runner/tracing.py`). No span carries who acted.
+- The same variable on `mise run smoke:runner` sends the worker's pass.
+- Unset, as in every image, nothing of OpenTelemetry loads.
+- A web or MCP request is one trace whose id is its request id, with a span for
+  each capability it runs. Work it queues continues the trace, as it stays one
+  chain in the audit log (`hq/platform/core/tracing.py`).
+- A worker's pass is a trace of its own (`hq_runner/tracing.py`).
+- No span carries who acted.
 
 ## Repository layout
 
-HQ is an unpackaged Django application managed by uv; the Go controller is
-its own module.
+HQ is a Django application managed by uv, and the Go controller is a module of its
+own.
 
 ```text
 hq/
@@ -1127,43 +632,38 @@ templates/  static/       shared and domain templates, authored assets
 deploy/                   systemd units, tmpfiles rule, remote targets, host.json shape
 composition/              the composed image
 demo/                     the static demo site built from HQ's own pages
-worker/                   TypeScript: the Cloudflare Worker that verifies providers' webhooks and sends their names to the host's listener (lint:worker, test:worker; worker:deploy deploys it; docs/Security.md)
+worker/                   the Cloudflare Worker that verifies providers' webhooks (docs/Security.md)
 tools/                    development and CI programs, never in the image (tools/README.md)
-mise-tasks/               every task outside mise.toml: one TOML file per CI job (lint.toml, ...) and operator.toml, and beside each a folder of script tasks
+mise-tasks/               the tasks outside mise.toml, a file and a folder per CI job
 tests/                    synthetic extension fixtures, the SDK consumer, property and shell suites
 var/                      ignored local runtime state
 ```
 
-Tests and migrations sit beside the app they verify. App labels, URL
-namespaces and capability names are independent of package paths:
-`hq.domains.projects` owns the `projects` app label and its tables.
+Tests and migrations sit beside the app they verify. App labels, URL namespaces and
+capability names do not follow package paths: `hq.domains.projects` owns the
+`projects` app label and its tables.
 
 ### Runtime state
 
-Django never guesses a database or a signing key: with DEBUG or without, it
-refuses to start without `SEVERINO_DATABASE_PATH` and `DJANGO_SECRET_KEY`.
-`dev:live` also needs `SEVERINO_ADDRESS`, the address its proxy serves, in
-`dev.local.toml`. Every mise task that runs Django sets the key and names the database: the
-scratch tasks this checkout's `var/dev/scratch/`, and each gate
-`SEVERINO_SANDBOX` in place of a path, so each process it runs makes a run
-folder of its own, as a test run does (`hq/config/sandbox.py`), with a new
-empty database there, and removes it as it ends. The image names its own.
-So `manage.py` runs as `mise run manage -- <command>` or
-`mise run manage --scratch -- <command>`.
+HQ refuses to start without `SEVERINO_DATABASE_PATH` and `DJANGO_SECRET_KEY`. Every
+mise task that runs Django sets both, so run `manage.py` through one:
+
+| Command | Its database |
+| --- | --- |
+| `mise run manage --scratch -- <command>` | this checkout's scratch database, in `var/dev/scratch/` |
+| `mise run manage -- <command>` | a new empty one in a folder of its own, removed as it ends (`hq/config/sandbox.py`) |
 
 Media, exports and static files default to `var/media`, `var/exports` and
-`var/static`, a test run's and a gate's media and exports to its run folder;
-`SEVERINO_MEDIA_ROOT`, `SEVERINO_EXPORTS_ROOT` and `DJANGO_STATIC_ROOT`
-override them.
+`var/static`. `SEVERINO_MEDIA_ROOT`, `SEVERINO_EXPORTS_ROOT` and
+`DJANGO_STATIC_ROOT` override them.
 
-To move a database, stop the application, back it up with its WAL contents,
-and check the copy before pointing HQ at it.
+To move a database, stop the application, back it up with its WAL contents, and
+check the copy before you point HQ at it.
 
 ### Extension environments
 
-`uv sync` manages the host environment exactly, so never run it over an
-environment that holds extension wheels: it removes what the host lock does
-not name. Export runtime dependencies with `uv export --locked
---no-default-groups --no-emit-project` and install the hashed export
-additively instead. The composed suite installs nothing; it imports the
-extensions' sources through `PYTHONPATH`.
+Never run `uv sync` over an environment that holds extension wheels: it removes
+what the host's lock does not name. Export the runtime dependencies with
+`uv export --locked --no-default-groups --no-emit-project`, and install that export
+over it. The composed suite installs no extension: it imports their sources through
+`PYTHONPATH`.
