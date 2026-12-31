@@ -256,8 +256,9 @@ Once a release is live the page also gives the `cosign verify` command for the
 image it deployed.
 
 Deploy records the deployment itself: the environment's job sets
-`deployment: false`, since the deployment GitHub would record names the
-commit `main` was at when the run started and succeeds once approved.
+`deployment: false`, since the one GitHub would record has no place for the
+image, calls a rejected release and a failed rollback the same failure, and
+names `main`'s head when an older commit is put back.
 
 ### Releasing a deploy
 

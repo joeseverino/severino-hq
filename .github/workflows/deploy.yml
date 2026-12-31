@@ -19,17 +19,18 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Deploy {0} to 
 #            drops an extension, recreates, waits for health, rolls back if
 #            it fails
 #   Report   sets the deployment's status to the outcome deploy/outcomes.json
-#            declares for the deploy's exit: live, live with a check after it
-#            failed, not deployed, a rollback that failed, interrupted after
-#            hq-host began, or not approved
+#            declares for the deploy's exit: live, refused, not deployed, a
+#            rollback that failed, interrupted after hq-host began, or not
+#            approved
 #   Worker   once a release is live, deploys the inbound-events Worker from
 #            the commit production runs, so the Worker never serves routes
 #            production lacks and a rollback takes it back
 #
 # The deployment is GitHub's own record of where a commit stands: on the
 # commit, the merged pull request and the environment's page. It is created
-# here rather than by the environment's job, which would record the commit
-# main was at when this run started, and call it a success once approved.
+# here rather than by the environment's job, whose record has no place for the
+# image, calls a rejected release and a failed rollback the same failure, and
+# names main's head when an older commit is put back.
 #
 # Any branch's workflow can name the self-hosted runner, so what keeps a
 # release behind its approval is root on the host: hq-host deploys for the
@@ -354,14 +355,10 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.deployments.outputs.token }}
           DEPLOYMENT: ${{ needs.resolve.outputs.deployment }}
-          COMMIT: ${{ needs.resolve.outputs.commit }}
           IMAGE: ${{ needs.resolve.outputs.image }}
           STATUS: ${{ needs.deploy.outputs.status }}
           RESULT: ${{ needs.deploy.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          # HQ's address, where its page of each release is; a repository
-          # with none set links the run alone.
-          HQ_URL: ${{ vars.HQ_URL }}
           ACTIONS_TOKEN: ${{ github.token }}
           # The Deploy job and its hq-host step, as GitHub's record of the run names them.
           DEPLOY_JOB: Deploy
@@ -376,11 +373,8 @@ jobs:
         # steps, which the runner reports as each starts and which outlives a
         # lost runner, where a job's outputs are evaluated on the runner at its
         # end. Unread, it is taken to have begun, so no deployment claims the
-        # previous image on a guess. A release that went live is a success
-        # whatever failed after it, since GitHub and HQ read the newest
-        # success as what production runs; its description says a check
-        # failed. The summary is public, so it names no host: an image,
-        # commits and links.
+        # previous image on a guess. The summary is public, so it names no
+        # host: an image, commits and links.
         run: |
           set -euo pipefail
           began=""
@@ -406,10 +400,8 @@ jobs:
           production=$(jq -r .production <<<"$outcome")
           check_failed=$(jq -r .check_failed <<<"$outcome")
           echo "production=$production" >> "$GITHUB_OUTPUT"
-          page="${HQ_URL:+${HQ_URL%/}/hq/releases/$COMMIT/}"
-          jq -n --arg state "$state" --arg log "$RUN_URL" --arg description "$description" --arg page "$page" \
-            '{state: $state, log_url: $log, description: $description}
-              + if $page == "" then {} else {environment_url: $page} end' \
+          jq -n --arg state "$state" --arg log "$RUN_URL" --arg description "$description" \
+            '{state: $state, log_url: $log, description: $description}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT/statuses" --input - --silent
           {
             echo "### $description"

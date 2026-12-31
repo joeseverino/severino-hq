@@ -18,7 +18,6 @@ from .test_pipeline import ROOT, jobs, script, steps, workflow
 SERVER = "https://github.example.com"
 REPOSITORY = "example/hq"
 IMAGE = f"ghcr.example.com/{REPOSITORY}/composition@sha256:{'7c1b' * 16}"
-RELEASE = "e" * 40
 
 FAKE_SUDO = """#!/bin/sh
 cat >/dev/null
@@ -121,7 +120,6 @@ class DeployOutcomeTests(SimpleTestCase):
         done = self.run_step(
             self.report,
             DEPLOYMENT="5",
-            COMMIT=RELEASE,
             RESULT=result,
             RUN_URL=f"{SERVER}/{REPOSITORY}/actions/runs/1",
             GH_TOKEN="example-token",
@@ -157,8 +155,12 @@ class DeployOutcomeTests(SimpleTestCase):
 
     def assert_said(self, posted, name):
         self.assertEqual(
-            (posted["state"], posted["description"]),
-            (self.outcomes[name]["state"], self.outcomes[name]["description"]),
+            posted,
+            {
+                "state": self.outcomes[name]["state"],
+                "log_url": f"{SERVER}/{REPOSITORY}/actions/runs/1",
+                "description": self.outcomes[name]["description"],
+            },
         )
 
     def test_each_exit_status_is_reported_as_its_outcome_declares(self):
@@ -215,12 +217,3 @@ class DeployOutcomeTests(SimpleTestCase):
                     self.assertIn("hq-host verify", summary)
         never_answered = {name for name, outcome in self.outcomes.items() if outcome["exit"] is None}
         self.assertLessEqual(never_answered, {name for _, _, name in cases})
-
-    def test_a_release_links_its_page_in_hq_where_the_repository_names_hqs_address(self):
-        _, (unnamed, _) = self.ended(self.outcomes["live"]["exit"])
-        self.assertNotIn("environment_url", unnamed)
-
-        posted, _ = self.reported({"status": "0"}, "success", HQ_URL="https://hq.example.com/")
-
-        self.assertEqual(posted["environment_url"], f"https://hq.example.com/hq/releases/{RELEASE}/")
-        self.assertEqual(posted["log_url"], f"{SERVER}/{REPOSITORY}/actions/runs/1")

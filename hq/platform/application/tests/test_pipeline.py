@@ -432,8 +432,8 @@ class DeployTests(SimpleTestCase):
             self.assertIn(f"| sudo /usr/local/lib/severino-hq/deploy/bin/hq-host {command} ", text(job))
 
     def test_the_deployment_is_recorded_for_the_commit_deployed_and_no_job_records_its_own(self):
-        """A job's own deployment names the commit main was at when the run started,
-        and succeeds once approved: Resolve records the one for the resolved commit."""
+        """A job's own deployment names main's head when an older commit is put back:
+        Resolve records the one for the resolved commit."""
         environments = [name for name in self.jobs if self.environment(name)]
         self.assertTrue(environments)
         for name in environments:
