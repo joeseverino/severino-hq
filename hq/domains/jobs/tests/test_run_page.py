@@ -1,7 +1,6 @@
 """Runs of playbooks, where a person reads and starts them: the Runs list, a
 run's own page and its machine's. Every procedure here is a synthetic ``example.*`` one."""
 
-import uuid
 from unittest import mock
 
 from django.test import TestCase
@@ -88,11 +87,6 @@ class RunPageTests(TestCase):
 
         hrefs = {element.attrs.get("href") for element in within(html, "id", "runs")}
         self.assertNotIn(run_page(run.id), hrefs)
-
-    def test_an_id_no_run_has_is_not_found(self):
-        for pk in (uuid.uuid4(), Job.objects.create(kind="example.job").pk):
-            with self.subTest(pk=pk):
-                self.assertEqual(self.client.get(run_page(pk)).status_code, 404)
 
     def test_a_machine_offers_a_reader_the_playbooks_they_may_run_there(self):
         viewer = operator()

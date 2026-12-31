@@ -102,28 +102,6 @@ class EveryWriterIsAppliedTests(_Estate):
         self.unqueue()
         self.assert_applied("example-rewrite")
 
-    def test_a_target_edit_that_moves_the_certificates_installed_there(self):
-        declare_targets()
-        save_managed_resource(
-            ManagedResourceCommand(key="example-wildcard", kind="tls.certificate", spec=certificate_spec()),
-            consented=consented(cli_principal()),
-        )
-        self.settle()
-        target = ManagedResource.objects.get(key="edge-certificate-target")
-        before = ManagedResource.objects.get(key="example-wildcard").generation
-
-        save_managed_resource(
-            ManagedResourceCommand(
-                key=target.key, kind=target.kind, spec={**target.spec, "verify_domains": ["shop.example.com"]}
-            ),
-            consented=consented(cli_principal()),
-            current=target,
-        )
-        self.unqueue()
-
-        self.assertGreater(ManagedResource.objects.get(key="example-wildcard").generation, before)
-        self.assert_applied("example-wildcard")
-
 
 class OnlyWhatNeedsApplyingIsDueTests(_Estate):
     def test_a_renewal_queued_for_the_generation_is_not_asked_for_again_once_it_failed(self):

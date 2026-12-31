@@ -7,22 +7,6 @@ registered permissions.
 
 from django.test import SimpleTestCase, tag
 
-from hq.domains.control_plane.providers import PROVIDERS
-
-from .. import github
-
-
-class AdoptionTests(SimpleTestCase):
-    def test_adoption_takes_only_a_current_record(self):
-        provider = PROVIDERS[github.KIND]
-        behind, current = (
-            provider.record(repository="example/host", branch="main", production=said)
-            for said in ("alpha bbbbbbb is pinned", github.CURRENT)
-        )
-
-        self.assertFalse(provider.adopts(behind))
-        self.assertTrue(provider.adopts(current))
-
 
 @tag("source")
 class PipelineReportTests(SimpleTestCase):

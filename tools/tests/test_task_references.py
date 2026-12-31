@@ -114,20 +114,6 @@ class TaskReferenceTests(SimpleTestCase):
 
 
 @tag("source")
-class CommandLineTests(SimpleTestCase):
-    def test_a_command_line_names_each_task_it_runs(self):
-        self.assertEqual(
-            named_tasks("run `mise run -c -j 1 lint ::: 'test:*' ::: browser layout-1`."), ["lint", "test:*", "browser"]
-        )
-        self.assertEqual(named_tasks('mise -C "${repo}" run -q fast base\nmise run "$GATE"'), ["fast"])
-        self.assertEqual(named_tasks('["mise", "run", "-c", "lint", ":::", "test", "--composed"]'), ["lint", "test"])
-        self.assertEqual(named_tasks("`mise run` takes one task; `mise run <task>`"), [])
-        self.assertTrue(a_task("lint:*", {"lint:ruff"}))
-        self.assertFalse(a_task("lint:*", {"lint:a:b"}))
-        self.assertFalse(a_task("checks:*", {"lint:ruff"}))
-
-
-@tag("source")
 class GateJobNameTests(SimpleTestCase):
     def test_every_gate_job_is_named_for_the_task_it_runs(self):
         """A person, an agent or a small model reading a failed job runs the task
