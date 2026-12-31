@@ -1,5 +1,5 @@
 """What a playbook's command page and a held run's card say of it, from its
-terms: the facts its page states, its runs waiting for approval and
+terms: the facts its page states and
 its latest runs, and what approving a held run applies."""
 
 from collections.abc import Mapping
@@ -29,26 +29,23 @@ from .labels import Linked, Listed, dotted, prose, say, short_commit
 from .quoted import Quoted
 from .security import Principal
 from .tables import Fact
-from .tone import Phrase, Tone
-lazy from . import automation_adoption, held_answer
+from .tone import Phrase
+lazy from . import automation_adoption
 lazy from .absence import Unreadable
 lazy from .app_releases import CARRIED
 lazy from .app_update_approval import applies_said, reach_fact
 lazy from .approval_review import ChangePreview
 lazy from .automation_verdict import preview_of, told
-lazy from .doors import NOBODY
 lazy from .entity_links import entity_link
 lazy from .findings.rules import rule_for
-lazy from .history import asked_by
 lazy from .host_recap import RECAP, Changes, NotTold, changed_on, hosts_said
 lazy from .json_schemas import json_schema
-lazy from .moments import Span, when
-lazy from .page_body import Section, listed
+lazy from .moments import Span
 lazy from .payload_words import changed_words, field_words
 lazy from .playbook_reach import known_machines, reachable
 lazy from .routes import reverse
 lazy from .run_readings import wording
-lazy from .service_context import machines_cell, recent_work
+lazy from .service_context import recent_work
 lazy from .tables import Cell
 lazy from .ui import counted, ended
 lazy from .work_runs import recent_runs, run_url
@@ -109,31 +106,6 @@ def in_line(said: str | list[str]) -> str:
     return "; ".join(said)
 
 
-def _held_runs(manifest: AdoptedProcedure, principal: Principal) -> Section | None:
-    """The runs of ``manifest`` waiting for a person's approval that
-    ``principal`` may read, each linked to the request it is decided on; None
-    when none waits."""
-
-    waiting = held_answer.pending(principal=principal, capability=capability_name(manifest.id))
-    who = asked_by(ApprovalRequest, waiting)
-    records = tuple(
-        (
-            machines_cell([str(host) for host in held.baseline.get("hosts") or ()]),
-            Cell.toned(
-                "Needs approval",
-                Tone.ATTENTION,
-                held_answer.request_url(held.id),
-            ),
-            Cell(when(held.created_at), muted=True),
-            Cell(who.get(str(held.pk), NOBODY).words),
-        )
-        for held in waiting
-    )
-    if not records:
-        return None
-    return Section("Needs approval", listed(("Machines", "Status", "Requested", "By"), records))
-
-
 def machines_set_up(playbook: AdoptedProcedure) -> tuple[str, ...]:
     """The machines ``playbook`` acts on: those the recap of its latest run
     that succeeded tells of, which a run on one machine may play others
@@ -152,7 +124,7 @@ def machines_set_up(playbook: AdoptedProcedure) -> tuple[str, ...]:
 
 def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
     """What a procedure's command page says of it to ``principal``: what its
-    adopted catalog declares, its runs waiting for approval, and how its
+    adopted catalog declares, and how its
     latest runs went, with their evidence where they may read Runs. Its
     inputs are the form's own fields."""
 
@@ -167,11 +139,8 @@ def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
         Fact("Playbook file", Quoted(manifest.playbook)),
     )
     every = with_query(reverse("jobs:list"), {"kind": capability_name(manifest.id), "everything": "true"})
-    sections = (
-        _held_runs(manifest, principal),
-        recent_work(recent_runs(manifest.id), by_machine=False, more_url=every, principal=principal),
-    )
-    return CommandAbout(label="Playbook", facts=facts, sections=tuple(section for section in sections if section))
+    ran = recent_work(recent_runs(manifest.id), by_machine=False, more_url=every, principal=principal)
+    return CommandAbout(label="Playbook", facts=facts, sections=(ran,) if ran else (), record=resource_key(manifest.id))
 
 
 # The most changes a card draws of those its preview names, before it counts the rest, which its workflow's page lists.

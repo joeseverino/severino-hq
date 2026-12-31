@@ -73,7 +73,7 @@ lazy from .command_targets import item_name
 lazy from .domains import disabled_with
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .instance_rows import close_ended, newest
-lazy from .instances import file_in, flow_of, one_flow, unoffered, workflow_of
+lazy from .instances import file_in, flow_of, one_flow, unoffered
 lazy from .integration_specs import capability_fields
 lazy from .labels import dotted, lower_first, say
 lazy from .resource_refusals import UnsupportedResourceOperation
@@ -935,11 +935,3 @@ def _record_asked(spec, target: Any, current: Any) -> Change:
         sent = {key: held[key] for key in capability_fields(spec) if key in held}
         baseline = {"name": item_name(read) if isinstance(read, dict) else "", **sent}
     return Change(kind=kind, key=str(target), read=baseline)
-
-
-def leads(approval_id: str) -> str:
-    """Where the request ``approval_id`` leads whoever decided it: the page of its workflow (``instances.workflow_of``)."""
-
-    held = ApprovalRequest.objects.filter(pk=approval_id).first()
-    link = workflow_of(held) if held is not None else None
-    return link.url if link is not None else ""

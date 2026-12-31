@@ -83,10 +83,9 @@ class TableComponentTests(LayoutBrowserTests):
         the cell that names it, and shows it only while the row holds
         something back: a column that left a table wider than its box, with
         something in it, a part of a list it folds, a run of parts with a rest
-        past the ones that size its column, or in a narrow box a value longer
-        than a line of its column, as the server marks it, which a wide box
-        holds whole, unclamped (cuts.css). A dash in a dropped column says
-        nothing, screen-reader text is clipped to a pixel by design and a
+        past the ones that size its column, or a value that may take more than
+        three lines at this width, as the server reckons it. A dash in a
+        dropped column says nothing, screen-reader text is clipped to a pixel by design and a
         decoration is hidden from assistive technology: none is content a row
         withholds. Nothing is measured: the server and the region decide.
         """
@@ -94,7 +93,7 @@ class TableComponentTests(LayoutBrowserTests):
         self.pages = {**self.pages, "row-toggle-probe": probe(ROW_TOGGLE_TABLES, **row_toggle_values())}
         shown_at = {
             PHONE_SCREEN[0]: {"dropped", "cut", "folded", "cut-in-a-kept-gutter", "line-cut"},
-            1280: {"folded", "line-cut"},
+            1280: {"cut", "folded", "line-cut"},
         }
         for width, expected in shown_at.items():
             with self.subTest(width=width):

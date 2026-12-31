@@ -38,7 +38,7 @@ from ..references import Kind
 from ..security import Principal
 from ..security_checks import estate_inputs, security_checks
 from ..standards import Measurement
-from ..tone import Tally, Tone
+from ..tone import Tone
 from ..workflow_contracts import ActionLink
 from .catalog import (
     CONTROLLER_CONNECTIONS,
@@ -50,10 +50,8 @@ from .catalog import (
 from .contracts import UNKNOWN_CREDENTIAL, ConnectionInstance
 from .credential_mint import CredentialFix, credential_fixes
 from .credential_sight import (
-    READABLE,
     ProviderSight,
     Sight,
-    SightState,
     Standing,
     fed_kinds,
     read_through,
@@ -104,9 +102,9 @@ class Read:
     @property
     def opens(self) -> bool:
         """Whether its part says more on the row's open line: what the last
-        sweep found of it."""
+        sweep found of it, or what proves the credential may read it."""
 
-        return self.sight is not None
+        return self.sight is not None or self.ability is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,19 +179,6 @@ class ConnectionRow:
             ),
         )
         return tuple(sorted(reads, key=lambda read: read.label))
-
-    @property
-    def unread_said(self) -> str:
-        """How many of ``reads`` a sweep owes did not read whole, by state
-        ("1 never read"), or "" when every one did. The Reads cell names each
-        read, so the row never counts them again beside it."""
-
-        unread = Tally(
-            read.sight.state
-            for read in self.reads
-            if read.sight is not None and read.sight.state != READABLE and not read.sight.asked_only
-        )
-        return ", ".join(f"{count} {state.label.lower()}" for count, state in unread.drawn(SightState))
 
     @property
     def changes(self) -> tuple[ConnectionAbilityState, ...]:

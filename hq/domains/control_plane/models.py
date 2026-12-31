@@ -496,7 +496,7 @@ class OperationState(models.TextChoices):
 # reads as stopped early.
 OPERATION_LAPSE = Lapse(((OperationState.CLAIMED, "lease__expires_at", timedelta(0)),))
 # The states of an operation that has yet to end: waiting its turn or claimed.
-UNENDED = frozenset({OperationState.QUEUED, OperationState.CLAIMED})
+UNENDED: frozenset[OperationState] = frozenset({OperationState.QUEUED, OperationState.CLAIMED})
 
 
 class OperationLease(models.Model):

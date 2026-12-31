@@ -106,7 +106,8 @@ it up; a page where neither holds places `Problems()` itself. Between sections m
 is that `DataTable`, or the `Form` it is, which its title heads, a list something narrows has its `Filters` over it, and one with nothing to show is an `Empty`, filled by
 the page's own way unless it names one. What may be asked of a
 section, and what is open about its part of the thing, are its `presses` and `problems`, whose
-Refresh is the head's. A press is quiet beside its heading, unless what it does asks to be seen (`boxed`).
+Refresh is the head's. A press is quiet beside its heading, unless what it does asks to be seen (`boxed`),
+and one rarely asked is behind its `menu`.
 What cannot be taken back is a `Confirm`: what it does, the one press that does it and the way back.
 One thing with what is beside it on a wide page is a `Split`.
 One that `follows` a read set is named in the page's `regions`, and is built alone when it is asked for.
@@ -289,18 +290,9 @@ landmark that never pads itself, whatever `css` names: the frame holds the paddi
 A section draws its head inside its frame, over a rule, and a table in its body reaches the
 frame's sides.
 
-`edge` takes a status tone (`{% section "Request" edge=entry.tone %}`) for a section that stands
-out from those beside it while it is in a state, such as a request waiting for a decision. The
-tone runs down the starting edge of whichever box frames it, and with no tone it has no edge.
-
 `tracks=True` lays a section in the tracks of the grid it stands in: it spans them, its head
 across them and its body's members in them, so sections one over another (the map's lanes) line
 their members up through one declaration of tracks, the grid's, and none declares its own.
-
-`fits=True` draws a section as wide as what it holds, up to its frame's (`section-fit`): a few
-short fields and facts read beside their names, the room past them left to the page. Its facts keep
-one pair to a row, and its title, a table's first column and its facts start on one line: the frame
-is inset by the row toggle's gutter, where a table whose rows open holds its toggles.
 
 A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
 it, and a template meets that only as it renders. A heading that names a moment gives it as
@@ -317,14 +309,6 @@ and since when, what it means, how old the reading is. The head draws them as on
 part wraps whole to the next line.
 
 ### Values and words
-
-#### cell_line
-
-A fact in a cell with a quiet line under it (a name over its kind, a change over its risk) is `{%
-cell_line %}`. Its words alone are `{% cell_line text=... url=... %}`. Markup is its block, its
-second line after `{% detail %}`: `{% cell_line %}{% entity link %}{% detail %}Docker host{%
-endcell_line %}`. The part draws that line on its own, so no page writes a break or styles a line
-of its own. No template writes a `<br>`.
 
 #### dot
 
@@ -405,8 +389,7 @@ a chip on each line it wraps to, so a value's first line stands on its label's l
 a label longer than its column wraps inside its own row; the value keeps a chip's end padding free at its end,
 so a wrapped line's chip stays inside its column in any face. A list opened to read more (in a disclosure, a
 popover, a dialog) or set above what a form changes keeps one pair to a row and sits
-closer. A table row's small print, and an approval card's facts, which set its width
-with its change, keep one pair to a row too. Where it stands
+closer. A table row's small print keeps one pair to a row too. Where it stands
 decides this, never an option, so the same summary drawn on a page and in a dialog takes each
 one's spacing.
 
@@ -616,13 +599,13 @@ adopted playbooks, from `approval_review.grouped`) names each field a record mov
 record and the field ("Empty a cache › Access"), says a record that comes or goes whole on one
 row (its name and its summary, its fields folded under it), and names the ones that stay on one
 line under the table. A record a held request's warning names has its rows marked for attention
-(`data-attention` on the `tr`), and the card does not say the warning again. The rows keep the
+(`data-attention` on the `tr`), and the page does not say the warning again. The rows keep the
 change's own order. A preview whose rows are part of a larger change (an app update's pins, its files on GitHub) names
 the whole as `more_label` and `more_url`, a quiet link in its foot. An empty preview says why it is empty (`ChangePreview.nothing`), or
 draws nothing where its title says all of it. What a row leaves out for its reader is
 said under its field (`ChangeRow.note`). A value cleared is Empty under After, and one HQ has
 not read is Not read under Before.
-An approval card and an audit event draw it.
+A workflow's page and an audit event draw it.
 
 #### data_table
 
@@ -730,9 +713,9 @@ at its end on its first line. *Gates:* the survey's `tables` (each cell a row sh
 its column's heading, and no row draws a column's label), `overlaps` (what two boxes draw never
 crosses) and `row state kept` (a key or a state never leaves early, and a field its row fills in is never hidden).
 
-**Opening a row moves no column.** An open row keeps its cells as they were, but for a clamp,
-which it releases in place, and, in a narrow box, its `narrow-more` parts, which it shows in
-place, each on a line of its own that asks its column for no width. What it holds back stands on
+**Opening a row moves no column.** An open row keeps its cells as they were, but for what a
+closed one holds to its lines, which it releases in place, and, in a narrow box, its
+`narrow-more` parts, which it shows in place, each on a line of its own that asks its column for no width. What it holds back stands on
 the line drawn after it (`tr.row-detail`), whose content asks its columns for no width: the blocks
 the server moves there, then an entry for each cell that holds something back, under its column's
 name. So every column keeps its edges and every other row its height. *Gate:*
@@ -781,17 +764,25 @@ the row at the table's width. Never a `<details>` inside a cell.
 `lint:js`). A table is a `DataTable` its view declares, never one
 a template writes.
 
-A long value in a cell (a line past `table_layout.LONG`) wraps, and in a narrow box is held to its
-third line by a clamp with its mark (`.cell-clamp`, cuts.css), its whole value where its row
-opens; a wide box holds it whole. The name a row is read by is never held, nor is a row with no
-toggle (a table with no headings, a fold's head), so their values wrap whole, and no cell carries
-its value again as a title. Only words are held: each part of words in it (`data-cell`) is clamped
-on its own, so a pill or a toggle beside them stays whole, and a cell holding such parts is the
-clamp itself, with no box drawn around them. Any other value wraps where the browser breaks it. A
-figure, a date or a control is never cut: its column is as wide as it is.
+**A closed row says three lines at most, at every width** (`table_layout.LINES`), and no table
+declares it. In a narrow box a column on a line of its own beneath the row's name takes one of the
+three; the row's presses are no line of it. Nothing is measured: the server reckons what a cell
+may take from the characters of each of its lines and how many columns share the row, and marks
+one that may take more (`data-held`, cuts.css).
 
-An identifier the row is read by, in a row of many columns (a container's image), is
-`code.cell-whole`, which the clamp never holds.
+- Each line beneath a held cell's first is one line, and its first wraps to as many as they leave.
+  A line past the third waits for the row's open line whole, so a cell of several lines leads with
+  what you need first.
+- An ellipsis stands only inside words that were cut. A run of parts (`Cell(fit=True)`) shows as
+  many as the lines hold and how many more there are, each whole on its line.
+- A row that may be cut offers its toggle, which releases it in place. In a wide box, a row whose
+  name links its record's page owes one only for a value long in any column (`data-clamped`), since
+  that page shows the rest whole.
+- A figure, a date or a control is never cut: its column is as wide as it is.
+- A row's title and what is said after it (Notifications) share the three: a title longer than a
+  line of words takes two of them.
+
+*Gate:* `cut and closed`.
 
 What each part of a cell is decides how it wraps, and the region marks it (`data-cell`,
 `table_layout`). The stylesheet keys its cuts, holds and wraps on that mark, never on a
@@ -822,12 +813,9 @@ An intrinsic size (`max-content`, `min-content`) goes on an element inside a cel
 `td`. Chromium ignores it on a table cell and WebKit does not, so the two engines would size the
 column differently.
 
-A chip on a row's line, in a row whose name links its record's page
-(`data-chip`: a readout drawn as code, not part of a sentence, outside the line beneath an open
-row), is one line, cut with an ellipsis where its column lacks room, open or not, since the
-record's page shows it whole. Its column asks for nothing at its narrowest and the whole chip at
-its widest, so it is whole wherever the table has the room. A chip in a row that links no record
-wraps whole and holds nothing back. *Gate:* `cut and closed`.
+An identifier drawn in code wraps at its joins while its cell has the lines, so an address
+keeps its port. A row's name is the last thing cut: where it may need a
+second line, the last of two lines beneath it waits for the open row. *Gate:* `cut and closed`.
 
 A box set in a line that cuts what it holds (an inline block whose overflow is not visible) takes
 its bottom edge as its baseline, so its words ride above the line's. So it is set by its top
@@ -948,8 +936,8 @@ as every table does. It reads, in order:
 - what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
   facts that answer its title (a version, a count, an error, when), never why its rule matters,
   and nothing where the title says it all. At rest it takes two lines at most, at every width, and one
-  longer than a line of words reads whole once its row's toggle opens it. An approval's says what is asked,
-  whole at every width. Away from Notifications a row of work folds nothing;
+  longer than a line of words reads whole once its row's toggle opens it, an approval's too. What a press
+  would change, and all else its reader weighs, is in that open row, a labeled line each;
 - after the phrase, as its next words with no dot, once out of date, how old the reading it is drawn from is
   (`Finding.observed_at`). An out-of-date reading never asserts a live condition: its owner
   says what was read, in the past tense, as a notice. Since when (`Finding.since`) is said in
@@ -1107,14 +1095,12 @@ A cell of fixed width, so selecting moves nothing. A row with no key keeps the c
 #### partials/_row_toggle.html
 
 Every row that can open has its toggle drawn by the server. A table with headings whose rows can
-hold anything back (a column that leaves, by its rank or the region's, a long value a narrow box
-clamps, a part only the open line shows, a block moved there, an editor or a fold) keeps the
+hold anything back (a column that leaves, by its rank or the region's, a cell held to its lines, a part only the open line shows, a block moved there, an editor or a fold) keeps the
 gutter in the column that names each row: the region marks that column's cells `row-gutter` and
 draws each row's toggle last in its cell, so no table can hide a value without the way to read
 it whole; a table with no headings keeps it in its first column. It shows only where opening the row shows something now: a cell whose column has left, a
-`narrow-more` part in a narrow box, a `row-below` part, a part the row never shows, a clamp in a
-narrow box, or a fold. A wide box clamps nothing, so a row owes no toggle there for a long
-value.
+`narrow-more` part in a narrow box, a `row-below` part, a part the row never shows, a cell
+held to its lines at this width, or a fold.
 
 The toggle stands in a gutter every table keeps before its first column, whether or not a row of
 it opens, so the names of every table in a region share one edge. The gutter follows from the
@@ -1331,26 +1317,6 @@ detail %}` (the words under it) and `{% notes %}` (`<li>`s, drawn as a stack lis
 The code wraps rather than scrolls, so a long path stays on screen; with no code the notes stand
 alone.
 
-#### partials/_approval_card.html
-
-Its heading is Decision, with the edge of its tone while it waits, since the page it stands on is
-titled by what was asked and where (`approval_review.title`). A warning no row
-of the change carries stands above the change, whose rows stand in the card with no head of their
-own (`{% change_table %}`). A change that compares says its state once, under its
-Status: what approving would do while it waits; once approved, how the work its call queued stands
-(`work_runs.call_work`), its kind of change once that work is done; else how the request ended
-(`approval_review.settled`). Its facts follow: what it does beside the
-values it moves (`ChangePreview.facts`), who asked and when, who settled it and when (or when
-it expires), the reason it was asked, the note its decider wrote, why its reader may take no decision, what
-waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
-what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
-run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
-take (`entry.offer`), one its request's state refuses now (its subject moved, its
-asker stopped) drawn refused, its panel saying why, or once approved the run's, opening it where no Run fact does and cancelling it
-while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
-ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
-table of many values wraps inside the frame.
-
 #### partials/_ask.html
 
 **Asked-for work is an ask.** A button that starts work which outlives the request is this part,
@@ -1510,7 +1476,7 @@ through the form's own loop, so no page writes its markup.
 
 **A form's fields take as many columns as fit.** Fields flow in reading order across as many
 columns as hold a field of 18rem, so a wide frame gains columns rather than stretching each input,
-and a phone's is one. A textarea, a group of choices, a field marked wide, errors, a command's
+and a phone's is one. A textarea, a checkbox, a group of choices, a field marked wide, errors, a command's
 confirmation and the actions take the row. A group of checkboxes reads across. Every box stands on
 the middle of the first line of its words, by one rule (`base.css`), so a form sets none. A field marked
 `starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the
@@ -1695,14 +1661,15 @@ never in columns, so nothing in it moves sideways as a step opens or gains a
 line, and the room a wide frame leaves beside it stays empty, each step led
 by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
 in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
-its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`), then when it finished (`Standing.ended`), as a failed step's word is. The
+its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`), then when it finished (`Standing.ended`) and how long it took, as a failed step's word is. An approval names who gave it. The
 step it stands at says its word where the word is more than its state, and its sentence under it:
 why a step stopped is said once wherever it is drawn.
 A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
 ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
 its place does not say ("Once it is due"). The press that takes the person's step (`Sequence.yours`)
 is drawn once on a page, by its row or in the page's head, offered or refused, never in the step's
-line: where the head offers it (`listed`), the step is its mark and title alone. The line a page
+line: where the head offers it (`listed`), the step says "Waiting for you", and one with no words of
+its own that this reader may not take, "Waiting for an operator". The line a page
 leads a workflow with names its subject, never the step state its steps draw. While it may
 move (`Sequence.moves`) it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
 key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and

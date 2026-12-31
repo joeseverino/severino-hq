@@ -76,7 +76,7 @@ lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
 lazy from .run_evidence import CHECK, RUN_EVENTS, STATED, RunEvidence, run_said
 lazy from .sequence_steps import Flow
 lazy from .sequences import after, own_flow
-lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
+lazy from .work_runs import WorkRun, run_rows, run_url, shown_result, standing_of
 
 logger = logging.getLogger("severino.operations")
 
@@ -168,6 +168,7 @@ def serialize_operation(operation: OperationRequest, run: WorkRun | None = None)
     result = operation.result or {}
     return {
         **work_item(run),
+        "url": run_url(run.id),
         "action": operation.action,
         "reason": operation.reason,
         "requested_actor": run.by.actor,
@@ -209,7 +210,7 @@ def changes(operations: QuerySet[OperationRequest], limit: int) -> list[Operatio
 
     last: dict[tuple[Any, str], tuple[Any, ...]] = {}
     kept: list[OperationRequest] = []
-    for operation in reversed(list(operations.select_related("resource")[:HISTORY_WINDOW])):
+    for operation in reversed(list(operations.select_related("resource", "instance")[:HISTORY_WINDOW])):
         key = (operation.resource_id, operation.action)
         said = signature(operation)
         repeats = (
@@ -901,6 +902,7 @@ def kept_live(_command: object, current: ManagedResource) -> Change:
         key=current.key,
         before=current.spec,
         after=live_read(_live_version(current)).spec,
+        worded_by=current.kind,
         read=baseline_of(current),
     )
 

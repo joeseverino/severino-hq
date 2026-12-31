@@ -2,14 +2,13 @@ import re
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from numbers import Number
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from urllib.parse import parse_qs, unquote, urlsplit
 lazy from dataclasses import replace
 
 from django import template
 from django.http import HttpRequest
 from django.template import Context
-from django.template.base import Parser, Token, token_kwargs
 from django.template.loader import render_to_string
 from django.utils import dateformat, timezone
 from django.utils.html import conditional_escape, escape
@@ -56,7 +55,7 @@ from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url as _web_url
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads, one_of, reading
-from hq.platform.core.template_parts import Option, Part, Purpose, SlotsNode, answers, slotted
+from hq.platform.core.template_parts import Option, Part, Purpose, answers, slotted
 lazy from hq.platform.application.freshness import Age, Freshness, age_of
 lazy from hq.platform.application.moments import this_year
 lazy from hq.platform.application.request import identity as request_identity
@@ -408,82 +407,6 @@ def _named(context: Context, given: EntityLink | Mapping[str, Any] | None, *, co
     return format_html('<span{} data-entity="{}">{}</span>', toned, link.kind_label, name)
 
 
-def cell_line(text: object, url: str = "", *, lines: Literal[1, 2] = 2) -> SafeString:
-    """One fact in a table cell written as a line (``.cell-line``), a link when
-    ``url`` is given: its words cut by the line's own box, and a cut one reads whole as any cut value does
-    (tables.js, ``markCut``). It takes two lines at most, or one (``lines=1``)
-    for a fact that keeps its row as tall as its neighbors.
-    ``{% cell_line text=... %}`` draws it."""
-
-    one = format_html(' data-lines="{}"', lines) if lines == 1 else ""
-    if url:
-        return format_html('<a class="cell-line"{}{}>{}</a>', one, href(url), text)
-    return format_html('<span class="cell-line"{}>{}</span>', one, text)
-
-
-def _cell_line_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
-    """The partial's variables: the first line drawn from ``text`` when the
-    tag stands alone (the markup it encloses otherwise)."""
-
-    text = given["text"]
-    line = cell_line(text, given["url"], lines=given["lines"]) if text not in ("", None) else ""
-    return {"line": line, "lines": given["lines"], "detail": given["detail"]}
-
-
-CELL_LINE = Part(
-    purpose=Purpose.VALUES,
-    name="cell_line",
-    rules="""
-    A fact in a cell with a quiet line under it (a name over its kind, a change over its risk) is `{%
-    cell_line %}`. Its words alone are `{% cell_line text=... url=... %}`. Markup is its block, its
-    second line after `{% detail %}`: `{% cell_line %}{% entity link %}{% detail %}Docker host{%
-    endcell_line %}`. The part draws that line on its own, so no page writes a break or styles a line
-    of its own. No template writes a `<br>`.
-    """,
-    partial="partials/_cell_line.html",
-    parts=("content", "detail"),
-    about=(
-        "A fact in a table cell as a line of its own, and the words said quietly on the line under it: "
-        "given `text=` it encloses nothing, its words a link to `url=`; a line of markup is its block, "
-        "its second line after `{% detail %}`. A second line that is a status, code or a link is a "
-        "`{% list %}` item."
-    ),
-    options={
-        "text": Option(about="Its words, which make it one tag with no end."),
-        "url": Option(about="The page its words link to."),
-        "detail": Option(about="The words of the line under it, said quietly."),
-        "lines": Option(
-            default=2, choices=(1, 2), about="The lines its first line may take: one keeps its row as tall as the rest."
-        ),
-    },
-    bare_with="text",
-    shape=_cell_line_frame,
-    example='{% cell_line %}{% entity "machine"|entity_of:"example-host-01" %}{% detail %}Docker host{% endcell_line %}',
-)
-
-
-@register.tag(name="cell_line")
-def compile_cell_line(parser: Parser, token: Token) -> SlotsNode:
-    bits = token.split_contents()[1:]
-    given = token_kwargs(list(bits), parser)
-    if len(given) != len(bits) or not CELL_LINE.admits(set(given)):
-        raise template.TemplateSyntaxError(CELL_LINE.refused())
-    if CELL_LINE.bare_with in given:
-        return SlotsNode(CELL_LINE, {}, given)
-    if "url" in given:
-        raise template.TemplateSyntaxError("cell_line url= links its text=; a line of markup holds its own link")
-    content = parser.parse(("detail", "endcell_line"))
-    parts = {"content": content, "detail": template.NodeList()}
-    if parser.next_token().contents == "detail":
-        parts["detail"] = parser.parse(("endcell_line",))
-        parser.delete_first_token()
-    return SlotsNode(CELL_LINE, parts, given)
-
-
-# The template contract reads a tag's parameters from what it wraps.
-compile_cell_line.__wrapped__ = CELL_LINE  # type: ignore[attr-defined]  # a function's attribute, which typeshed does not declare
-
-
 @register.filter
 def entity_of(kind: object, identity: object) -> EntityLink:
     """``{% entity "machine"|entity_of:name %}``: the link builder's answer for one thing."""
@@ -571,14 +494,12 @@ def demo_facts() -> tuple[Fact, ...]:
 
     site = "photos.example.com"
     edit = with_query(reverse("control_plane:site_publish"), {"hostname": site, "renames": site})
-    held = with_query(reverse("core:audit_list"), {"awaiting": 1})
     search = Cell("Find anything", reverse("search"), data={"modal-open": "command-center"})
     return (
         Fact("Sites", "Edit one", url=edit, icon="globe"),
         Fact("Firewall", "Add a path", url=reverse("control_plane:firewall_add", args=["docker-host-01"]), icon="lock"),
-        Fact("Approval", "Agent DNS change", url=held, icon="shield"),
+        Fact("Approval", "Agent DNS change", url=reverse("notifications"), icon="shield"),
         Fact("Playbooks", "Read a run", url=reverse("control_plane:playbooks"), icon="deploy"),
-        Fact("Notifications", "See what waits", url=reverse("notifications"), icon="check-circle"),
         Fact("Search", search, icon="search"),
     )
 

@@ -18,9 +18,13 @@ from tools.browser.widths import PHONE_SCREEN, WIDE
 # width, and either the cut draws no ellipsis, so nothing tells a reader there
 # is more to see, or nothing around it carries its whole text as a
 # tip (`data-tip`, app.js), or its box is narrow (`--whole`: 0, tables.css),
-# where no pointer hovers. A chip (`data-chip`, table_layout) is read whole
-# on the record's page its row links. Cut is read as `CUTS` reads it, up to
-# the cell.
+# where no pointer hovers. Any value of a row that says its name links the page
+# showing it whole (`data-clamped`) is read there. Cut is read as `CUTS` reads it, up to the cell. And a closed
+# row that says more than three lines, or one for its name and each column
+# stacked under it where those are more, however it opens: the most any of its
+# cells says beside its name, and each column on a line of its own beneath it
+# in a narrow box. A drawing, a note across the table and what a reader
+# presses or fills in say no line.
 CUT_AND_CLOSED = (
     "(unseen) => {"
     + DESCRIBE
@@ -38,15 +42,39 @@ CUT_AND_CLOSED = (
     }
     return false;
   };
+  const range = document.createRange();
+  const lines = (cell) => {
+    const tops = [];
+    const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let node = words.nextNode(); node; node = words.nextNode()) {
+      const holder = node.parentElement;
+      if (!node.data.trim() || !textShown(node) || holder.closest(`${unseen}, svg, [popover], .row-actions, .btn, select, textarea, label`)) continue;
+      const clips = [];
+      for (let up = holder; up !== cell.parentElement; up = up.parentElement) if (getComputedStyle(up).overflowY !== 'visible') clips.push(box(up));
+      range.selectNodeContents(node);
+      for (const {top, bottom, width} of range.getClientRects()) {
+        const middle = (top + bottom) / 2;
+        if (width > 0 && clips.every((clip) => middle > clip.top && middle < clip.bottom)) tops.push([middle, bottom - top]);
+      }
+    }
+    let last = -Infinity;
+    return tops.sort(([a], [b]) => a - b).filter(([middle, tall]) => middle - last > tall / 2 && ((last = middle), true)).length;
+  };
+  // With scripts off no row opens, so each shows its values whole.
+  const opens = matchMedia('(scripting: enabled)').matches;
   const rows = 'main table > tbody > tr:not([data-row-detail], .row-detail, .is-expanded)';
   for (const row of document.querySelectorAll(rows)) {
-    if (!row.checkVisibility() || row.closest('details:not([open])')) continue;
-    if ([...row.querySelectorAll('[aria-expanded]')].some((toggle) => toggle.checkVisibility())) continue;
+    if (!row.checkVisibility({visibilityProperty: true}) || row.closest('details:not([open])')) continue;
     const narrow = narrowBox(row.closest('table'));
+    const beneath = (cell) => narrow && cell.matches('[data-lined]');
+    const cells = [...row.cells].filter((cell) => cell.checkVisibility());
+    const said = Math.max(0, ...cells.filter((cell) => !beneath(cell)).map(lines)) + cells.filter(beneath).reduce((sum, cell) => sum + lines(cell), 0);
+    if (opens && row.closest('.data-table') && !row.querySelector(':scope > [colspan]') && said > Math.max(3, 1 + cells.filter((cell) => beneath(cell) && lines(cell)).length)) found.push(`${describe(row)} "${row.textContent.trim().replace(/\\s+/g, ' ').slice(0, 40)}" says ${said} lines closed`);
+    if ([...row.querySelectorAll('[aria-expanded]')].some((toggle) => toggle.checkVisibility())) continue;
     for (const cell of row.querySelectorAll(':scope > :is(td, th)')) {
       for (const {node, boxes, marked} of cutsIn(cell, unseen)) {
         const by = boxes.at(-1);
-        if (marked && cell.matches('[data-chip]') && node.parentElement.closest('code')) continue;
+        if (marked && (row.dataset.clamped === 'page' || node.parentElement.closest('a[data-notification-title]'))) continue;
         const why = !marked ? 'with no ellipsis' : narrow ? 'in a narrow box' : tipped(node, boxes[0], cell) ? '' : 'with no tip';
         if (why) found.push(`${describe(by)} "${by.textContent.trim().slice(0, 40)}" is cut ${why}, in a row that does not open`);
       }
@@ -65,9 +93,7 @@ CUT_WHEN_OPEN = (
     + CUTS
     + """
   const found = [];
-  // An open row keeps its cells as they were, a clamp included; the line
-  // beneath it is where its values stand whole.
-  const rows = 'main table > tbody > tr.is-expanded + tr.row-detail';
+  const rows = 'main table > tbody > :is(tr.is-expanded, tr.is-expanded + tr.row-detail)';
   for (const row of document.querySelectorAll(rows)) {
     if (!row.checkVisibility() || row.closest('details:not([open])')) continue;
     for (const cell of row.querySelectorAll(':scope > :is(td, th)')) {
@@ -83,10 +109,9 @@ CUT_WHEN_OPEN = (
 
 # A row offers its toggle only where opening it shows something: an open row
 # whose toggle stands over a line with nothing drawn is a chevron that does
-# nothing, unless in a narrow box it holds a clamp, which opening releases in
-# place (cuts.css), and whose toggle tables.css shows whether or not the
-# value overran. A group's toggle opens
-# the rows folded under it, so its line may hold nothing.
+# nothing, unless a cell of it is held to its lines, which opening releases in
+# place (cuts.css), and whose toggle tables.css shows whether or not the value
+# overran. A group's toggle opens the rows under it, so its line may hold nothing.
 OPENS_NOTHING = (
     "() => {"
     + DESCRIBE
@@ -95,7 +120,7 @@ OPENS_NOTHING = (
   for (const row of document.querySelectorAll('main table > tbody > tr.is-expanded:not(:has([data-fold-toggle]))')) {
     const line = row.nextElementSibling;
     if (!row.querySelector('[data-row-toggle]')?.checkVisibility() || row.closest('details:not([open])') || !line?.matches('.row-detail')) continue;
-    if (row.querySelector('.cell-clamp') && narrowBox(row.closest('table'))) continue;
+    if (row.querySelector(':scope > :is([data-held], [data-held-narrow])')) continue;
     const drawn = [...line.querySelectorAll(':scope > td *')]
       .some((part) => part.checkVisibility() && part.getClientRects().length && box(part).height > 0);
     if (!drawn) found.push(`${describe(row)} opens a line with nothing drawn`);
@@ -141,13 +166,14 @@ _CUT_TABLE = "{% data_table cuts %}{% data_table opening %}"
 
 def _cut_values() -> dict[str, DataTable]:
     def cut(name: str, **options) -> Cell:
-        return Cell(f"{name} value far too long to fit", data={"cut": name}, **options)
+        return Cell(f"{name} value", data={"cut": name}, **options)
 
-    note = Cell("A note wider than a phone", data={"note": "wide"})
+    note = Cell("Wide", data={"note": "wide"})
+    beneath = Cell("A note wider than its box", data={"note": "wide"})
     columns = (Field("Name"), Field("Value", css="key-col"), Field("Note", css="key-col"))
     rows = (
         ("Untipped", cut("untipped")),
-        ("Tipped", cut("tipped", tip="tipped value far too long to fit")),
+        ("Tipped", cut("tipped", tip="tipped value")),
         ("Clamped", cut("clamped")),
         ("Inline", cut("inline", url="#")),
         ("Unmarked", cut("unmarked")),
@@ -164,14 +190,14 @@ def _cut_values() -> dict[str, DataTable]:
         "opening": DataTable(
             "Opening",
             opening,
-            (Row((Cell("Opens"), Cell("opens value far too long to show whole on one line of its column"), note)),),
+            (Row((Cell("Opens"), Cell("opens value far too long to show whole on one line of its column"), beneath)),),
         ),
     }
 
 
 _CUT_THEM = """() => {
   const ellipsis = 'max-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap';
-  const clamp = '-webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; max-width: 80px';
+  const clamp = '-webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; max-width: 40px';
   const styles = {
     untipped: `display: block; ${ellipsis}`,
     tipped: `display: block; ${ellipsis}`,
@@ -208,7 +234,7 @@ def _clamp_values() -> dict[str, DataTable]:
         Field("Note", drop=1),
         Field("State", kind="status"),
     )
-    clamped = " ".join(["a value that runs well past the three lines its clamp holds"] * 6)
+    clamped = " ".join(["a value that runs well past the three lines its clamp holds"] * 12)
     rows = (
         Row((Cell("Clamped"), Cell(clamped), Cell(""), up)),
         Row((Cell("Plain"), Cell("Short"), Cell(""), away), data={"probe": "plain"}),
@@ -248,6 +274,9 @@ _SHOW_POPOVER = """() => {
 }"""
 
 
+# Every cell held to its lines let go of them, its row still closed.
+_RELEASE_EVERY_CELL = "() => document.querySelectorAll('[data-held]').forEach((cell) => delete cell.dataset.held)"
+
 # Every row's toggle pressed.
 _OPEN_EVERY_ROW = "() => document.querySelectorAll('main [data-row-toggle]').forEach((toggle) => toggle.click())"
 
@@ -281,7 +310,7 @@ CHECKS = {
     "cut and closed": Check(
         (CUT_AND_CLOSED, SELECTORS["unseen"]),
         table=True,
-        reader_sees="a cut value with no way to read it whole",
+        reader_sees="a cut value with no way to read it whole, or a closed row taller than three lines",
         # Touch has no hover, so in a narrow box only an opening row shows a
         # cut value whole, where a wide box also shows a tipped one on hover;
         # a cut that draws no ellipsis is found at any width. A chip is read
@@ -303,6 +332,14 @@ CHECKS = {
                 values=_cut_values(),
                 setup=_CUT_THEM,
                 finds=('"untipped', '"clamped', '"inline', '"unmarked'),
+            ),
+            Plant(
+                _CLAMP_TABLE,
+                width=WIDE,
+                scripted=True,
+                values=_clamp_values(),
+                setup=_RELEASE_EVERY_CELL,
+                finds=("lines closed",),
             ),
         ),
         # A panel shown from a cell is no part of the column, so what it

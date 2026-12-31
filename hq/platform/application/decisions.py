@@ -12,9 +12,10 @@ from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from typing import Any, Final
 
-from .tone import Urgency
+from .tone import Tone, Urgency
 lazy from .action_links import read_link, revived, with_lead
 lazy from .app_update_approval import NAMED_WHOLE
+lazy from .asks import DONE
 lazy from .capabilities import capability_spec
 lazy from .entity_links import EntityLink
 lazy from .freshness import Freshness, freshness
@@ -26,27 +27,23 @@ lazy from .workflow_contracts import ActionLink
 
 
 class Doing(StrEnum):
-    """What a notification asks of the person it waits on, the group Notifications
-    lists it under, in that order: `run` a command HQ carries out,
-    `approve` a change, `yours` to do outside HQ, or `waiting` on work under
-    way or on a time it settles by itself."""
+    """What a notification asks of its reader, the group Notifications lists
+    it under, in that order: `approve` a change, `do` what its press or its
+    words say, `wait` on work under way or on a time it settles by itself, or
+    nothing, its work being `done`."""
 
-    RUN = "run"
     APPROVE = "approve"
-    YOURS = "yours"
-    WAITING = "waiting"
+    DO = "do"
+    WAIT = "wait"
+    DONE = "done"
 
     @property
     def label(self) -> str:
         return _GROUPS[self]
 
 
-_GROUPS: Final = {
-    Doing.RUN: "HQ can do",
-    Doing.APPROVE: "To approve",
-    Doing.YOURS: "For you to do",
-    Doing.WAITING: "Waiting",
-}
+_GROUPS: Final = {Doing.APPROVE: "Approvals", Doing.DO: "To do", Doing.WAIT: "Waiting", Doing.DONE: "Done"}
+
 
 # A measure: a number and the word of its unit or count ("56 MB", "8,641 times").
 _FIGURE = re.compile(r"\d[\d,.]*\s+[^\W\d_]+")
@@ -55,23 +52,23 @@ _ASIDE = re.compile(r"\([^)]*\)")
 
 def doing(item: Mapping[str, Any]) -> Doing:
     """What ``item`` asks of its reader, from its own fields, never its
-    rule's remedy: what settles on its own (work under way, a set time, or
-    every press it has refused only for what ends by itself, ``settles``)
-    waits, whatever it offers meanwhile but the decision on a held request; a
-    request held for a decision, or
-    a press that approves a change, is approved; any other press HQ carries
-    out runs; and the rest (a link to where it is done, a step in words, a
-    press refused for what a person clears) is theirs."""
+    rule's remedy: work that ended well and left them nothing is done; what
+    settles on its own (work under way, a set time, or every press it has
+    refused only for what ends by itself, ``settles``) waits, whatever it
+    offers meanwhile but the decision on a held request; a request held for a
+    decision, or a press that approves a change, is approved; and the rest is
+    to do."""
 
+    standing = item.get("standing") or {}
+    if not item.get("held") and standing.get("state") == DONE and not Tone(standing["tone"]).acted_on:
+        return Doing.DONE
     buttons = _buttons(item)
     usable = [action for action in buttons if not action.refusal]
     settling = bool(buttons) and not usable and all(action.settles for action in buttons)
     decided = item.get("held") and usable
     if not decided and (item.get("under_way") or item.get("until") or settling):
-        return Doing.WAITING
-    if item.get("held") or any(_approves(action) for action in usable):
-        return Doing.APPROVE
-    return Doing.RUN if usable else Doing.YOURS
+        return Doing.WAIT
+    return Doing.APPROVE if item.get("held") or any(map(_approves, usable)) else Doing.DO
 
 
 def _approves(action: ActionLink) -> bool:

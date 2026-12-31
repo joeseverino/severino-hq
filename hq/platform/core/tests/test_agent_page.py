@@ -162,16 +162,19 @@ class AgentDeviceTests(TestCase):
         return row.attrs["data-device-standing"]
 
     def asked(self):
-        return [prompt.attrs["data-prompt"] for prompt in select(self.page(), "data-prompt")]
+        """Each device whose notification row waits for the reader on the page."""
 
-    def press(self, device, sends, *, on="id"):
-        return press(self.client, self.page(), on, f"device-{device.pk}", sends)
+        return [row.attrs["data-origin"].rpartition("%3A")[2] for row in select(self.page(), "data-origin")]
+
+    def press(self, device, sends):
+        return press(self.client, self.page(), "id", f"device-{device.pk}", sends)
 
     def test_a_device_waiting_for_the_reader_asks_until_approved_and_its_block_is_undone(self):
         device = self.device(whose=self.person)
         self.assertEqual(self.asked(), [f"device-{device.pk}"])
 
-        self.press(device, "approved", on="data-prompt")
+        (row,) = select(self.page(), "data-origin")
+        press(self.client, self.page(), "data-origin", row.attrs["data-origin"], "approved")
         device.refresh_from_db()
         self.assertEqual((device.approved_by, self.standing(device), self.asked()), (self.person, "approved", []))
 

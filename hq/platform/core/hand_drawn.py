@@ -111,7 +111,7 @@ SHAPES = (
         instead="the link or button in the disclosure's body",
         find=within(
             "summary",
-            r"<(?:a|button|input|select|textarea)\b|\btabindex=|\{%\s*(?:entity|button|cell_line|page_action)\b",
+            r"<(?:a|button|input|select|textarea)\b|\btabindex=|\{%\s*(?:entity|button|page_action)\b",
         ),
         refuses=('<summary>More <a href="{{ url }}">all</a></summary>',),
         keeps=("<summary>More</summary>",),

@@ -227,14 +227,7 @@ def _asks(item: Mapping[str, Any]) -> bool:
     if item.get("held"):
         return True
     state = (item.get("standing") or {}).get("state")
-    return not item.get("under_way") and state not in LIVE and not _ended_well(item)
-
-
-def _ended_well(item: Mapping[str, Any]) -> bool:
-    """Whether the work ``item`` follows is done and left nobody anything to do."""
-
-    standing = item.get("standing") or {}
-    return not item.get("held") and standing.get("state") == DONE and not Tone(standing["tone"]).acted_on
+    return not item.get("under_way") and state not in LIVE and doing(item) is not Doing.DONE
 
 
 def split_waiting[Item: Mapping[str, Any]](items: Iterable[Item]) -> tuple[list[Item], list[Item]]:
@@ -273,20 +266,15 @@ def set_dismissed(user, keys, *, dismissed: bool, current: Iterable[Mapping[str,
         old.exclude(key__in=live).delete()
 
 
-# What heads the work that ended well, which asks nothing of its reader.
-ENDED = "Done"
-
-
 def by_doing(items: list[Told]) -> list[dict[str, Any]]:
     """Notifications under what each item asks of its reader (``decisions.doing``),
-    the urgent first whatever they ask and work that ended well last, families
-    folded, their order in Notifications kept within each."""
+    the urgent first whatever they ask, families folded, their order in
+    Notifications kept within each."""
 
     urgent = str(Tone.SERIOUS.urgency)
-    groups: dict[str, list[Told]] = {urgent: [], **{each.label: [] for each in Doing}, ENDED: []}
+    groups: dict[str, list[Told]] = {urgent: [], **{each.label: [] for each in Doing}}
     for item in items:
-        asks = ENDED if _ended_well(item) else doing(item).label
-        groups[urgent if item["severity"] == Tone.SERIOUS else asks].append(item)
+        groups[urgent if item["severity"] == Tone.SERIOUS else doing(item).label].append(item)
     return [whole(found, label)[0] for label, found in groups.items() if found]
 
 

@@ -493,7 +493,7 @@ class Hold(Toned):
     CANNOT_RUN = "Cannot run", Tone.ATTENTION
     # Nobody's here yet: its machine's setup is asked for on its own row, a scan
     # runs, or the fix is another's. No finding raises these.
-    SETUP = "Setup pending", Tone.NEUTRAL
+    SETUP = "Waiting for server setup", Tone.NEUTRAL
     SCAN = "Scan pending", Tone.NEUTRAL
     FIX = "Fix pending", Tone.NEUTRAL
 
@@ -891,14 +891,14 @@ def update_said(item: Container) -> Phrase:
     return Phrase(state.move.said or state.words, Tone.ATTENTION if has_update(item) else "")
 
 
+@projected
 def update_aim(address: str) -> Aim | None:
     """The release the update of the container at ``address`` moves it to
     (``update_target``): what its image's standing judges every fix and
     names every version against. None where no update names one."""
 
-    with projection_scope():
-        item = _running_at().get(address)
-        return aim_of(item.standing, update_target(item)) if item is not None else None
+    item = _running_at().get(address)
+    return aim_of(item.standing, update_target(item)) if item is not None else None
 
 
 @projected

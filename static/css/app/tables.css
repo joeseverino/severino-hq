@@ -101,7 +101,9 @@
 /* A column asks for no width of its own, so every column grows alike from nothing until its values stand whole (the grid's own track sizing): short ones are whole and long ones share the rest, and no word, however long, makes a table wider than its region. A heading, a figure, a date and a row's controls keep their line, so a column starts at those whole. */
 :where(.data-table > :not(thead) > tr:not(.row-detail)) > :not([colspan], .select-column, [data-kind="control"], [data-kind="numeric"]) { min-inline-size: 0; }
 /* Figures right-aligned on fixed digit widths compare by eye; the heading too, so the label sits over them. A cell is a figure by its heading's kind, which the region writes on it (table_tags). */
-.data-table > * > tr > [data-kind="numeric"] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.data-table > * > tr > [data-kind="numeric"] { text-align: right; font-variant-numeric: tabular-nums; }
+/* A figure is never broken; its heading is words, which wrap where the column needs no more. */
+.data-table > :not(thead) > tr > [data-kind="numeric"] { white-space: nowrap; }
 /* A short list of records is a table with no headings: a row's name is ink however it links, and with no heading to stand under, its day and what it measures end the row, every one on one edge. */
 .data-table:not(:has(> thead)) :is(a > strong[data-cell="name"], strong[data-cell="name"] > a) { color: var(--ink); }
 .data-table:not(:has(> thead)) :is(a:hover > strong[data-cell="name"], strong[data-cell="name"] > a:hover) { color: var(--accent); }
@@ -354,8 +356,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table > tbody > tr:has(> [data-kind] .narrow-more) .row-expand { display: grid; }
   /* It asks its column for nothing. */
   .data-table > tbody > tr.is-expanded [data-kind] .narrow-more { display: block; contain: inline-size; white-space: normal; }
-  /* A value its clamp holds here (`cell-clamp`, cuts.css) opens its row, which releases it in place. The toggle shows whether or not the value overran its clamp, since no CSS every engine has can tell. */
-  .data-table > tbody > tr:has(.cell-clamp) .row-expand { display: grid; }
+  /* A value held to its lines here (`data-held`, cuts.css) opens its row, which releases it in place. The toggle shows whether or not the value overran its clamp, since no CSS every engine has can tell. */
+  .data-table > tbody > tr:has(> [data-held-narrow]) .row-expand { display: grid; }
   .data-table[data-marks] > * > tr > * { padding: var(--space-3) var(--space-1); }
 }
 /* A narrow table whose rows hold labeled controls (`data-controls`, drawn_tables), or the narrowest one whose rows hold only icons, gives its controls a line of their own, one of crowded rows sooner, as a table of more columns lets them leave sooner (above): a row's controls take its last line, from where its name starts, rising past no words, so the row's whole pad stands under them; a control that wraps starts its line there too, and a quiet one opening it stands its pad out (page.css). Its items stand on one baseline, so a link a target tall by its padding (cuts.css) keeps its words on the line of the words beside it. */
@@ -389,8 +391,9 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* A row and the line beneath it say whether they hold something back at this width (`--holds`): always (`data-below`, table_layout: a part the row never shows, a block or buttons moved to its open line; or its editor, open), or where a column of it has left (above). There the row offers its toggle and, open, joins its line with no rule between them, so a row opened narrow and widened offers no toggle that opens nothing. */
 .data-table > tbody > tr:is([data-below], .is-expanded:has(+ .row-detail > td > .row-editor), .row-detail:has(> td > :not(.row-columns), > td > .row-columns > :not([data-drop]:not([data-holds])))) { --holds: line; }
 .data-table .row-expand { display: none; }
-/* A row whose words are held at every width (`data-clamped`, cuts.css) opens to release them in place, its presses staying on its first line. */
-.data-table > tbody > tr[data-clamped] .row-expand { display: grid; }
+/* A row held at every width (`data-clamped`, cuts.css) opens to release its words in place, its presses staying on its first line; one whose name links the page that shows them whole owes no toggle in a wide box. */
+.data-table > tbody > tr[data-clamped=""] .row-expand { display: grid; }
+@container table-region (36rem <= width < 56rem) { .data-table > tbody > tr[data-clamped="snug"] .row-expand { display: grid; } }
 .data-table > tbody > tr[data-clamped] .row-rest > .row-actions { align-self: start; }
 @container style(--holds: line) {
   .data-table .row-expand { display: grid; }

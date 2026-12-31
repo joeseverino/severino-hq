@@ -23,7 +23,6 @@ from ..calendar_sources import deploy_events
 from ..findings.derived import estate_findings
 from ..findings.repository import FAILING
 from ..machines import machine_catalog
-from ..problems import _by_subject
 from ..topology import relation_graph
 
 HQ, BACKUPS = "example/hq", "example/backups"
@@ -96,7 +95,6 @@ class ToldRepositoryTests(TestCase):
                 "infrastructure.relations": relation_graph(principal=reader),
                 "infrastructure.machines": machine_catalog(),
                 "infrastructure.listed_services": service_list._listed(),
-                "notifications.by_subject": _by_subject(),
                 "notifications.readable": dashboard.readable_notifications(reader),
                 "dashboard.sections": domains.domain_dashboard_sections(reader),
                 "dashboard.highlights": dashboard.dashboard_highlights(reader),

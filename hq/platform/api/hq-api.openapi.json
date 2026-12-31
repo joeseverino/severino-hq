@@ -15645,12 +15645,12 @@
         "type": "string"
       },
       "Doing": {
-        "description": "What a notification asks of the person it waits on, the group Notifications\nlists it under, in that order: `run` a command HQ carries out,\n`approve` a change, `yours` to do outside HQ, or `waiting` on work under\nway or on a time it settles by itself.",
+        "description": "What a notification asks of its reader, the group Notifications lists\nit under, in that order: `approve` a change, `do` what its press or its\nwords say, `wait` on work under way or on a time it settles by itself, or\nnothing, its work being `done`.",
         "enum": [
-          "run",
           "approve",
-          "yours",
-          "waiting"
+          "do",
+          "wait",
+          "done"
         ],
         "type": "string"
       },
@@ -18528,7 +18528,7 @@
         "description": "A held request as its list names it: what it asks.",
         "properties": {
           "asks": {
-            "description": "What it asks, in the sentence its card in HQ says.",
+            "description": "What it asks, in one sentence.",
             "type": "string"
           },
           "capability": {
@@ -39308,7 +39308,7 @@
             "type": "string"
           },
           "url": {
-            "description": "Its page in HQ, for any operation; empty for a job.",
+            "description": "The page in HQ that shows it: in a list of work its workflow's, else its own; empty for a job.",
             "type": "string"
           },
           "worker": {
@@ -47498,18 +47498,6 @@
             "style": "form"
           },
           {
-            "description": "True for only the requests still waiting for an operator.",
-            "explode": true,
-            "in": "query",
-            "name": "awaiting",
-            "required": false,
-            "schema": {
-              "default": false,
-              "type": "boolean"
-            },
-            "style": "form"
-          },
-          {
             "description": "True for one row per operation, its newest of those kept, in place of every row it wrote.",
             "explode": true,
             "in": "query",
@@ -47708,7 +47696,6 @@
                 "parameters": {
                   "query.about": "$request.query.about",
                   "query.action": "$request.query.action",
-                  "query.awaiting": "$request.query.awaiting",
                   "query.before": "$request.query.before",
                   "query.chain": "$request.query.chain",
                   "query.events": "$request.query.events",

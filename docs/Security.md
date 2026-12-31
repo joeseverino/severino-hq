@@ -1203,11 +1203,11 @@ is refused the audit log (`read_audit_log`) and the calendar
   "on" over a call the default would hold is the person's consent, recorded
   as such
   (`Decision.overrides_a_hold`).
-- A held request writes and queues nothing. It is decided on its audit entry
-  (`/audit/?awaiting=1`), or from its notification, against a fingerprinted
+- A held request writes and queues nothing. It is decided on the page of its
+  change, or from its notification, against a fingerprinted
   field-by-field diff. So a record that changes meanwhile supersedes the
-  request: its press settles it stale, and no page offers its Approve, the
-  card saying it changed in that place (`approvals.offers`, measured by
+  request: its press settles it stale, and no page offers its Approve,
+  saying it changed in that place (`approvals.offers`, measured by
   `approvals.moved`, which the press checks too). Drawing it writes
   nothing.
 - Requests lapse after 24 hours (`SEVERINO_APPROVAL_WINDOW_HOURS`), and each

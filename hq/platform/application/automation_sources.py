@@ -634,7 +634,7 @@ def commits_between(since: Iterable[str], revision: str) -> dict[str, dict[str, 
     carried: dict[str, dict[str, Any]] = {}
     for before in dict.fromkeys(since):
         if not any(before == each["sha"] for each in held.history):
-            why = "Last applied commit is too old to compare" if before else "Never applied"
+            why = "Last applied commit is too old to compare" if before else "First apply here"
             carried.setdefault(UNKNOWN, {})[at] = why
             continue
         for label, was, now in ((APPLIES, before, revision), (UNDOES, revision, before)):

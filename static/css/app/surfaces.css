@@ -226,8 +226,9 @@
      controls stand beside the title, and a menu holding nothing else
      (`is-copies`) with them. A head too narrow for its controls folds them in: one holding more
      than two keeps two, and one too narrow for three keeps the lead and the
-     menu (the head is the container, page.css). */
+     menu (the head is the container, page.css). Two and no more have no menu, and stand at every width. */
   .page-head .overflow-menu-copies { display: none; }
+  .section-aside > .overflow-menu { --control-size: var(--control-compact); }
   .page-head .overflow-menu.is-copies { display: none; }
   @container page-head (width < 48rem) {
     .page-head .page-actions:where([data-many]) > :nth-child(n + 3):not(.overflow-menu) { display: none; }
@@ -241,7 +242,7 @@
     .page-head .page-actions:where([data-many]) .overflow-menu-copies > :first-child { display: none; }
   }
   @container page-head (width < 30rem) {
-    .page-head .page-actions > :nth-child(n + 2):not(.overflow-menu) { display: none; }
+    .page-head .page-actions:has(> .overflow-menu) > :nth-child(n + 2):not(.overflow-menu) { display: none; }
     .page-head .page-actions .overflow-menu-copies { display: contents; }
     .page-head .overflow-menu.is-copies { display: flex; }
   }
@@ -316,17 +317,6 @@
   --section-head-rule: var(--surface-inset);
   --section-inset: var(--surface-inset);
 }
-/* A section that fits what it holds (`fits=True`) is as wide as it, up to
-   its frame's: the room past a few short fields is left to the page. Its
-   title, a table's first column and its facts start on one line: the frame is
-   inset by the row toggle's gutter, a toggle standing in that inset where a
-   row can open. */
-.section-fit {
-  inline-size: fit-content; max-inline-size: 100%;
-  --section-side: var(--row-gutter);
-}
-/* An edged section (`edge=`) wears its tone down its frame's starting edge. */
-.section-edge { --surface-edge: 3px solid var(--tone-mark); }
 /* A figure's own margin is the browser's; the page's stacking gives it its room. */
 :where(figure.section) { margin: 0; }
 /* A heading is never left alone at the foot of a printed page: Chromium
@@ -353,8 +343,10 @@
    row's controls stand apart. */
 .section-aside > * + .btn, .section-aside > * + * > .btn { margin-inline-start: var(--space-4); }
 /* An ask there (the notifications' Refresh) says how its work stands on its button's
-   line, before the button, and only once there is something to say. */
-.section-aside:has(> .ask) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: var(--space-3); }
+   line, before the button, and only once there is something to say. Its
+   controls, a menu among them, stand together at the end. */
+.section-aside:has(> .ask), .section-aside:has(> .overflow-menu) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: var(--space-3); }
+.section-aside:has(> .overflow-menu) > * { align-self: center; margin-inline-start: 0; }
 .section-aside > .ask:not(.is-refused) > .ask-said { order: -1; flex: 0 1 auto; min-block-size: 0; contain: none; }
 .section-aside > .ask > .ask-said:has(.ask-note:empty):has(.ask-elapsed:empty) { display: none; }
 /* A refused one's word stands after its button, as it does everywhere
@@ -374,6 +366,8 @@
 @media (max-width: 640px) {
   .section-head > :is(h2, h3, h4, h5, h6, hgroup) { margin-inline-end: auto; }
   .section-head > :not(hgroup) { align-self: baseline; }
+  /* A menu's dots have no baseline to share, so its row is centered. */
+  .section-head:has(> .section-aside > .overflow-menu) > * { align-self: center; }
   .section-head > .section-aside { flex: 0 1 auto; min-inline-size: 0; text-align: start; }
   :where(.section-aside > *) { margin-inline-start: 0; }
   /* A run of words and a link onward starts at its box's start, so the dot

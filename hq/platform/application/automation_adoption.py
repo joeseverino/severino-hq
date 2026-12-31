@@ -305,7 +305,7 @@ def _gains(before: AdoptedProcedure, after: AdoptedProcedure, named: str) -> lis
     if after.effect.rank > before.effect.rank:
         gained.append(ended(f"{named} now {_does(after.effect)}, where before it {_does(before.effect)}"))
     if after.privilege and after.privilege != before.privilege:
-        gained.append(ended(f"{named} gains {access_words(after.privilege)}"))
+        gained.append(ended(f"{named} can now use {access_words(after.privilege)}"))
     if after.previews_head and not before.previews_head:
         gained.append(f"{named} is previewed at every new commit.")
     return gained

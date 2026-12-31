@@ -264,6 +264,8 @@ def _change(command: SendFormCommand | None, form: RepositoryForm) -> Change | N
     if command is None:
         return None
     values = form.taken(_given(command))
+    flow = form.flow(values)
+    one_at_a_time(WORKFLOW, flow.key)
     return Change(
         kind=REPOSITORY_KIND,
         key=form.repository,
@@ -273,7 +275,7 @@ def _change(command: SendFormCommand | None, form: RepositoryForm) -> Change | N
         read={"name": form.title(values)},
         declares=(Declaration(spec=_spec(form, values), kind=WORKFLOW_KIND, anchors=True),),
         again=True,
-        flow=form.flow(values),
+        flow=flow,
     )
 
 
@@ -293,7 +295,6 @@ def send_form(command: SendFormCommand, *, consented: Consented, current: Reposi
     values = current.taken(_given(command))
     spec = _spec(current, values)
     flow = current.flow(values, spec["branch"])
-    one_at_a_time(WORKFLOW, flow.key)
     # Its last try, whose checks failed, is what this one takes the place of.
     last = open_rows().get(WORKFLOW, {}).get(flow.key)
     record, _ = declare_one(WORKFLOW_KIND, spec, partial(save_carried, principal=consent(consented).principal))

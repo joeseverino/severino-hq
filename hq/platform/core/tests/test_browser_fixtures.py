@@ -24,6 +24,7 @@ from hq.platform.application.activity_calendar import ActivityCalendar, Calendar
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.contracts import Effect
 from hq.platform.application.drawings import Dot, Dots
+from hq.platform.application.instances import workflow_of
 from hq.platform.application.markup_testing import followed
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tables import Fact
@@ -273,10 +274,10 @@ def _calendar_day() -> str:
 
 
 def _held(capability, agent=crowding.AGENT) -> str:
-    """The page of ``agent``'s held request for ``capability``, where its decision card is."""
+    """The page of ``agent``'s held request for ``capability``."""
 
     held = ApprovalRequest.objects.get(capability=capability, requested_actor=agent, state="pending")
-    return reverse("approvals:request", kwargs={"approval_id": held.pk})
+    return workflow_of(held).url
 
 
 def _unfiled(route: str) -> str:
@@ -387,9 +388,8 @@ PAGES = {
     "controller": (lambda: reverse("control_plane:controller"), ExitStack),
     "tailnet": (lambda: reverse("control_plane:tailnet"), ExitStack),
     "audit": (lambda: reverse("core:audit_list"), ExitStack),
-    # The held request's decision card, on the audit entry its link opens.
     "approval": (lambda: _held("documentation.sync"), ExitStack),
-    # A held removal's card, which lists what approving it would take away.
+    # A held removal, which lists what approving it would take away.
     "removal": (lambda: _held("infrastructure.resource.remove"), ExitStack),
     # A held amendment that inserts one entry mid-list, said as that one entry.
     "amendment": (lambda: _held("infrastructure.resource.update"), ExitStack),

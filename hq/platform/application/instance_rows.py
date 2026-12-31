@@ -42,12 +42,13 @@ from .sequence_steps import PERSON, Flow, Sequence, Step
 from .sequences import SequenceSpec, declared, named
 from .tone import Phrase, words_and_tone
 lazy from .agent_access import client_names
-lazy from .approval_review import change_said
 lazy from .automation_manifest import REVISION_INPUT
 lazy from .automation_verdict import told as would_change
 lazy from .derivations import as_of
+lazy from .doors import Attribution
 lazy from .finding_flow import said_of
 lazy from .held_answer import held_in, reads_every_hold, unread_since
+lazy from .history import asked_by
 lazy from .host_recap import InSync
 lazy from .moments import as_yesterday_began
 lazy from .resource_operations import REPLACES
@@ -394,6 +395,12 @@ def beside(work: OperationRequest) -> tuple[OperationRequest, ...]:
     return every if work in every else (work,)
 
 
+def asked_beside(*works: OperationRequest) -> dict[str, Attribution]:
+    """Who asked for each of ``works``, by id, read once for all the work ``beside`` it."""
+
+    return asked_by(OperationRequest, dict.fromkeys((*beside(works[0]), *works)))
+
+
 # The order that puts the one standing under a key first: the open one, else the last that ended.
 _STANDING = (F("ended_at").desc(nulls_first=True), "-opened_at")
 
@@ -544,14 +551,13 @@ def named_to(sequence: Sequence, reader: Principal | None, row: WorkflowInstance
     waits on or was settled by, where they may read that, and its runs that
     failed before the one it stands on."""
 
-    asked = {str(held.pk): held for held in row.requests} if row is not None else {}
     runs = row.runs if row is not None else ()
     waits = held_in(reader).get(row.name, ()) if row is not None and reader is not None else ()
 
     def named(step: Step) -> Step:
         approval = str(waits[0].pk) if waits and step is sequence.next else step.approval
         told = replace(step, approval=approval if approval and reads(approval, reader) else "")
-        return _told(replace(told, failures=_failures(step, runs)), reader, asked.get(step.held))
+        return _told(replace(told, failures=_failures(step, runs)), reader)
 
     return replace(sequence, steps=tuple(map(named, sequence.steps)))
 
@@ -660,16 +666,12 @@ def _asked(run: OperationRequest) -> tuple[dict[str, Any], set[str]]:
     return {key: value for key, value in parameters.items() if key != REVISION_INPUT}, set(given.get("hosts") or ())
 
 
-def _told(step: Step, reader: Principal | None, held: ApprovalRequest | None) -> Step:
-    """``step`` as ``reader`` may be told of it: where it stands as a request
-    ``held`` does, with what that asks; where they may not read that
-    request, its title and whether it was done."""
+def _told(step: Step, reader: Principal | None) -> Step:
+    """``step`` as ``reader`` may be told of it: where they may not read the
+    request it stands as, its title and whether it was done."""
 
-    if not step.held:
+    if not step.held or reads(step.held, reader):
         return step
-    if reads(step.held, reader):
-        note = str(dotted(change_said(held, reader) if held is not None else "", step.standing.note))
-        return replace(step, standing=replace(step.standing, note=note))
     return Step(step.title, Standing(DONE if step.done else IDLE), by=step.by)
 
 

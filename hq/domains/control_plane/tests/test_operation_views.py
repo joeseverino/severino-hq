@@ -268,7 +268,7 @@ class StopTests(Estate):
         with mock.patch("hq.platform.application.container_stop.is_own", return_value=True):
             held = execute_capability(ACTION_CAPABILITY[Action.STOP], keyed(), principal=agent, target="example-web")
             self.assertEqual(held["status"], "awaiting_approval")
-            card = self.client.get(waits_for_person(ApprovalRequest.objects.get()).url)
+            card = self.client.get(waits_for_person(ApprovalRequest.objects.get()).url, follow=True)
             chosen = self.client.post(page, form_keyed({"__target": "example-web", CONFIRMATION: "on"}))
             self.assertFalse(OperationRequest.objects.exists())
             shown = self.client.get(chosen.url)

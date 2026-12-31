@@ -36,6 +36,7 @@ from hq.platform.application.domains import all_domains
 from hq.platform.application.effects import Effect
 from hq.platform.application.integration_specs import (
     ON_ITS_PAGE,
+    CommandAbout,
     answer_type,
     capability_fields,
     capability_schema,
@@ -62,7 +63,9 @@ from hq.platform.core.writes import CapabilityCommandMixin
 lazy from hq.platform.application.approval_review import check_first
 lazy from hq.platform.application.approvals import change_asked
 lazy from hq.platform.application.automation_verdict import run_again
-lazy from hq.platform.application.instances import opened, started, taken_by, unoffered as withheld
+lazy from hq.platform.application.instances import moving, opened, started, taken_by, unoffered as withheld
+lazy from hq.platform.application.record_ways import way_here
+lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.sequence_steps import INSTANCE
 
 if TYPE_CHECKING:
@@ -298,6 +301,21 @@ class CommandView(CapabilityCommandMixin, PageMixin, FormView):
         return replace(press, target=str(self.form["__target"].value() or "") if named else "", given=given)
 
     @cached_property
+    def about(self) -> CommandAbout | None:
+        """What the command says of itself beside its form."""
+
+        return self.spec.about(web_principal(self.request.user)) if self.spec.about is not None else None
+
+    @override
+    def problems(self):
+        """What waits or moves on the record it runs."""
+
+        if self.about is None or not self.about.record:
+            return ()
+        behind = moving(Kind.RESOURCE.of(self.about.record))
+        return way_here(self.request.path, web_principal(self.request.user), moving=behind).problems
+
+    @cached_property
     def submit(self) -> PageAction | None:
         return PageAction.of(self.pressed, primary=True)
 
@@ -320,7 +338,7 @@ class CommandView(CapabilityCommandMixin, PageMixin, FormView):
         # What the page was opened for and where a switch stands, facts the form names.
         form.stands = (*filter(None, (chosen, about_one, state and Fact("Now", state))), *self._beside())
         form.opened_for_one = chosen is not None
-        about = self.spec.about(web_principal(self.request.user)) if self.spec.about is not None else None
+        about = self.about
         return (
             self._shown(result, resource, resource_url) if result else None,
             self._starts(start),

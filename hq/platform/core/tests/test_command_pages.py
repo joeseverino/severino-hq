@@ -31,7 +31,7 @@ from hq.platform.application.command_routes import command_url
 from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES
 from hq.platform.application.effects import Effect
 from hq.platform.application.glance import DASHBOARD_MACHINE
-from hq.platform.application.instances import stands
+from hq.platform.application.instances import file_in, stands
 from hq.platform.application.integration_specs import CapabilitySpec, command_schema
 from hq.platform.application.integration_testing import override_integration_graph
 from hq.platform.application.integrations import held_graph
@@ -196,6 +196,7 @@ class EveryHeldRequestTests(TestCase):
                     content_fingerprint="0" * 64,
                     expires_at=timezone.now() + timedelta(hours=1),
                 )
+                file_in(held, None)
             with self.subTest(command=spec.name):
                 title, page, bell = self.said(held)
                 # The page is titled as its row is, and both name who asked beside the title.

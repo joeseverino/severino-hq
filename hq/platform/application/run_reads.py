@@ -110,7 +110,9 @@ class WorkItem(TypedDict):
     """One job or run as Runs lists it: what it is and how it stands, then
     what it shows for itself."""
 
-    url: Annotated[str, Describe("Its page in HQ, for any operation; empty for a job.")]
+    url: Annotated[
+        str, Describe("The page in HQ that shows it: in a list of work its workflow's, else its own; empty for a job.")
+    ]
     resource: Annotated[str, Describe("The key of the record an operation acts on; empty for a job.")]
     title: Annotated[str, Describe("What it is, in words.")]
     state: Annotated[

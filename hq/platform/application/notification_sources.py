@@ -34,7 +34,7 @@ from .security import Principal, cli_principal
 from .tone import Phrase, Tone
 from .ui import ended
 lazy from .agent_access import agent_name, client_names
-lazy from .agent_devices import awaiting, device_anchor, wants_to_act
+lazy from .agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE, awaiting, device_anchor, wants_to_act
 lazy from .approval_review import asked
 lazy from .approvals import Offer, offers
 lazy from .domains import all_domains, domain_notifications
@@ -230,7 +230,11 @@ def devices_awaiting(principal: Principal) -> tuple[Finding, ...]:
             subject=device_anchor(device.pk),
             crossed=Level(Tone.ATTENTION, "An agent called from a device no person has approved. " + DEVICE_HELD),
             claim=wants_to_act(agent_name(device.identity, names), device),
-            primary=opens("Open agents", f"{page}#{device_anchor(device.pk)}"),
+            primary=opens("", f"{page}#{device_anchor(device.pk)}"),
+            steps=(
+                Press(APPROVE_AGENT_DEVICE, sends={"approved": "1", "__target": str(device.pk)}, variant="on"),
+                Press(BLOCK_AGENT_DEVICE, sends={"blocked": "1", "__target": str(device.pk)}, variant="on"),
+            ),
             since=device.first_seen,
             held=True,
         )

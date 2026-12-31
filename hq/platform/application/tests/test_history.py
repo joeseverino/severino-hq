@@ -224,13 +224,12 @@ class AuditHistoryPageTests(TestCase):
         # A model that declares its plural is counted in it.
         self.assertIn("2 provider inventories", page)
 
-    def test_a_search_or_the_approval_queue_lists_rows_one_by_one(self):
+    def test_an_action_filter_lists_rows_one_by_one(self):
         stored(self.now)
         for index in range(3):
             event(ago=timedelta(minutes=index), repr_=f"container-{index}", operation_id="sweep")
 
         self.assertEqual([len(row.events) for row in self.rows(action="created")], [1, 1, 1])
-        self.assertEqual(self.rows(awaiting="1"), [])
 
     def test_a_moment_lands_on_the_one_page_its_time_falls_on(self):
         stored(self.now)

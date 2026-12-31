@@ -145,15 +145,19 @@ def _listed(what: list[str]) -> list[str]:
 
 
 def _brief(record: Mapping[str, Any], lines: tuple[Line, ...], *, preview: bool) -> str:
-    """The first of ``lines``, a change its playbook names by that name alone,
-    and how many more; how many tasks where nothing names any."""
+    """What a line of a row says of ``lines``: the one change, or the first its
+    playbook names and how many more; else how many tasks change something."""
 
     if not lines:
         did = "will change" if preview else "changed"
         return counted(_changed(record) or 0, f"task {did}", f"tasks {did}")
     (lead, said), *rest = lines
-    more = say(t" and {counted(len(rest), 'more change', 'more changes')}") if rest else ""
-    return say(t"{lead}{Phrase(more)}") if _named(record) else say(t"{lead} {Quoted(said)}{Phrase(more)}")
+    if _named(record):
+        more = say(t" and {counted(len(rest), 'more change', 'more changes')}") if rest else ""
+        return say(t"{lead}{Phrase(more)}")
+    if rest or ", " in said:
+        return counted(_changed(record) or len(lines), "change", "changes")
+    return say(t"{lead} {Quoted(said)}")
 
 
 def _recap(record: Mapping[str, Any], *, preview: bool = False) -> Stated:
@@ -265,10 +269,13 @@ def hosts_said(run: OperationRequest) -> dict[str, HostSaid]:
 
 
 def only_moves(run: OperationRequest) -> str:
-    """What alone ``run`` changes, as each machine it changes says it; "" where one says none or another."""
+    """What alone ``run`` changes, as each machine it changes says it; "" where
+    one says none or another, or names more than a title holds (``_IN_A_TITLE``)."""
 
     said = {each.only for each in hosts_said(run).values() if each.changed != 0}
-    return said.pop() if len(said) == 1 else ""
+    only = said.pop() if len(said) == 1 else ""
+    # A list of three or more is the one that takes a comma.
+    return "" if "," in only else only
 
 
 def plays(run: OperationRequest) -> tuple[str, ...] | None:

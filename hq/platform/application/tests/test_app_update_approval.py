@@ -342,7 +342,10 @@ class ApproveUpdateTests(TestCase):
         page = self.client.get(row.primary.url, follow=True).content.decode().replace("<wbr>", "")
         for words in (*reached, *reached.values()):
             self.assertIn(words, page)
-        # Web taken back since it was asked, the page an open update is applied from says so.
+        # Web taken back and the request with it, the page an open update is applied from says so.
+        ApprovalRequest.objects.filter(decided_at=None).update(
+            state=ApprovalRequest.State.STALE, decided_at=timezone.now()
+        )
         on_main(app=PINNED, kuma=others["kuma"])
         self.assertNotContains(self.client.get(row.primary.url, follow=True), "Also releases")
 

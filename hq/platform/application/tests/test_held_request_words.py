@@ -18,6 +18,7 @@ from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES
+from hq.platform.application.markup_testing import text
 from hq.platform.core.digests import digest
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare, managing_everything, operator
@@ -38,7 +39,6 @@ from ..resource_capabilities import CREATE_CAPABILITY
 from ..resource_operations import kept_live
 from ..resources import list_resource
 from ..security import mcp_principal, web_principal
-from ..sequences import named
 from .consent import pressed
 from .inventory_records import A_RECORD
 from .writers import keyed
@@ -108,7 +108,7 @@ class NewRecordTests(TestCase):
                 for field in set(texts) - connection_fields(provider.spec_type):
                     self.assertIn(texts[field], row)
 
-    def test_a_held_change_s_step_opens_its_request_and_says_what_it_asks(self):
+    def test_a_held_change_s_page_says_what_it_asks_while_it_waits_and_once_decided(self):
         agent, client = mcp_principal(), Client()
         person = operator(client)
         CapabilityRule.objects.create(
@@ -117,18 +117,15 @@ class NewRecordTests(TestCase):
         sent = {"key": "guests", "kind": "network", "spec": {"name": "Guests", "cidr": "192.0.2.0/24"}}
         answer = execute_capability(CREATE_CAPABILITY, keyed(sent), principal=agent)
         held = ApprovalRequest.objects.get(pk=answer["approval"]["id"])
-        opens = f'<strong><a href="{reverse("approvals:request", args=[held.pk])}"'
 
         for settle in (
             lambda: None,
             lambda: pressed(APPROVE, approval_id=str(held.pk), principal=web_principal(person)),
         ):
             settle()
-            row = held.instance
-            drawn = client.get(named(row.workflow).url(row)).content.decode().partition("is-sequence")[2]
+            page = client.get(reverse("approvals:request", args=[held.pk]), follow=True)
             with self.subTest(state=ApprovalRequest.objects.get(pk=held.pk).state):
-                self.assertIn(opens, drawn)
-                self.assertIn("Range: 192.0.2.0/24", drawn)
+                self.assertIn("192.0.2.0/24", text(page))
 
     def test_what_every_command_would_make_is_told_but_a_sealed_value_and_a_document(self):
         for spec in capability_registry():
@@ -182,13 +179,13 @@ class HeldChangeTests(TestCase):
         client = Client()
         person = operator(client)
 
-        page = client.get(reverse("approvals:request", args=[held.pk]))
+        page = client.get(reverse("approvals:request", args=[held.pk]), follow=True)
+        shown = {row.label: (row.before, row.after, row.change) for row in preview(held).rows}
         pressed(APPROVE, approval_id=str(held.pk), principal=web_principal(person))
 
         asset.refresh_from_db()
         self.assertEqual((asset.notes, asset.business_use_percentage), ("", 0))
         self.assertContains(page, "Keep the spare")
-        shown = {row.label: (row.before, row.after, row.change) for row in page.context["view"].review["preview"].rows}
         # A field sent as the record holds it, a cost in any form or the records it links, is no change.
         self.assertEqual(len(shown), 2, shown)
         self.assertEqual(shown["Notes"], ("Keep the spare", "", "cleared"))
@@ -238,7 +235,7 @@ class HeldChangeTests(TestCase):
         )
 
         rows = [(row.label, row.before, row.after) for row in preview(held).rows]
-        self.assertEqual(rows, [("Proxied", "no", "yes")])
+        self.assertEqual(rows, [("Proxy through Cloudflare", "no", "yes")])
 
 
 class HeldEditInTheQueueTests(TestCase):
@@ -325,7 +322,7 @@ class HeldLinkedDocTests(TestCase):
             ):
                 with self.subTest(capability=capability, hidden=hidden):
                     held, row, told = self.ask(capability, target, {"related_documentation": blank})
-                    page = client.get(reverse("approvals:request", args=[held.pk]))
+                    page = client.get(reverse("approvals:request", args=[held.pk]), follow=True)
 
                     self.assertNotIn(self.HIDDEN, told)
                     # Nor can a caller check a guess at what the baseline holds against its answer.

@@ -113,14 +113,14 @@ class RecordingTests(TestCase):
         operator(self.client)
         page = reverse("control_plane:connections")
         sweep(A_PORTAINER, controller_id="a-controller")
-        self.assertNotIn("via a-controller", text(self.client.get(page)))
+        self.assertNotIn("a-controller", text(self.client.get(page)))
 
         sweep(A_CLOUDFLARE_TOKEN, controller_id="another-controller")
 
         self.assertEqual(ProviderConnection.objects.count(), 2)
         shown = text(self.client.get(page))
-        self.assertIn("via a-controller", shown)
-        self.assertIn("via another-controller", shown)
+        self.assertIn("a-controller", shown)
+        self.assertIn("another-controller", shown)
 
     def test_an_endpoint_that_could_carry_a_credential_is_never_stored(self):
         for endpoint in ("https://operator:secret@example.test/api", "https://api.example.test/v1?token=secret"):

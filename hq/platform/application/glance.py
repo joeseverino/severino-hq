@@ -687,9 +687,10 @@ def _said_under(panel: dict[str, Any]) -> tuple[Said, ...]:
     else:
         stands = Cell.reading(reading=found) if panel["outdated"] else None
     if panel["lead"]:
+        # Under an alert only what it leads with stands: the panel its press opens has the rest.
         caption = (
             f"{each['unit']} {lower_first(each['value'])}" if each["unit"] else each["value"]
-            for each in panel["caption"]
+            for each in panel["caption"][: 1 if panel["alert"] else None]
         )
         return panel["alert"], dotted(*caption), stands
     return "" if panel["refreshing"] or failed or found.absent else payload.get("summary", ""), stands

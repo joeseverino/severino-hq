@@ -357,8 +357,9 @@ READER_NOTIFICATION_READS: tuple[str | Any, ...] = (
     "core.AgentIdentity",
     "core.AgentDevice",
     "core.LinkedAccount",
-    # What a held edit of a record is read against to be offered
-    # (``approvals.moved``): the records it links, beside the record itself.
+    # What a held edit is read against to be offered
+    # (``approvals.moved``): the settings it moves, or the records its record links, beside that itself.
+    "control_plane.DashboardConfiguration",
     "assets.Asset_related_projects",
     "content.ContentItem_related_projects",
     "content.ContentItem_related_assets",

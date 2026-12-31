@@ -26,7 +26,7 @@ lazy from hq.platform.application.containers.standard import HARDENING
 lazy from hq.platform.application.containers.tally import tally
 lazy from hq.platform.application.entity_links import declared_link
 lazy from hq.platform.application.findings.model import CONTAINERS_CARD
-lazy from hq.platform.application.instances import acting_on
+lazy from hq.platform.application.instances import moving
 lazy from hq.platform.application.machines import container_context
 lazy from hq.platform.application.problems import About, beside, grouped, problems_by_part
 lazy from hq.platform.application.resource_capabilities import offered_changes
@@ -117,7 +117,7 @@ class WatchedContainer:
     def moving(self) -> tuple[str, ...]:
         """Each workflow instance whose work acts on it, from under way until its outcome was shown."""
 
-        return acting_on(self.item.url) if self.item is not None else ()
+        return moving(self.item.url) if self.item is not None else ()
 
     @cached_property
     def problems(self) -> dict[str, tuple[Any, ...]] | None:

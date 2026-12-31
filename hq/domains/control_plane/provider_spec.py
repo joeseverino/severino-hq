@@ -543,8 +543,8 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # adopts one.
     adoption_gap: Sentence = worded("")
     # The page a resource of this kind lives on, when it has one of its own;
-    # "" leaves it on its record's page.
-    home: Callable[[Any], str] | None = None
+    # "" leaves it on its record's page. An application function is named, as ``choices`` is.
+    home: Callable[[Any], str] | str | None = None
     # Whether the source HQ derives this kind's records from names this one
     # now: HQ writes such a record from its source, so no person edits or
     # removes it by hand, and one the source has dropped is retired. Asked of

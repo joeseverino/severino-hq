@@ -552,6 +552,7 @@ def removed(_command: object, current: ManagedResource) -> Change:
         key=current.key,
         before=current.spec,
         after={},
+        worded_by=current.kind,
         label="Will be removed",
         read=baseline_of(current),
         declares=(

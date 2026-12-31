@@ -56,14 +56,14 @@ class Arrived:
 
 
 def _received(arrived: Arrived) -> Read:
-    return Read(Standing(DONE, since=arrived.applied_at, word="Received", ended=arrived.applied_at), by=arrived.by)
+    return Read(Standing(DONE, since=arrived.applied_at, ended=arrived.applied_at), by=arrived.by)
 
 
 def _asked(arrived: Arrived) -> Read | None:
     if not arrived.reads:
         return None
     kinds = get_text_list([kind_label(kind) for kind in arrived.reads], "and")
-    return Read(Standing(DONE, kinds, word="Requested", ended=arrived.applied_at))
+    return Read(Standing(DONE, kinds, ended=arrived.applied_at))
 
 
 def _landed(arrived: Arrived) -> Read | None:

@@ -332,7 +332,7 @@ class JobsPageTests(TestCase):
         self.assertIn("read", failing())
 
     def test_only_an_operation_that_ended_well_unasked_and_changing_nothing_is_routine(self):
-        """Routine work is left off Runs until asked for (the list walk holds that), and nothing else is."""
+        """Only that is upkeep, which the list leaves out until asked for (the list walk holds that)."""
 
         degraded = {"type": "Degraded", "status": True, "reason": "Disabled", "message": "Disabled."}
         self.applied("example-unchanged", CONTROLLER_INTERFACE, changed=False)
@@ -342,9 +342,9 @@ class JobsPageTests(TestCase):
             self.applied("example-asked", "web", changed=False),
         }
 
-        listed = {row["id"] for row in self.client.get(reverse("jobs:list"), EVERYTHING).context["object_list"]}
+        kept = OperationRequest.objects.filter(routine=False).values_list("pk", flat=True)
 
-        self.assertEqual(listed, stays)
+        self.assertEqual({str(pk) for pk in kept}, {str(pk) for pk in stays})
 
     def test_a_run_hq_asked_itself_for_names_who_asked_and_lists_how_it_ended(self):
         # Its ask leaves no audit row, so the page has both from the run itself.

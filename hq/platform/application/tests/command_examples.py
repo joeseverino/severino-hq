@@ -486,12 +486,12 @@ def files_refused() -> None:
 
 
 def firewall_listed() -> dict[str, Any]:
-    """A machine whose firewall's paths a repository lists, one as it stands."""
+    """A machine whose firewall's paths a repository lists, one HQ requires as it stands."""
 
     managing_everything()
     declare("example-host", "machine", {"name": MACHINE, "addresses": ["192.0.2.10"]})
     github(firewalls=[FIREWALL])
-    path = next(each for each in FIREWALL["paths"] if not each["fixed"])
+    path = next(each for each in FIREWALL["paths"] if each["fixed"])
     said = {"source": path["source"]["name"], "target": path["target"]["name"], "reason": path["reason"]}
     return {"server": MACHINE, "name": path["name"], "protocols": path["protocols"], **said}
 
@@ -696,6 +696,7 @@ EXAMPLES = (
         command="automation.run.apply",
         kept=passed_preview,
         breaks={
+            "preview-ended": changed(OperationRequest, state=OperationRequest.State.QUEUED, completed_at=None),
             "preview-passed": changed(OperationRequest, state=OperationRequest.State.FAILED),
             "preview-current": previewed_at("1" * 40),
             "preview-newest": previewed_since,
@@ -711,6 +712,7 @@ EXAMPLES = (
         kept=passed_preview,
         payload={"reason": "Not on a Friday"},
         breaks={
+            "preview-ended": changed(OperationRequest, state=OperationRequest.State.QUEUED, completed_at=None),
             "preview-passed": changed(OperationRequest, state=OperationRequest.State.FAILED),
             "preview-unapplied": preview_decided("automation.run.apply"),
             MISSING: gone(OperationRequest),
@@ -774,12 +776,7 @@ EXAMPLES = (
     ),
     CommandExample(command=REMOVE, kept=site_served, breaks={}),
     CommandExample(command=SET_PATH, kept=firewall_listed, payload={"ports": [2284]}, breaks={}),
-    CommandExample(
-        command=REMOVE_PATH,
-        kept=path_listed,
-        breaks={},
-        never=({"server": MACHINE, "name": "web"},),
-    ),
+    CommandExample(command=REMOVE_PATH, kept=path_listed, breaks={}),
     CommandExample(
         command=SEND,
         kept=form_offered,

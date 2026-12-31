@@ -58,11 +58,13 @@ def headers_unread(path: Any) -> DataTable:
 def _sent(check: Any) -> Row:
     """One thing the browser reads back, which connection.js fills in."""
 
-    def piece(**side: bool) -> Cell:
-        return Cell(piece=Piece(Partial.RESPONSE_CHECK, {"check": check, **side}, words=check.name))
+    def piece(words: str = check.name, **side: bool) -> Cell:
+        return Cell(piece=Piece(Partial.RESPONSE_CHECK, {"check": check, **side}, words=words))
 
+    # The value the script reads is about as long as what is said of it.
+    name_and_value = check.name if check.directive else f"{check.name}: {check.purpose}"
     data = {"response-check": check.name, **({"response-directive": ""} if check.directive else {})}
-    return Row((piece(value=True), piece(value=False), Cell(check.purpose)), data=data)
+    return Row((piece(name_and_value, value=True), piece(value=False), Cell(check.purpose)), data=data)
 
 
 def headers_sent(path: Any) -> DataTable:

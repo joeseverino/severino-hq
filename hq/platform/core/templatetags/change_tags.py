@@ -107,13 +107,13 @@ CHANGE_TABLE = Part(
     record and the field ("Empty a cache › Access"), says a record that comes or goes whole on one
     row (its name and its summary, its fields folded under it), and names the ones that stay on one
     line under the table. A record a held request's warning names has its rows marked for attention
-    (`data-attention` on the `tr`), and the card does not say the warning again. The rows keep the
+    (`data-attention` on the `tr`), and the page does not say the warning again. The rows keep the
     change's own order. A preview whose rows are part of a larger change (an app update's pins, its files on GitHub) names
     the whole as `more_label` and `more_url`, a quiet link in its foot. An empty preview says why it is empty (`ChangePreview.nothing`), or
     draws nothing where its title says all of it. What a row leaves out for its reader is
     said under its field (`ChangeRow.note`). A value cleared is Empty under After, and one HQ has
     not read is Not read under Before.
-    An approval card and an audit event draw it.
+    A workflow's page and an audit event draw it.
     """,
     partial="partials/_change_table.html",
     function=change_table,

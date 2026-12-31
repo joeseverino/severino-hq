@@ -33,7 +33,7 @@ FAILED = (
         "post",
         f"/domains/{ZONE}/mail/",
         timedelta(days=1),
-        "def view():\n    raise RuntimeError('The example provider answered 502.')\n",
+        "def view():\n    raise RuntimeError('The example provider answered 502' + ', an upstream it did not name closed the connection' * 8)\n",
     ),
 )
 # Gear handed down with no cost written, so the notification item for it names

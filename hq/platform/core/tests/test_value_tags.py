@@ -11,7 +11,7 @@ from django.utils.html import strip_tags
 
 from hq.platform.application.markup_testing import select, texts
 from hq.platform.application.ui import measured
-from hq.platform.core.templatetags.value_tags import cell_line, code_spans, readout
+from hq.platform.core.templatetags.value_tags import code_spans, readout
 
 # Words a page gives, drawn as markup only where a filter fails to escape them.
 HOSTILE = "<i data-hostile></i>"
@@ -28,7 +28,6 @@ class WordsGivenAreTextTests(SimpleTestCase):
     def test_markup_given_to_a_value_filter_is_drawn_as_text(self):
         for written in (
             readout(f"{HOSTILE}.example.com:443"),
-            cell_line(f"{HOSTILE} · example-web", "/example/"),
             code_spans(f"{HOSTILE} and `{HOSTILE}` then `x`{HOSTILE}"),
         ):
             with self.subTest(written):

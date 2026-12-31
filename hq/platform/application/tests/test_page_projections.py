@@ -153,8 +153,8 @@ class ConnectionProjectionTests(TestCase):
 
         said = text(self.client.get(reverse("control_plane:connections")))
 
-        self.assertIn("via example-controller", said)
-        self.assertNotIn("via Example-Host", said)
+        self.assertIn("example-controller", said)
+        self.assertNotIn("Example-Host", said)
 
     def test_what_more_scope_would_show(self):
         rows = {

@@ -564,19 +564,19 @@ RESTART = SequenceSpec(
     # A later restart of its machine.
     again=lambda failed, later: failed.key.rpartition("@")[0] == later.key.rpartition("@")[0],
     examples={
-        "unread": Example("restart-unread", _WAITING, READY, IDLE, row="waiting"),
-        "ready": Example("restart-ready", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),
+        "unread": Example("restart-unread", _WAITING, READY, IDLE, row="wait"),
+        "ready": Example("restart-ready", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="do"),
         # The machine read no more since: the step waits on HQ's next read, and no row asks for it.
         "unread-since": Example("restart-unread-since", _WAITING, SCHEDULE, IDLE),
-        "blocked": Example("restart-blocked", _WAITING, READY, FAILED, row="run"),
+        "blocked": Example("restart-blocked", _WAITING, READY, FAILED, row="do"),
         "asked": Example("restart-asked", _WAITING, SCHEDULE, IDLE, row="approve"),
         # The flag went while an agent's schedule waited: nothing needs it, and HQ checks the machine came back.
-        "cleared": Example("restart-cleared", _WAITING, BACK, QUEUED, row="waiting"),
-        "refused": Example("restart-refused", _WAITING, SCHEDULE, FAILED, SCHEDULE, row="run"),
-        "scheduled": Example("restart-scheduled", _WAITING, SCHEDULED, IDLE, row="waiting"),
-        "cancelled": Example("restart-cancelled", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="run"),
-        "verifying": Example("restart-verifying", _WAITING, BACK, RUNNING, row="waiting"),
-        "verified": Example("restart-verified", _WAITING, row="yours"),
+        "cleared": Example("restart-cleared", _WAITING, BACK, QUEUED, row="wait"),
+        "refused": Example("restart-refused", _WAITING, SCHEDULE, FAILED, SCHEDULE, row="do"),
+        "scheduled": Example("restart-scheduled", _WAITING, SCHEDULED, IDLE, row="wait"),
+        "cancelled": Example("restart-cancelled", _WAITING, SCHEDULE, IDLE, SCHEDULE, row="do"),
+        "verifying": Example("restart-verifying", _WAITING, BACK, RUNNING, row="wait"),
+        "verified": Example("restart-verified", _WAITING, row="done"),
     },
 )
 

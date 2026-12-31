@@ -607,11 +607,10 @@ first, and its Source filter picks them apart:
 - Deploys: the deploys GitHub records.
 - Containers: when each container last started, from Docker's inspect.
 
-Read as history (newest first, no search, no action filter, not the approval
-queue), the page folds a run of events into one line ("Created 14
+Read as history (newest first, no search, no action filter), the page folds a run of events into one line ("Created 14
 containers"). A run is consecutive events of one verb by one actor on one type
 of thing, each within five minutes of the last, with each event behind its
-line. Each deploy or container start lands on the page its time falls on. A search, another sort, an action filter or `?awaiting=1` lists
+line. Each deploy or container start lands on the page its time falls on. A search, another sort or an action filter lists
 the audit rows one by one.
 
 Every condition a resource reports carries `since`, kept while the condition
@@ -1135,9 +1134,9 @@ A machine's firewall is a list in the repository that holds its Caddy folder:
 
 | File | What HQ reads of it |
 | --- | --- |
-| `firewall/<server>/paths.yml` | each path: `name`, `from`, `to`, `reason`, and `port`, `protocol` and `fixed` where given |
+| `firewall/<server>/paths.yml` | each path: `name`, `from`, `to`, `reason`, and `port`, `protocol` and `fixed` where given: HQ requires the path, so its row says so and its change warns |
 | `firewall/<server>/apps.yml` | each app by its Compose folder: its `port` and those `published` |
-| `firewall/<server>/names.yml`, `firewall/names.yml` | what any other name `is`, its `port`, and its `ip` where it is elsewhere |
+| `firewall/<server>/names.yml`, `firewall/names.yml` | what any other name `is` (a plain name, "NAS", as a table shows it), its `port`, and its `ip` where it is elsewhere |
 
 The controller reads them in the query that reads the Caddy folders
 (`firewall_list.go`), each value held to a shape and a length. A list with one

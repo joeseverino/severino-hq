@@ -191,12 +191,6 @@ def all_waiting() -> tuple[ApprovalRequest, ...]:
         return tuple(held for held in live.select_related("instance") if not _ended_under(held))
 
 
-def awaiting_ids(principal: Principal) -> tuple[str, ...]:
-    """pending(), as audit object ids."""
-
-    return tuple(str(held.pk) for held in pending(principal=principal, limit=None))
-
-
 def _ended_under(held: ApprovalRequest) -> bool:
     """Whether the workflow instance ``held`` was asked in, as the press of a
     step of it, has ended with its subject, or no longer needs what it asks

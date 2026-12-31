@@ -20,7 +20,6 @@ from . import (
     infrastructure,
     resource_context,
     resource_operations as operations,
-    services,
     zone_fixes,
 )
 from .adoption import (
@@ -327,13 +326,12 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
 
 
 class ResourceSearchDefinition(SearchDefinition):
-    """A declaration's result opens the real thing it is a record of, else
-    the machine, service or domain it belongs to."""
+    """A declaration's result opens the real thing it is a record of, else its page."""
 
     @override
     def url(self, instance: Any) -> str:
         entity = Reference.parse(stood_for(instance))
-        return page_url(entity.kind, entity.identity) if entity else services.home_url(instance)
+        return page_url(entity.kind, entity.identity) if entity else instance.get_absolute_url()
 
     @override
     def untold(self, principal: Principal) -> QuerySet[ManagedResource] | None:

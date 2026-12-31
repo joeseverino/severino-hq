@@ -1,5 +1,4 @@
-"""The Agents page's tables: the devices waiting for approval, each agent,
-each agent's devices, the reader's own apps, and what the MCP endpoint offers."""
+"""The Agents page's tables: each agent, its devices, the reader's own apps, and what the MCP endpoint offers."""
 
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
@@ -14,21 +13,6 @@ from hq.platform.application.moments import when
 from hq.platform.application.pieces import Partial
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Piece, Row, RowEditor
 from hq.platform.application.ui import counted, measured
-
-
-def prompts(found: Sequence[tuple[Any, Any]]) -> DataTable:
-    """Each device waiting for the reader's approval, linked to its row below."""
-
-    rows = tuple(
-        Row(
-            (Cell(prompt.text, f"#{prompt.device.anchor}", role="data"),),
-            actions=actions,
-            data={"prompt": prompt.device.anchor},
-        )
-        for prompt, actions in found
-    )
-    return DataTable("Needs approval", (Field("Device"),), rows)
-
 
 # What an agent that signs in as itself is given, each value by its label.
 type Values = tuple[tuple[str, str], ...]

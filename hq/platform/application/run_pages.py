@@ -229,19 +229,20 @@ def pieces(evidence: RunEvidence | None) -> tuple[Piece, ...]:
 
     if not evidence:
         return ()
+    # Each by what the template draws it from, a field of the evidence, and its label, which only a reader reads.
     held = {
-        "Machines": evidence.hosts and not evidence.machines_said,
-        "Profile": evidence.profile,
-        "Correlation ID": evidence.correlation,
-        "Worker": evidence.worker,
-        "Attempts": evidence.attempts > 1,
-        "Now": evidence.under_way,
-        "Tasks": evidence.events,
-        "Readings": evidence.stated,
-        "Certificate": evidence.affected or evidence.matched,
+        "hosts": ("Machines", evidence.hosts and not evidence.machines_said),
+        "profile": ("Profile", evidence.profile),
+        "correlation": ("Correlation ID", evidence.correlation),
+        "worker": ("Worker", evidence.worker),
+        "attempts": ("Attempts", evidence.attempts > 1),
+        "under_way": ("Now", evidence.under_way),
+        "events": ("Tasks", evidence.events),
+        "stated": ("Readings", evidence.stated),
+        "consumers": ("Certificate", evidence.affected or evidence.matched),
     }
     return tuple(
-        Piece(Partial.RUN_EVIDENCE, {"evidence": evidence, "shows": label}, words=label)
-        for label, shown in held.items()
+        Piece(Partial.RUN_EVIDENCE, {"evidence": evidence, "shows": field}, words=label)
+        for field, (label, shown) in held.items()
         if shown
     )

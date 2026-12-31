@@ -219,7 +219,13 @@ class Attribution:
         """Who agreed to it, in words: "approved by joe"; nothing for nobody.
         What HQ asks again rests on whoever asked for it first."""
 
-        return approved_words(self.approved_by or (self.named if self.retried else ""))
+        return approved_words(self.approver if self.approved_by or self.retried else "")
+
+    @property
+    def approver(self) -> str:
+        """Who agreed to it, by name: whoever approved the request for it, else whoever asked."""
+
+        return self.approved_by or self.named
 
     @property
     def cell(self) -> Cell:
@@ -228,7 +234,7 @@ class Attribution:
 
         approved = self.approved
         lines = (Cell(approved, self.approval_url),) if approved else ()
-        return Cell(self.asker, cut=True, lines=lines)
+        return Cell(self.asker, lines=lines)
 
 
 # Who did something no audit row records.

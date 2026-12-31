@@ -861,7 +861,7 @@ def _difference_phrase(field: str, asked: Any, live: Any, schema: Mapping[str, A
         and not row.redacted
         and max(len(row.before), len(row.after)) <= _QUOTABLE
     ):
-        return f"{row.label} is now {ended(row.after or 'blank')} HQ set it to {ended(row.before or 'blank')}"
+        return f"“{row.label}” is now {ended(row.after or 'blank')} HQ set it to {ended(row.before or 'blank')}"
     # A row of the field's own is its whole value moving, which no name inside it says.
     if not rows or any(row.label == label for row in rows):
         return f"{label} changed outside HQ."

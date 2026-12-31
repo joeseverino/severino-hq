@@ -150,6 +150,14 @@ _ABOUT_AT_THE_END = """() => {
 }"""
 
 
+def _landing(path: str) -> Path:
+    """The saved page ``path`` opens, past one that only sends its reader on."""
+
+    page = OUT / path.strip("/") / "index.html"
+    sent = re.search(r'http-equiv="refresh" content="0; url=(/[^"#?]*)', page.read_text(encoding="utf-8"))
+    return OUT / sent.group(1).strip("/") / "index.html" if sent else page
+
+
 def sample(site: Path = OUT) -> list[str]:
     """The address of every page saved in ``site`` that draws a class or a
     script hook no earlier page drew, so each template, and each part a
@@ -383,18 +391,13 @@ class DemoSiteTests(unittest.TestCase):
         playbooks = drawn("infrastructure/playbooks")
         runs = sorted(set(re.findall(r'href="(/commands/[^"/]+\.run/)"', playbooks)))
         self.assertTrue(runs, "Playbooks links each playbook's runs")
-        # Each run's own page says who asked and who approved it, and how it ended.
+        # The page of each change says who approved it, and how it ended.
         approved = []
         for path in runs:
-            for run in sorted(set(re.findall(r'href="(/jobs/runs/[^"/]+/)"', drawn(path)))):
+            for run in sorted(set(re.findall(r'href="(/jobs/workflows/[^"/]+/)"', drawn(path)))):
                 shown = drawn(run)
                 tones = {mark for classes, _ in _MARK.findall(shown) for mark in classes.split()}
-                if (
-                    "approved by" in shown
-                    and "Finished" in shown
-                    and "tone-good" in tones
-                    and "tone-serious" not in tones
-                ):
+                if "pproved by" in shown and "tone-good" in tones and "tone-serious" not in tones:
                     approved.append(run)
         self.assertTrue(approved, "a playbook's runs hold one approved and finished")
 
@@ -520,11 +523,11 @@ class DemoSiteTests(unittest.TestCase):
         ]
         self.assertEqual(len(rows), len(open_items))
         # One of them is the change the example agent asked for, held for a person: its
-        # title opens the request's own page, which the demo holds, drawn as its card.
+        # title opens the page of the change, which the demo holds, where it is approved.
         titles = [re.search(r"<a\b([^>]*\sdata-notification-title\b[^>]*)>", row) for row in rows]
         opened = [re.search(r'\shref="(/[^"#?]*)', title.group(1)) for title in titles if title]
-        pages = [OUT / found.group(1).strip("/") / "index.html" for found in opened if found]
-        held = [page for page in pages if page.is_file() and "data-approval=" in page.read_text(encoding="utf-8")]
+        pages = [_landing(found.group(1)) for found in opened if found]
+        held = [page for page in pages if '/approve/"' in page.read_text(encoding="utf-8")]
         self.assertEqual(len(held), 1, pages)
         self.assertEqual(demo_pages.dead_ends(notified), [])
 

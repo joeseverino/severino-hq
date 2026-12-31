@@ -47,7 +47,7 @@ from .model import Finding, FindingEstate, FindingRule, Follows, Level, Notice, 
 from .standard import Help, Measured, Per, Standard, why
 from .steps import Advice, ByHand, Do, Why, Yours
 lazy from .. import domains
-lazy from ..deploy_flow import failed_on, refusal_expected
+lazy from ..deploy_flow import deploy_holding, failed_on, refusal_expected
 
 FAILING = "github-failing"
 UNVERIFIED = "github-unverified"
@@ -115,6 +115,7 @@ def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
             primary=opens("Review deployment", web_url(run.get("url")) or repo.url),
             # A run held for a required reviewer is a request its reader decides, on GitHub.
             held=True,
+            subject_link=deploy_holding(run),
         )
         yield finding, f"Deploy to {where} was waiting for your approval"
 

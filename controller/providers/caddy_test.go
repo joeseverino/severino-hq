@@ -217,7 +217,10 @@ func TestCaddySitesAnswer(t *testing.T) {
 			t.Errorf("%s: answers %s, not %s, its certificate %v", name, said(route.Answers), said(site.want), route.Certificate)
 		}
 	}
-	// Neither the expired one nor the one that asks who its client is gets a request.
+	// Neither the expired one nor the one that asks who its client is gets a request. Held as it is
+	// counted, since the read gives up on the site that hangs while the server still answers it.
+	mu.Lock()
+	defer mu.Unlock()
 	if len(asked) != len(sites)-2 || slices.Max(slices.Collect(maps.Values(asked))) != 1 {
 		t.Errorf("asked %v", asked)
 	}

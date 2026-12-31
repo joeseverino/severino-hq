@@ -280,9 +280,7 @@ def _caddyfile(publishing: Publishing) -> Read | None:
     let = next((each for each in publishing.told if (each.input or {}).get("approved")), None)
     if let is None:
         return None
-    # One HQ asked for again still rests on whoever approved it, whom its own asker no longer names.
-    by = "" if let.approval_id else let.requested_actor
-    read, given = Read.approved(let, by), handed(let)
+    read, given = Read.approved(let), handed(let)
     if at := moment(given.get(LET_AT)):
         read = replace(read, standing=replace(read.standing, since=at, ended=at))
     # A site has its name to settle still, on a row of its own.
@@ -444,21 +442,21 @@ SITE = SequenceSpec(
     takes_back=lambda row: Publishing.of(row).held_back,
     with_setup=SITES,
     examples={
-        "going": Example("site-going", _MONITOR, SERVED, RUNNING, row="waiting"),
+        "going": Example("site-going", _MONITOR, SERVED, RUNNING, row="wait"),
         "waits": Example("site-waits", _MONITOR, CADDYFILE, IDLE, CADDYFILE, row="approve"),
-        "taken-back": Example("site-taken-back", _MONITOR, row="yours", says="Never applied"),
-        "put-back": Example("site-put-back", _MONITOR, ANSWERS, FAILED, row="yours"),
-        "done": Example("site-done", _MONITOR, row="yours"),
-        "moves": Example("site-moves", _MONITOR, row="yours"),
-        "left": Example("site-left", _MONITOR, row="yours"),
-        "unwritten": Example("site-unwritten", "monitor.example.org", row="yours"),
-        "led": Example("site-led", "monitor.example.org", row="yours"),
-        "untrusted": Example("site-untrusted", _MONITOR, row="yours"),
+        "taken-back": Example("site-taken-back", _MONITOR, row="done", says="Never applied"),
+        "put-back": Example("site-put-back", _MONITOR, ANSWERS, FAILED, row="do"),
+        "done": Example("site-done", _MONITOR, row="done"),
+        "moves": Example("site-moves", _MONITOR, row="done"),
+        "left": Example("site-left", _MONITOR, row="done"),
+        "unwritten": Example("site-unwritten", "monitor.example.org", row="do"),
+        "led": Example("site-led", "monitor.example.org", row="done"),
+        "untrusted": Example("site-untrusted", _MONITOR, row="done"),
         "load-waits": Example("site-load-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-again": Example("site-load-again", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "loads-wait": Example("site-loads-wait", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
-        "load-refused": Example("site-load-refused", _EDGE, SERVED, FAILED, row="yours"),
-        "load-retried": Example("site-load-retried", _EDGE, SERVED, FAILED, row="waiting"),
+        "load-refused": Example("site-load-refused", _EDGE, SERVED, FAILED, row="do"),
+        "load-retried": Example("site-load-retried", _EDGE, SERVED, FAILED, row="wait"),
         # A server's changed Caddy files whose commit brings a setup, yet to be previewed, then to be approved with it.
         "with-preview": Example("site-setup-lands", _EDGE, CADDYFILE, IDLE, says="Waiting for preview"),
         "with-setup": Example("site-setup-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, says="Needs approval"),

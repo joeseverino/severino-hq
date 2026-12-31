@@ -101,6 +101,7 @@ DEFINITION = ProviderSpec(
     connection_providers=("adguard",),
     removal_note=lambda spec: f"{spec.get('domain', 'This name')} stops resolving on your network.",
     facet="dns",
+    home="hq.platform.application.services:service_page",
     hostnames=_hostnames,
     choices="hq.platform.application.provider_choices:dns_answer",
     seed=_seed,

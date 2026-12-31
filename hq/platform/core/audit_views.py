@@ -40,7 +40,7 @@ lazy from hq.platform.application.automation_sources import (
     playbook_table,
     scan_notices,
 )
-lazy from hq.platform.application.held_answer import awaiting_ids, request_url
+lazy from hq.platform.application.held_answer import request_url
 
 from .audit_words import (
     called,
@@ -84,25 +84,9 @@ class AuditLogListView(ListPageMixin, TemplateView):
     @override
     def get_page_actions(self):
         listing = reverse("core:audit_list")
-        awaiting = self._awaiting()
-        waiting = len(awaiting_ids(web_principal(self.request.user)))
-        # The way to what waits is offered while something does, and on its
-        # own view so there is a way back.
-        actions: list[PageAction] = []
-        if self._about():
-            actions.append(PageAction("All entries", listing))
-        elif waiting or awaiting:
-            actions.append(PageAction("All entries", listing, primary=not awaiting))
-            actions.append(
-                PageAction(
-                    str(dotted("Held requests", waiting)),
-                    f"{listing}?awaiting=1",
-                    primary=awaiting,
-                )
-            )
-        # How the work behind these changes went is recorded there.
-        actions.append(PageAction("Runs", reverse("jobs:list")))
-        return tuple(actions)
+        # How the work behind these changes went is recorded on Runs.
+        runs = PageAction("Runs", reverse("jobs:list"))
+        return (PageAction("All entries", listing), runs) if self._about() else (runs,)
 
     @override
     def get_page_lede(self) -> str:
@@ -111,15 +95,14 @@ class AuditLogListView(ListPageMixin, TemplateView):
 
     @override
     def list_query(self):
-        """Read as history, newest first, unsearched, not a queue, of every
+        """Read as history, newest first, unsearched, of every
         action and of no one chain, a page is a page of events, one line per
         chain; one chain asked is every row of it."""
 
         asked = super().list_query()
         default = self.listing.sorts[0].name
         history_read = not (
-            self._awaiting()
-            or asked.get("query")
+            asked.get("query")
             or asked.get("sort", default) != default
             or asked.get("action")
             or asked.get(history.CHAIN)
@@ -132,7 +115,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
     @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        return {**context, "awaiting": self._awaiting(), "events": context["object_list"]}
+        return {**context, "events": context["object_list"]}
 
     @cached_property
     def _entries(self) -> tuple:
@@ -169,7 +152,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
         if self._about():
             empty = f"Nothing has been recorded about {self._about_name}."
         else:
-            empty = "Nothing needs your approval." if self._awaiting() else "Nothing has been recorded yet."
+            empty = "Nothing has been recorded yet."
         return {**super().table(), "empty": empty}
 
     def _external_sources(self, asked) -> frozenset[str]:
@@ -208,11 +191,6 @@ class AuditLogListView(ListPageMixin, TemplateView):
 
         about = self._about()
         return subject_words(about, web_principal(self.request.user)) if about else ""
-
-    def _awaiting(self) -> bool:
-        """The log narrowed to requests still waiting for a person."""
-
-        return self.request.GET.get("awaiting") == "1"
 
 
 # The kind of thing each metadata value names, by its key: its words and page

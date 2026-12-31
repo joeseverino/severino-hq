@@ -275,6 +275,7 @@ class ListPageMixin(DrawnPage):
         toggles = [
             {"name": toggle.name, "label": toggle.label, "selected": bool(asked.get(toggle.name))}
             for toggle in listing.toggles
+            if toggle.name not in scope
         ]
         query = self.request.GET.get(_SEARCH, "")
         # A list that searches its own way keeps its order when searched.

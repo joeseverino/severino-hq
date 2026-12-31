@@ -136,7 +136,10 @@ def _preview(changing: Changing) -> Read | None:
         # The next preview says what would change; one that never comes stalls it, so the path is free again.
         return Read(Standing(IDLE, lapsed, since=preview.completed_at, url=run_url(str(preview.pk))))
     stands = _unsaid(standing(preview))
-    return Read(replace(stands, word="No changes") if changing.in_sync else stands)
+    if changing.in_sync:
+        return Read(replace(stands, word="No changes"))
+    # HQ applies it itself only where its preview changes nothing else; the step after says why any other waits.
+    return Read(replace(stands, note="Only this change") if stands.state == DONE and changing.alone else stands)
 
 
 def _approve(changing: Changing) -> Read | None:
@@ -214,24 +217,24 @@ FIREWALL = SequenceSpec(
     takes_back=lambda row: Changing.of(row).held_back,
     needs=lambda changing, _capability: changing.work is None,
     examples={
-        "done": Example("firewall-done", _KEY, row="yours"),
-        "added": Example("firewall-added", "docker-host-01/nas-immich", row="yours"),
-        "removed": Example("firewall-removed", _KEY, row="yours"),
+        "done": Example("firewall-done", _KEY, row="done"),
+        "added": Example("firewall-added", "docker-host-01/nas-immich", row="done"),
+        "removed": Example("firewall-removed", _KEY, row="done"),
         "agent-asked": Example(
             "firewall-agent-asked", "docker-host-01/nas-immich", APPROVAL, IDLE, APPROVAL, row="approve"
         ),
-        "agent-done": Example("firewall-agent-done", _KEY, row="yours"),
+        "agent-done": Example("firewall-agent-done", _KEY, row="done"),
         "rejected": Example("firewall-rejected", _KEY, APPROVE, FAILED),
         "waiting": Example(
             "firewall-waiting",
             _KEY,
             PREVIEW,
             IDLE,
-            row="waiting",
+            row="wait",
             says="Runs after “Clear a cache” on edge-01.",
         ),
-        "taken-back": Example("firewall-taken-back", _KEY, row="yours", says="Never applied"),
-        "undone": Example("firewall-undone", _KEY, row="yours", says="Reverted"),
+        "taken-back": Example("firewall-taken-back", _KEY, row="done", says="Never applied"),
+        "undone": Example("firewall-undone", _KEY, row="done", says="Reverted"),
         # Each waits for the one reason it is named by, the first for a recap that does not say what else changed.
         **{
             at: Example(f"firewall-{at}", _KEY, APPROVE, IDLE, APPROVE, says=why)

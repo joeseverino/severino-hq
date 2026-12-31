@@ -8,7 +8,6 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
-from django.utils.text import get_text_list
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -20,14 +19,12 @@ from hq.platform.application.command_forms import CONFIRMATION, command_form_cla
 from hq.platform.application.conditions import DRIFTED, holding
 from hq.platform.application.contracts import Effect
 from hq.platform.application.display_words import Code as Verbatim
-from hq.platform.application.doors import NOBODY
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label, page_url, record_name
 from hq.platform.application.freshness import reading_age
-from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import removed, serialize_resource
-from hq.platform.application.instances import of_record, record_way, taken_by
+from hq.platform.application.instances import moving, of_record, record_way, taken_by
 from hq.platform.application.inventory import changed_outside, service_hostnames
-from hq.platform.application.labels import Listed, field_label, say
+from hq.platform.application.labels import Listed, field_label
 from hq.platform.application.machines import Serving, served_by, supervision
 from hq.platform.application.moments import moment
 from hq.platform.application.outward_links import site_press
@@ -48,9 +45,9 @@ from hq.platform.application.resource_capabilities import (
     resource_capabilities,
 )
 from hq.platform.application.resource_context import (
-    awaiting_approval,
     capabilities_of,
     record_list,
+    record_status,
     stored,
 )
 from hq.platform.application.resource_operations import (
@@ -64,7 +61,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import change_table, operation_history
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, codes, links, quiet
-from hq.platform.application.tone import Phrase, Tone
+from hq.platform.application.tone import Tone
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
@@ -81,7 +78,7 @@ lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.references import referenced_by
 lazy from hq.platform.application.related import related
 
-from .models import ApprovalRequest, ManagedResource, OperationRequest
+from .models import UNENDED, ManagedResource, OperationRequest
 from .names import LEADS_TO
 from .observations.portainer import CONTAINER_KIND
 from .provider_adapters.tls import PublishedFact
@@ -149,6 +146,98 @@ def _spec_rows(
         shown = advanced if name in provider.advanced_fields else primary
         shown.append(Fact(label, Cell(rendered, readout=True)))
     return {"primary": tuple(primary), "advanced": tuple(advanced)}
+
+
+def record_verbs(row: ManagedResource, here: str) -> Iterator[PageAction | None]:
+    """Each verb of a record its page offers, coming back to ``here``."""
+
+    # A press a step of the record's way takes is that way's, drawn in its card alone.
+    way = record_way(row.kind)
+    for verb in capabilities_of(row).page_verbs:
+        if way is None or taken_by(ACTION_CAPABILITY[verb]) is not way:
+            yield verb_action(
+                verb,
+                row.key,
+                origin=here,
+                # What a stopped one is waiting for leads its page.
+                primary=verb in ("renew", "start"),
+                # Applying a record that only reports on itself reads it again.
+                variant=READS_AGAIN if verb == "reconcile" and PROVIDERS[row.kind].reported_fields else "",
+            )
+
+
+def record_copies(key: str) -> tuple[PageAction, ...]:
+    """What was done to a record and what it is, to read or to keep."""
+
+    return (
+        PageAction("Audit log", with_query(reverse("core:audit_list"), {"about": key}), keeps=True),
+        PageAction("Download JSON", reverse("control_plane:report_download", args=[key]), keeps=True),
+    )
+
+
+def raw_data(config: str, reading: str, *beside: Section) -> Section:
+    """HQ's config of a record and its last reading, where that says something the config does not."""
+
+    held = (
+        Section("HQ's config", Readout(config)),
+        Section("Last reading", Readout("" if reading == config else reading)),
+    )
+    return Section("Raw data", (*held, *beside), folded=True)
+
+
+def record_says(
+    row: ManagedResource,
+    title: str,
+    readout: tuple[ReadoutRow, ...],
+    relationships: Any,
+    on: Mapping[str, EntityLink] = frozendict(),
+) -> tuple[tuple[Fact, ...], Section]:
+    """A record's ``readout`` under ``title``, then its other settings in a fold."""
+
+    settings = _spec_rows(row.kind, row.key, row.spec, readout)
+    shown = tuple(each for each in readout if not _titled(each, title))
+    return (
+        _readout_facts(shown, relationships, on, changed_outside(row)),
+        Section("Other settings", (*settings["primary"], *settings["advanced"]), folded=True),
+    )
+
+
+def records_section(
+    held: tuple[tuple[ManagedResource, str], ...], title: str, relationships: Any, request: Any
+) -> Section:
+    """Each record the page of a name ``title`` is the page of, with the other
+    name it is for: how it stands, what may be done to it, what it is and what
+    was done to it. The choice one changed outside HQ leaves is its finding's."""
+
+    here = request.get_full_path()
+
+    def drawn(row: ManagedResource, alias: str) -> Section:
+        found = record_status(row)
+        drifted, settled = found.state == "drifted", found.state in ("drifted", "working")
+        stands = Fact("Status", Cell.toned(found.label, found.state.tone), "" if drifted else found.detail)
+        offered = capabilities_of(row).offered
+        says, others = record_says(row, alias or title, readout_rows(row), relationships)
+        return Section(
+            f"{kind_label(row.kind)} for {alias}" if alias else kind_label(row.kind),
+            (
+                (stands, *says),
+                others,
+                raw_data(_json(shown_spec(row.kind, row.spec)), _json(row.status)),
+            ),
+            presses=(offered.edit(row.key, next=here), offered.remove(row.key)),
+            menu=(*(() if settled else filter(None, record_verbs(row, here))), *record_copies(row.key)),
+        )
+
+    # What is under way is the page's own row.
+    ended = OperationRequest.objects.filter(resource__in=[row for row, _alias in held]).exclude(state__in=UNENDED)
+    done = changes(ended, 12)
+    history = operation_history(tuple(run_rows(done)), principal=web_principal(request.user))
+    return Section(
+        "Records",
+        (*(drawn(*each) for each in held), *((history,) if history else ())),
+        folded=True,
+        counted=held,
+    )
 
 
 def _titled(row: ReadoutRow, title: str) -> bool:
@@ -362,7 +451,7 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
 
 
 def _waits(way: WayHere) -> tuple[Fact, ...]:
-    """The step a record's way waits at, as a fact of the record."""
+    """When the step a record's way waits at settles by itself, as a fact of the record."""
 
     return (Fact(way.waits.title, way.waits.words or way.waits.standing.label),) if way.waits else ()
 
@@ -376,10 +465,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         """The record as stored, which what may be done to it is asked of."""
 
         return stored(self.record["key"])
-
-    @cached_property
-    def capabilities(self):
-        return capabilities_of(self.row)
 
     @cached_property
     def container(self):
@@ -419,86 +504,48 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
 
     @override
     def get_page_actions(self):
-        record = self.record
-        key = record["key"]
-        capabilities = self.capabilities
-        drifted = bool(holding(record["conditions"], DRIFTED))
-        provider = PROVIDERS[record["kind"]]
-        # A press a step of the record's way takes is that way's, drawn in its card alone.
-        way = record_way(record["kind"])
-        actions = [
-            verb_action(
-                verb,
-                key,
-                origin=self.request.get_full_path(),
-                # What a stopped one is waiting for leads its page.
-                primary=verb in ("renew", "start"),
-                # Applying a record that only reports on itself reads it again.
-                variant=READS_AGAIN if verb == "reconcile" and provider.reported_fields else "",
-            )
-            for verb in capabilities.page_verbs
-            if way is None or taken_by(ACTION_CAPABILITY[verb]) is not way
-        ]
-        if drifted:
-            # Changed outside HQ. Keeping that loses nothing, so it leads, and
-            # restoring HQ's copy is the button beside it rather than the only one.
-            actions.insert(
-                0,
-                PageAction.of(
-                    Press("infrastructure.resource.accept_observed", key, {"next": self.request.get_full_path()}),
-                    primary=True,
-                ),
-            )
-        console = (
-            web_url(provider.console({**record["spec"], **record["status"]}))
-            if provider.console and provider.console_label
-            else ""
-        )
-        if console:
-            actions.insert(0, PageAction(provider.console_label, console, primary=not drifted))
-        if self.container:
-            # A site several apps answer is opened from its own page.
-            whole = [name for name in self.container.serves if not path_to(name).shared]
-            actions.insert(0, site_press(*whole))
-            actions += map(PageAction.of, app_presses(self.container.running))
-        if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
-            actions.append(edit)
-        if remove := capabilities.offered.remove(key):
-            actions.append(remove)
-        return (*actions, *self._copies())
-
-    def _copies(self) -> tuple[PageAction, ...]:
-        """What was done to it and what it is, to read or to keep, a removal under way or not; its PEM where there is one."""
-
-        key = self.record["key"]
-        pem = PageAction("Download PEM", reverse("control_plane:certificate_download", args=[key]), keeps=True)
+        row, here, container = self.row, self.request.get_full_path(), self.container
+        provider, offered = PROVIDERS[row.kind], capabilities_of(row).offered
+        drifted = bool(holding(row.conditions, DRIFTED))
+        label = provider.console_label
+        console = web_url(provider.console({**row.spec, **self.record["status"]})) if provider.console and label else ""
+        keep = Press("infrastructure.resource.accept_observed", row.key, {"next": here})
         return (
-            PageAction("Audit log", with_query(reverse("core:audit_list"), {"about": key}), keeps=True),
-            PageAction("Download JSON", reverse("control_plane:report_download", args=[key]), keeps=True),
-            *((pem,) if self.record["status"].get("certificate_available") else ()),
+            # A site several apps answer is opened from its own page.
+            site_press(*(name for name in container.serves if not path_to(name).shared)) if container else None,
+            PageAction(label, console, primary=not drifted) if console else None,
+            # Keeping a change made outside HQ loses nothing, so it leads.
+            PageAction.of(keep, primary=True) if drifted else None,
+            *record_verbs(row, here),
+            *(map(PageAction.of, app_presses(container.running)) if container else ()),
+            offered.edit(row.key, next=here),
+            offered.remove(row.key),
+            *record_copies(row.key),
+            PageAction("Download PEM", reverse("control_plane:certificate_download", args=[row.key]), keeps=True)
+            if self.record["status"].get("certificate_available")
+            else None,
         )
 
     def _certificate_facts(self, way) -> tuple[Fact, ...]:
         """When it expires is its way's row while that is listed; when HQ
-        renews it, the day its renewal's window opens, is said while that is
-        to come, and else the step its way waits at."""
+        renews it, the day its renewal's window opens, is said while that is to come."""
 
         name, held = self.record["certificate"]["certificate_name"], served(self.row)
-        until = way.waits.until if way.waits else None
         expires = certificate_expires(self.row)
         return (
             Fact("Name", Quoted(name) if name != self.get_page_title() else None),
             Fact("Issuer", Quoted(held.issuer) if held else "Not read yet"),
             Fact("Issued", Cell(moment=moment(held.not_before), form="day") if held and held.not_before else None),
             Fact("Expiry", None if way.listed else expiry_phrase(expires) if expires else "Not read yet"),
-            *((Fact("Renews", Cell(moment=until, form="day")),) if until else _waits(way) if expires else ()),
+            Fact("Renews", Cell(moment=way.waits.until, form="day") if way.waits else None),
             Fact("Names", codes(self.record["certificate"]["domains"])),
             Fact("Not served", codes(self.record["unused_names"])),
         )
 
     @cached_property
     def way(self) -> WayHere:
-        """Its ways (the record's own, a running container's update) said once, as their rows."""
+        """Its ways (the record's own, a running container's update) and what
+        moves it or asks to, said once, as their rows."""
 
         container, key = self.container, self.record["key"]
         state = container.state if container else None
@@ -507,7 +554,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             web_principal(self.request.user),
             (of_record(self.record["kind"], key), state.flow if state is not None else None),
             problems=container.problems["page"] if container and container.problems else None,
-            moving=container.moving if container else (),
+            moving=(*(container.moving if container else ()), *moving(Kind.RESOURCE.of(key))),
         )
 
     @override
@@ -569,41 +616,18 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         related_here = replace(found.without(installs, said=own), readouts=())
         config, reading = _json(record["spec"]), _json(record["status"])
         return (
-            Notice("Removal in progress", "") if record["removal"]["pending"] else None,
-            self._awaiting(),
             Problems(),
             *(self.container.sections(self.home, self.region("upgrade")) if self.container else ()),
             *(self._certificate(found.group(installs)) if record["certificate"] else (self._says(),)),
             self._saved_to(),
             *relations(related_here),
             *related(*referenced_by(record["kind"], record["key"], principal=web_principal(self.request.user))),
-            Section(
-                "Raw data",
-                (
-                    Section("HQ's config", Readout(config)),
-                    # The last reading, only where it says something HQ's config does not.
-                    Section("Last reading", Readout("" if reading == config else reading)),
-                    *(Section(label, Readout(said), folded=True) for label, said in found.readouts),
-                ),
-                folded=True,
+            raw_data(
+                config,
+                reading,
+                *(Section(label, Readout(said), folded=True) for label, said in found.readouts),
             ),
             self.region("history"),
-        )
-
-    def _awaiting(self) -> Notice | None:
-        """A change a credential asked for that nobody has answered, each said
-        as who asked for it, from the audit row that opened it. Said here too,
-        since this page is where an operator asks why a declaration has not moved."""
-
-        held = awaiting_approval(self.record["key"], web_principal(self.request.user))
-        if not held:
-            return None
-        asked = asked_by(ApprovalRequest, held)
-        names = get_text_list([str(asked.get(str(item.pk), NOBODY).words) for item in held], "and")
-        return Notice(
-            counted(len(held), "change needs your approval", "changes need your approval"),
-            say(t"Requested by {Phrase(names)}."),
-            (PageAction("Review and decide", with_query(reverse("core:audit_list"), {"awaiting": 1}), primary=True),),
         )
 
     def _says(self) -> Section | None:
@@ -617,15 +641,13 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         phrase = "Points to" if PROVIDERS[kind].answers else "Forwards to"
         # A container declares identity and nothing else, so its facts are the sweep's.
         readout = () if container else readout_rows(self.row)
-        shown = tuple(row for row in readout if not _titled(row, self.get_page_title()))
         origin, provider = record.get("origin_machine"), record.get("provider_machine")
         on = {phrase: entity_link("machine", origin["name"])} if origin else {}
         # The readout row that says where it sends traffic names the machine there.
-        apart = on if not any(row.label == phrase for row in shown) else {}
+        apart = on if not any(row.label == phrase for row in readout) else {}
         # Relationships names the service it is for where it holds that relation.
         served_there = self.relationships.group(RELATIONS["served_through"].inverse) is not None
         services = () if served_there else (entity_link("service", each["hostname"]) for each in record["services"])
-        settings = _spec_rows(kind, record["key"], record["spec"], readout)
         said: tuple[Body, ...] = (
             _waits(self.way),
             # The machine its provider runs on, never the one it is on.
@@ -633,8 +655,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             *(_line(where, machine) for where, machine in apart.items()),
             _line("For", *services),
             declared_facts(container) if container else (),
-            _readout_facts(shown, self.relationships, on, changed_outside(self.row)),
-            Section("Other settings", (*settings["primary"], *settings["advanced"]), folded=True),
+            *record_says(self.row, self.get_page_title(), readout, self.relationships, on),
         )
         return Section(kind_label(kind), said)
 

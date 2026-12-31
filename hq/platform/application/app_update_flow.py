@@ -8,7 +8,6 @@ update's identity."""
 
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from functools import partial
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any
 
@@ -48,9 +47,9 @@ from .facts import snapshots_of
 from .failure_causes import NO_CAUSE
 from .freshness import Freshness, freshness
 from .github_estate import CommitChecks, PullChecks, check_state, check_step, repository_for
-from .instance_rows import Carried, Move, Place, Said, Weighed, beside, carried, handed, refusal, released_by
+from .instance_rows import Carried, Move, Place, Said, Weighed, asked_beside, carried, handed, refusal, released_by
 from .labels import capfirst, dotted, lower_first
-from .projection import projected, read_once
+from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
 from .sequence_steps import PERSON, Step
@@ -68,7 +67,6 @@ lazy from .app_update_approval import (
     releasing,
     rows_naming,
 )
-lazy from .history import asked_by
 lazy from .resource_operations import OperationAsked, operation_asked
 lazy from .work_runs import run_rows, standing_of
 
@@ -103,8 +101,6 @@ class _Asked:
     apply: OperationRequest | None = None
     proposal: OperationRequest | None = None
     rows: Mapping[str, WorkRun] = field(default_factory=dict)
-    # Who pressed Approve, as the audit row that queued the merge records it.
-    approver: str = ""
 
     def run(self, operation: OperationRequest) -> WorkRun:
         return self.rows[str(operation.pk)]
@@ -140,11 +136,7 @@ def _of(row: WorkflowInstance, head: str, *, listed: bool) -> _Asked:
     found = [each for each in (merge, apply, proposal) if each is not None]
     if not found:
         return _Asked()
-    every = dict.fromkeys((*beside(found[0]), *found))
-    who = read_once(f"app_update_flow.askers.{next(iter(every)).pk}", partial(asked_by, OperationRequest, every))
-    rows = run_rows(found, who)
-    approver = who.get(str(merge.pk)) if merge is not None else None
-    return _Asked(merge, apply, proposal, {row.id: row for row in rows}, approver.named if approver else "")
+    return _Asked(merge, apply, proposal, {row.id: row for row in run_rows(found, asked_beside(*found))})
 
 
 def _ended_badly(asked: _Asked) -> bool:
@@ -223,7 +215,7 @@ def checks_read(on: CommitChecks, checks: PullChecks) -> Read:
 def _approve(state: UpdateState) -> Read:
     asked = _asked(state)
     if asked.merge is not None and (state.action is None or not _ended_badly(asked)):
-        return Read.approved(asked.merge, asked.approver)
+        return Read.approved(asked.merge)
     if asked.merge is None and (fixed := _fixed(state)) is not None:
         return fixed
     if state.update is None and asked.proposal is not None:
@@ -664,17 +656,17 @@ UPDATE = SequenceSpec(
     needs=lambda state, capability: state.action is not None and state.action.capability == capability,
     again=_again,
     examples={
-        "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE, PULL_REQUEST, row="run"),
-        "asked": Example("app-update-asked", _HELD, PULL_REQUEST, RUNNING, row="waiting"),
-        "opening": Example("app-update-running", _HELD, PULL_REQUEST, RUNNING, row="waiting"),
-        "opened": Example("app-update-opened", _HELD, PULL_REQUEST, RUNNING, row="waiting"),
-        "not-opened": Example("app-update-failed", _HELD, PULL_REQUEST, FAILED, PULL_REQUEST, row="run"),
-        "checks-running": Example("app-update-checks-running", _UPDATED, CHECKS, RUNNING, APPROVE, row="waiting"),
-        "checks-failed": Example("app-update-checks-failed", _UPDATED, CHECKS, FAILED, APPROVE, row="yours"),
+        "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE, PULL_REQUEST, row="do"),
+        "asked": Example("app-update-asked", _HELD, PULL_REQUEST, RUNNING, row="wait"),
+        "opening": Example("app-update-running", _HELD, PULL_REQUEST, RUNNING, row="wait"),
+        "opened": Example("app-update-opened", _HELD, PULL_REQUEST, RUNNING, row="wait"),
+        "not-opened": Example("app-update-failed", _HELD, PULL_REQUEST, FAILED, PULL_REQUEST, row="do"),
+        "checks-running": Example("app-update-checks-running", _UPDATED, CHECKS, RUNNING, APPROVE, row="wait"),
+        "checks-failed": Example("app-update-checks-failed", _UPDATED, CHECKS, FAILED, APPROVE, row="do"),
         # Its image scan refused the new image: nothing is anyone's until its publisher builds a fixed one.
         "scan-refused": Example("app-update-scan-refused", _UPDATED, CHECKS, FAILED, APPROVE),
         # Its branch conflicts with its base, so GitHub would refuse the merge its approval asks.
-        "conflicted": Example("app-update-conflicted", _UPDATED, APPROVE, IDLE, APPROVE, row="yours"),
+        "conflicted": Example("app-update-conflicted", _UPDATED, APPROVE, IDLE, APPROVE, row="do"),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE, row="approve"),
         # Open while its machine waits for a setup, which its release would come before: nothing is asked of it yet.
         "ahead-of-setup": Example("app-update-ahead-of-setup", "example/playbooks#58", APPROVE, IDLE, APPROVE),
@@ -703,49 +695,49 @@ UPDATE = SequenceSpec(
             APPLY,
             IDLE,
             APPLY,
-            row="run",
+            row="do",
             says="1 setup not applied",
         ),
         # A change to the sources its host builds its image from is approved as a pin's is.
         "source-to-approve": Example("app-update-source", _SOURCE, APPROVE, IDLE, APPROVE, row="approve"),
         # A fix's press is its approval: it waits on its checks, and one failing ends it, pressed again.
-        "fix-checking": Example("fix-checking", _FIX, CHECKS, RUNNING, row="waiting"),
-        "fix-checks-failed": Example("fix-checks-failed", _FIX, CHECKS, FAILED, APPROVE, row="run"),
-        "merging": Example("update-merging", _UPDATED, MERGE, QUEUED, row="waiting"),
+        "fix-checking": Example("fix-checking", _FIX, CHECKS, RUNNING, row="wait"),
+        "fix-checks-failed": Example("fix-checks-failed", _FIX, CHECKS, FAILED, APPROVE, row="do"),
+        "merging": Example("update-merging", _UPDATED, MERGE, QUEUED, row="wait"),
         # Its machine refused the login the apply plays as, so it is refused before it is asked.
-        "login-refused": Example("update-login-refused", _UPDATED, APPROVE, FAILED, APPROVE, row="yours"),
-        "applying": Example("update-applying", _UPDATED, APPLY, RUNNING, row="waiting"),
+        "login-refused": Example("update-login-refused", _UPDATED, APPROVE, FAILED, APPROVE, row="do"),
+        "applying": Example("update-applying", _UPDATED, APPLY, RUNNING, row="wait"),
         # One pull request moves two apps: one way, whose one apply moves both.
-        "applying-paired": Example("update-applying-paired", _UPDATED, APPLY, RUNNING, row="waiting"),
+        "applying-paired": Example("update-applying-paired", _UPDATED, APPLY, RUNNING, row="wait"),
         # An older pull request of the same app, from the pin the merge moved off, moves nothing.
-        "applying-beside-stale": Example("update-applying-beside-stale", _UPDATED, APPLY, RUNNING, row="waiting"),
-        "not-applied": Example("update-not-applied", _UPDATED, APPLY, FAILED, APPLY, row="run"),
+        "applying-beside-stale": Example("update-applying-beside-stale", _UPDATED, APPLY, RUNNING, row="wait"),
+        "not-applied": Example("update-not-applied", _UPDATED, APPLY, FAILED, APPLY, row="do"),
         # A commit merged since that leaves the app alone keeps its failed apply on its card.
         "not-applied-merged-since": Example(
-            "update-not-applied-merged-since", _UPDATED, APPLY, FAILED, APPLY, row="run"
+            "update-not-applied-merged-since", _UPDATED, APPLY, FAILED, APPLY, row="do"
         ),
         # Its run ended well, yet the container HQ read since runs the release before: apply it again.
-        "applied-behind": Example("update-applied-behind", _UPDATED, APPLY, FAILED, APPLY, row="run"),
+        "applied-behind": Example("update-applied-behind", _UPDATED, APPLY, FAILED, APPLY, row="do"),
         # Each app released, and the pull's unit failed at a step after them: no container waits on an apply again.
-        "unit-failed": Example("update-unit-failed", _UPDATED, APPLY, FAILED, row="yours"),
+        "unit-failed": Example("update-unit-failed", _UPDATED, APPLY, FAILED, row="do"),
         # Released, and an app beside it in the same pull failed: the run failed, and this update did not.
-        "partly-released": Example("update-built-partly-released", _SOURCE, row="yours"),
+        "partly-released": Example("update-built-partly-released", _SOURCE, row="done"),
         # Approved, merged, and its apply waiting behind the run on its machine.
-        "apply-queued": Example("update-apply-queued", _UPDATED, APPLY, QUEUED, row="waiting"),
+        "apply-queued": Example("update-apply-queued", _UPDATED, APPLY, QUEUED, row="wait"),
         # Applied, its Health check waits on HQ's next read of its containers.
-        "health-unread": Example("update-applied-unread", _UPDATED, HEALTH, QUEUED, row="waiting"),
+        "health-unread": Example("update-applied-unread", _UPDATED, HEALTH, QUEUED, row="wait"),
         # Its container runs the release it moved to, so its row says the apply for a while.
-        "applied": Example("update-applied", _UPDATED, row="yours"),
+        "applied": Example("update-applied", _UPDATED, row="done"),
         # GitHub squashed it into a commit no pin and no pull request's head names: the same instance, every step kept.
-        "applying-built": Example("update-built-applying", _SOURCE, APPLY, RUNNING, row="waiting"),
-        "applied-built": Example("update-built-applied", _SOURCE, row="yours"),
-        "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY, row="run"),
+        "applying-built": Example("update-built-applying", _SOURCE, APPLY, RUNNING, row="wait"),
+        "applied-built": Example("update-built-applied", _SOURCE, row="done"),
+        "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY, row="do"),
         # Its default branch changed a setting its release reads, and no image.
         "settings": Example("app-update-settings", "example/playbooks:jellyfin", APPLY, IDLE, APPLY, row="approve"),
         # No playbook that applies updates is adopted, so its apply is held back saying so.
-        "merged-unadopted": Example("standard", _MERGED, APPLY, IDLE, APPLY, row="yours"),
+        "merged-unadopted": Example("standard", _MERGED, APPLY, IDLE, APPLY, row="do"),
         # Another playbook releases it on its machine, so its apply is held back saying so.
-        "released-elsewhere": Example("app-update-released-elsewhere", _MERGED, APPLY, IDLE, APPLY, row="yours"),
+        "released-elsewhere": Example("app-update-released-elsewhere", _MERGED, APPLY, IDLE, APPLY, row="do"),
     },
 )
 

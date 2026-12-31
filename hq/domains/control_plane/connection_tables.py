@@ -69,7 +69,9 @@ def connections_table(found: Any, request: Any) -> DataTable:
         "Connections",
         CONNECTION_COLUMNS,
         groups=tuple(
-            Group(purpose if len(purposes) > 1 else "", tuple(_connection_rows(rows, request)), counted=True)
+            Group(
+                purpose if len(purposes) > 1 else "", tuple(_connection_row(row, request) for row in rows), counted=True
+            )
             for purpose, rows in purposes
         ),
     )
@@ -83,19 +85,7 @@ CONNECTION_COLUMNS = (
 )
 
 
-def _connection_rows(rows: Iterable[Any], request: Any) -> Iterable[Row]:
-    """Each row, the line where its group starts said on its first row only:
-    every row under it shares it, and repeating it says nothing new."""
-
-    starts = None
-    for row in rows:
-        group, instance = row.group, row.connection.instance
-        start = (group.spec.label, instance.secret_store, instance.keyless)
-        yield _connection_row(row, request, starts=start != starts)
-        starts = start
-
-
-def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
+def _connection_row(row: Any, request: Any) -> Row:
     connection = row.connection
     # A way only to this page is its own state, and one its reader may not open is left out.
     actions = tuple(
@@ -107,7 +97,7 @@ def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
     )
     return Row(
         (
-            replace(_name(row, starts=starts), below=_name_below(row)),
+            replace(_name(row), below=_name_below(row)),
             Cell(
                 parts=Listed(
                     *_pieces(row, Partial.CONNECTION_READ, "read", row.reads, attrgetter("label"), attrgetter("opens"))
@@ -140,63 +130,72 @@ def _action(link: ActionLink, row: Any) -> PageAction:
     return replace(action, label=counted(row.links, "link")) if link.name == "relationships" else action
 
 
-def _name(row: Any, *, starts: bool) -> Cell:
-    """The connection, its endpoint, where its group starts, how HQ reaches
-    it, a refusal, what its last sweep saw, and what its credential lacks."""
+def _name(row: Any) -> Cell:
+    """The connection, its endpoint, and the one thing under them a person
+    needs first: a refusal, else its token running out, else how HQ reaches it."""
 
-    instance, spec, sight = row.connection.instance, row.group.spec, row.sight
-    lines: list[Cell] = []
-    if instance.endpoint:
-        lines.append(Cell(Code(instance.endpoint), readout=True))
-    if starts:
-        head, *rest = Listed(
-            Cell(spec.label) if spec.label != instance.label else None,
+    instance = row.connection.instance
+    endpoint = Cell(Code(instance.endpoint), readout=True) if instance.endpoint else Cell()
+    return replace(
+        Cell.of(entity_link("connection", instance.label)), lines=(endpoint, _asks(row) or _reached(row.reach))
+    )
+
+
+def _asks(row: Any) -> Cell | None:
+    """What asks for attention of its credential: the refusal of it, else that it runs out soon."""
+
+    if row.sight is not None and row.sight.credential_refusal:
+        return Cell.toned(row.sight.credential_refusal, Lifecycle.REVOKED.tone)
+    if row.fix and row.fix.expiring and not row.fix.refused:
+        return Cell.toned(row.fix.expiry, "attention")
+    return None
+
+
+def _reached(reach: Any) -> Cell:
+    """How HQ reaches it, on one quiet line."""
+
+    if reach is None or not reach.summary:
+        return Cell()
+    after = "," if reach.relay else ""
+    said = (
+        (Cell(f"{reach.label} {reach.machine_word}"), replace(Cell.of(reach.machine), after=after))
+        if reach.machine
+        else (Cell(reach.label, after=after),)
+    )
+    relay = Cell(reach.relay) if reach.relay else None
+    return Cell(muted=True, shows="narrow-more", parts=Listed(*said, relay, join="spaced"))
+
+
+def _provider(row: Any) -> Cell:
+    """Where its provider keeps its secrets, and the provider's documentation and page."""
+
+    instance, spec = row.connection.instance, row.group.spec
+    return Cell(
+        parts=Listed(
             Cell("No key needed" if instance.keyless else f"Secrets {kept(instance.secret_store)}"),
             Cell("Docs", url) if (url := documentation(spec)) else None,
             Cell("Manage", reverse(spec.management_route)) if spec.management_route else None,
         )
-        lines.append(replace(head, muted=True, role="prose", shows="narrow-more", parts=Listed(*rest)))
-    if reached := _reached(row):
-        lines.append(reached)
-    if sight is not None and sight.credential_refusal:
-        lines.append(Cell.toned(sight.credential_refusal, Lifecycle.REVOKED.tone))
-    if row.unread_said:
-        lines.append(Cell(row.unread_said, muted=True))
-    if row.fix and row.fix.expiring and not row.fix.refused:
-        lines.append(Cell.toned(row.fix.expiry, "attention"))
-    return replace(Cell.of(entity_link("connection", instance.label)), lines=tuple(lines))
-
-
-def _reached(row: Any) -> Cell | None:
-    """How HQ reaches it, then the facts its connection states, on one quiet line."""
-
-    reach, facts = row.reach, row.connection.instance.facts
-    said: list[Cell] = []
-    if reach is not None and reach.summary:
-        if reach.machine:
-            said += [
-                Cell(f"{reach.label} {reach.machine_word}"),
-                replace(Cell.of(reach.machine), after="," if reach.relay else ""),
-            ]
-        else:
-            said.append(Cell(reach.label, after="," if reach.relay else ""))
-        said += [Cell(reach.relay)] if reach.relay else []
-    # A controller that is the machine the reach names is said once.
-    machine = normalized_hostname(reach.machine.label) if reach is not None and reach.machine else None
-    facts = [fact for fact in facts if not (fact.label == "Controller" and normalized_hostname(fact.value) == machine)]
-    run = Listed(
-        Listed(*said, join="spaced"),
-        *(Cell(f"via {fact.value}" if fact.label == "Controller" else f"{fact.label}: {fact.value}") for fact in facts),
     )
-    return Cell(muted=True, shows="narrow-more", parts=run) if run.items else None
 
 
 def _name_below(row: Any) -> tuple[Below, ...]:
-    """What its provider said refusing the credential, what else it
-    would see, the steps of its fix, and the one that lets HQ change things through it."""
+    """Its provider, the facts it states, and how it is reached where what asks
+    for attention stands in its place; then what its provider said refusing the
+    credential, what else it would see, the steps of its fix, and the one that
+    lets HQ change things through it."""
 
-    said = row.sight.credential_refusal_detail if row.sight else ""
+    reach, said = row.reach, row.sight.credential_refusal_detail if row.sight else ""
+    # A controller that is the machine the reach names is said once.
+    machine = normalized_hostname(reach.machine.label) if reach is not None and reach.machine else None
     return (
+        Below(row.group.spec.label, (_provider(row),)),
+        *((Below("Reached", (replace(_reached(reach), muted=False, shows=""),)),) if reach and _asks(row) else ()),
+        *(
+            Below(fact.label, (Cell(fact.value),))
+            for fact in row.connection.instance.facts
+            if not (fact.label == "Controller" and normalized_hostname(fact.value) == machine)
+        ),
         *((Below("Error", (Cell(Quoted(said)),)),) if said else ()),
         *((Below("Also has access to", tuple(Cell(line) for line in row.more_scope)),) if row.more_scope else ()),
         *(

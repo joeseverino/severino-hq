@@ -205,9 +205,8 @@ class GroupTests(SimpleTestCase):
             [(group["label"], [each["key"].partition(":")[2] for each in group["items"]]) for group in groups],
             [
                 ("Urgent", ["urgent"]),
-                ("HQ can do", ["run"]),
-                ("To approve", ["approve", "held"]),
-                ("For you to do", ["yours", "refused"]),
+                ("Approvals", ["approve", "held"]),
+                ("To do", ["yours", "refused", "run"]),
                 ("Waiting", ["waiting", "checking", "scheduled"]),
                 ("Done", ["ended"]),
             ],

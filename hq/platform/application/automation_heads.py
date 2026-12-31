@@ -52,7 +52,7 @@ from .head_moves import (
     ran_on,
 )
 from .head_rejection import Rejection, rejection
-from .host_recap import Changes, InSync, NotTold, few_parts, hosts_said, only_moves
+from .host_recap import Changes, InSync, NotTold, changed_on, few_parts, hosts_said, only_moves
 from .instance_rows import did_again
 from .labels import say
 from .projection import projected, read_once
@@ -347,8 +347,8 @@ def _preview(way: HeadWay) -> Read | None:
             return Read(standing, yours=way.unpreviewed)
         case InSync():
             return Read(replace(standing, note="", word="No changes"))
-        case Changes() | NotTold():
-            return Read(replace(standing, note=way.playbook, word="Passed"))
+        case Changes(said) | NotTold(said):
+            return Read(replace(standing, note=said, word="Passed"))
 
 
 def _approve(way: HeadWay) -> Read | None:
@@ -364,8 +364,9 @@ def _approve(way: HeadWay) -> Read | None:
         return found.read
     if apply is not None:
         return Read.approved(apply)
-    # Its preview's page shows what would change, or all it left, beside the press that applies it.
-    return Read(Standing(IDLE, way.told.said, url=run_url(str(preview.pk))), yours=True)
+    # Its own page shows what would change, beside the press that applies it.
+    url = HEAD.url(way.row) if way.row is not None else run_url(str(preview.pk))
+    return Read(Standing(IDLE, way.told.said, url=url), yours=True)
 
 
 def _apply(way: HeadWay) -> Read | None:
@@ -447,6 +448,19 @@ def _carries(way: HeadWay) -> Carried | None:
     said = applies_said(commits, release, adopts, loads)
     brings = () if applied else compared(way)
     return Carried(on=_acts_on(way), weighed=(*brings, *(Weighed.of(label, answer) for label, answer in said)))
+
+
+def _tells(way: HeadWay) -> Iterable[tuple[str, str]]:
+    """Each change its preview found, under its machine where it changes several, as ``change_facts`` says them."""
+
+    if (preview := way.asked[0]) is None or way.told is None:
+        return ()
+    found = changed_on(preview)
+    return (
+        (host if len(found) > 1 else "Changes", str(say(t"{lead}: {Quoted(said)}")) if said else str(lead))
+        for host, lines in found.items()
+        for lead, said in lines
+    )
 
 
 def _acts_on(way: HeadWay) -> tuple[Place, ...]:
@@ -872,6 +886,7 @@ HEAD = SequenceSpec(
     ),
     called=_called,
     carries=_carries,
+    tells=_tells,
     # The loads its last step reads are each a site's own work.
     beside="site",
     # A head is applied once, by whichever command asked, and its preview never once turned down.
@@ -883,14 +898,14 @@ HEAD = SequenceSpec(
         "superseded": Example("head-superseded", "automation-homelab-host_apply"),
         # HQ's preview of the newest head runs: its apply and its reject are refused for that one reason.
         "previewing": Example(
-            "head-previewing", "automation-homelab-host_apply", PREVIEW, RUNNING, APPROVE, row="waiting"
+            "head-previewing", "automation-homelab-host_apply", PREVIEW, RUNNING, APPROVE, row="wait"
         ),
         # HQ previews nothing of a head no person it knows merged, until one asks.
-        "held": Example("head-held", "automation-homelab-host_apply", VOUCH, IDLE, VOUCH, row="run"),
+        "held": Example("head-held", "automation-homelab-host_apply", VOUCH, IDLE, VOUCH, row="do"),
         # Each says why: a GitHub account nobody connected, a push, and moves HQ has not read.
         **{
             f"held-{why}": Example(
-                f"head-held-{why}", "automation-homelab-host_apply", VOUCH, IDLE, VOUCH, row="run", says=says
+                f"head-held-{why}", "automation-homelab-host_apply", VOUCH, IDLE, VOUCH, row="do", says=says
             )
             for why, says in (
                 ("unknown", "connected @example-stranger"),
@@ -900,7 +915,7 @@ HEAD = SequenceSpec(
         },
         # That preview failed: nothing of it to apply or reject, and a person may ask for it again.
         "preview-failed": Example(
-            "head-preview-failed", "automation-homelab-host_apply", PREVIEW, FAILED, PREVIEW, row="run"
+            "head-preview-failed", "automation-homelab-host_apply", PREVIEW, FAILED, PREVIEW, row="do"
         ),
         # A head that changes the machines and HQ's own playbooks: one approval applies it and adopts them.
         "waits": Example("head-change-waits", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
@@ -918,27 +933,25 @@ HEAD = SequenceSpec(
         # HQ's preview passed with changes, and an agent's apply of it, with the release after it, is held.
         "asked": Example("head-asked", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
         # That preview turned down: nobody's to do.
-        "rejected": Example("head-rejected", "automation-homelab-host_apply", APPROVE, FAILED, row="yours"),
+        "rejected": Example("head-rejected", "automation-homelab-host_apply", APPROVE, FAILED, row="do"),
         # HQ's preview passed with changes and ended, and the apply a person asked for from it runs.
-        "applying": Example("head-applying", "automation-homelab-host_apply", APPLY, RUNNING, row="waiting"),
+        "applying": Example("head-applying", "automation-homelab-host_apply", APPLY, RUNNING, row="wait"),
         # That apply done, and the release its approval named under way.
-        "releasing": Example("head-releasing", "automation-homelab-host_apply", RELEASE, RUNNING, row="waiting"),
+        "releasing": Example("head-releasing", "automation-homelab-host_apply", RELEASE, RUNNING, row="wait"),
         # That release done, failed, and refused: its playbook adopted anew, a machine come to release an
         # app its approval did not name, or whoever asked barred from it, while the apply ran.
-        "released": Example("head-released", "automation-homelab-host_apply", row="yours"),
-        "release-failed": Example("head-release-failed", "automation-homelab-host_apply", RELEASE, FAILED, row="yours"),
+        "released": Example("head-released", "automation-homelab-host_apply", row="done"),
+        "release-failed": Example("head-release-failed", "automation-homelab-host_apply", RELEASE, FAILED, row="do"),
         "release-readopted": Example(
-            "head-release-readopted", "automation-homelab-host_apply", RELEASE, FAILED, row="yours"
+            "head-release-readopted", "automation-homelab-host_apply", RELEASE, FAILED, row="do"
         ),
-        "release-unnamed": Example(
-            "head-release-unnamed", "automation-homelab-host_apply", RELEASE, FAILED, row="yours"
-        ),
-        "release-barred": Example("head-release-barred", "automation-homelab-host_apply", RELEASE, FAILED, row="yours"),
+        "release-unnamed": Example("head-release-unnamed", "automation-homelab-host_apply", RELEASE, FAILED, row="do"),
+        "release-barred": Example("head-release-barred", "automation-homelab-host_apply", RELEASE, FAILED, row="do"),
         # That failed release's commits all applied since, by hand on each machine.
-        "release-settled": Example("head-release-settled", "automation-homelab-host_apply", row="yours"),
+        "release-settled": Example("head-release-settled", "automation-homelab-host_apply", row="done"),
         # That head applied again since the release failed: on its way again, that release no part of it.
         "release-reapplied": Example(
-            "head-release-reapplied", "automation-homelab-host_apply", APPLY, RUNNING, row="waiting"
+            "head-release-reapplied", "automation-homelab-host_apply", APPLY, RUNNING, row="wait"
         ),
         # A refused release's head once a newer one is previewed: ended, still saying what was not released.
         "release-replaced": Example(
@@ -946,17 +959,17 @@ HEAD = SequenceSpec(
             "automation-homelab-host_apply@e83be71a4999f9e658a268a714cb642b7b9cc871",
             RELEASE,
             FAILED,
-            row="yours",
+            row="do",
         ),
         # A head whose release holds an app HQ knows no release of: named for you as one it cannot tell of.
         "release-unread": Example(
             "head-release-unread", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"
         ),
         # A head whose approval lets each server's Caddyfile through, each to load once the release is done.
-        "loads": Example("site-setup-releasing", "automation-homelab-host_apply", RELEASE, RUNNING, row="waiting"),
+        "loads": Example("site-setup-releasing", "automation-homelab-host_apply", RELEASE, RUNNING, row="wait"),
         # Those done, and one server refused its files.
         "load-refused": Example(
-            "site-setup-refused", "automation-homelab-host_apply", row="yours", says="Loaded on docker-host-01"
+            "site-setup-refused", "automation-homelab-host_apply", row="do", says="Loaded on docker-host-01"
         ),
         # That apply failed, so nothing is released: the same press applies it again, with all its approval did.
         "failed": Example("head-apply-failed", "automation-homelab-host_apply", APPLY, FAILED, APPLY, row="approve"),

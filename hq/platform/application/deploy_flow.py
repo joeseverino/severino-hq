@@ -42,10 +42,12 @@ from .rehearsal_words import CHECKS, REFUSAL, found
 from .sequence_steps import OPEN, UNLESS_STALLED, Step
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 from .ui import counted, ended
+lazy from .estate import subject_link
 lazy from .facts import kept_by
 lazy from .findings.model import FindingEstate, matter_key
 lazy from .paths import reads_whole
 lazy from .read_requests import waits
+lazy from .references import Kind
 
 if TYPE_CHECKING:
     from .workflow_contracts import ActionLink
@@ -362,15 +364,22 @@ DEPLOYS = SequenceSpec(
     explains=frozenset({"NotDelivered", REPORTED}),
     examples={
         "held": Example("deploy-held", _DELIVERY, APPROVAL, QUEUED),
-        "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING, row="waiting"),
-        "not-composed": Example("deploy-failed", _DELIVERY, COMPOSE, FAILED, row="yours"),
-        "not-rehearsed": Example("deploy-rehearsal-failed", _DELIVERY, REHEARSAL, FAILED, row="yours"),
-        "deploying": Example("deploy-approved-late", _DELIVERY, DEPLOY, RUNNING, row="waiting"),
+        "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING, row="wait"),
+        "not-composed": Example("deploy-failed", _DELIVERY, COMPOSE, FAILED, row="do"),
+        "not-rehearsed": Example("deploy-rehearsal-failed", _DELIVERY, REHEARSAL, FAILED, row="do"),
+        "deploying": Example("deploy-approved-late", _DELIVERY, DEPLOY, RUNNING, row="wait"),
         "live": Example("deploy-live", _DELIVERY),
     },
 )
 
 RULES = DEPLOYS.rules()
+
+
+def deploy_holding(run: Mapping[str, Any]) -> ActionLink | None:
+    """The page of the deploy that ``run`` holds for its reviewer; None for a run that is no deploy of HQ's."""
+
+    held = (key for key, deploy in DEPLOYS.now().items() if (deploy.held or {}).get("id") == run.get("id"))
+    return next((subject_link(Kind.RESOURCE, key) for key in held), None)
 
 
 def refusal_expected(run: Mapping[str, Any]) -> str:

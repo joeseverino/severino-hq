@@ -181,8 +181,8 @@ class Cell:
     # headings the column that names each row heads it, and no table says so (``drawn_tables``).
     header: bool = False
     role: Role = ""
-    # Its words as a readout draws them, an identifier in code; or as a line
-    # its box cuts, read whole on a press (``{% cell_line %}``).
+    # Its words as a readout draws them, an identifier in code; or, under
+    # a fact's value, as a line its box cuts, read whole from its tip.
     readout: bool = False
     cut: bool = False
     # A record's own words in place of ``text``, shown as written, each
@@ -192,8 +192,6 @@ class Cell:
     # names the row ("and 3 more").
     after: str = ""
     shows: Shows = ""
-    # A gist an approval is decided on, never held to its first lines.
-    in_full: bool = False
     # Its line is its row's title, bold, each mark after it a box of its own
     # (`row-line`) that wraps whole, as a line holding a gist always is.
     lead: bool = False
@@ -629,8 +627,6 @@ class Field[R = Any]:
     # The order a narrow table lets the column go in, 1 first; 0 keeps it.
     # Never on the column that names the row or on a key column.
     drop: int = 0
-    # In a column it is held to a line or two, whole on a press.
-    cut: bool = False
     # In a column it is said in the muted voice, beside what the row is read for.
     quiet: bool = False
     # Its heading unseen, its words still said to a screen reader.
@@ -660,8 +656,7 @@ class Field[R = Any]:
         if said is None:
             raise TypeError(f"The column {self.label!r} says nothing of a record: its rows are built whole.")
         cell = Cell.saying(said(record))
-        cell = replace(cell, muted=True) if self.quiet else cell
-        return replace(cell, cut=True) if self.cut and not cell.says_nothing else cell
+        return replace(cell, muted=True) if self.quiet else cell
 
 
 # A ``data-`` attribute's name after ``data-``.

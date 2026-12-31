@@ -492,6 +492,7 @@ DNS_RECORD: ProviderSpec[readings.DnsRecordRecord] = ProviderSpec(
     advanced_fields=("priority", "ttl"),
     public_effect=True,
     facet="dns",
+    home="hq.platform.application.services:service_page",
     hostnames=_dns_record_hostnames,
     seed=_dns_record_seed,
     answers=_dns_record_answers,

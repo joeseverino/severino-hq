@@ -5,7 +5,7 @@ part, whose fields ``{% section %}`` (``part_tags``) takes as its options.
 from collections.abc import Mapping, Sized
 from dataclasses import field
 from datetime import date
-from typing import Any, Literal
+from typing import Any
 
 from django.utils.html import conditional_escape, strip_tags
 from django.utils.safestring import SafeString, mark_safe
@@ -16,7 +16,6 @@ from hq.platform.application.printable import format_html
 from .derived_inputs import region
 from .display_words import display
 from .labels import ARROW
-from .tone import Tone
 lazy from .pages import offered_now
 lazy from .ui import button_classes
 
@@ -83,17 +82,11 @@ class SectionPart:
     more_label: str = field(default="", doc="The label of the aside's link to the whole of what it shows part of.")
     more_url: str = field(default="", doc="Where that link leads, drawn only when there is somewhere to go.")
     figure: bool = field(default=False, doc="Drawn as a figure, its head the caption.")
-    edge: Tone | Literal[""] = field(
-        default="", doc="Its frame's starting edge in a status tone, while it stands out from those beside it."
-    )
     line: bool = field(
         default=False, doc="A fold that is its arrow alone, ending the line that says its heading, its body unframed."
     )
     tracks: bool = field(
         default=False, doc="Its body's members laid in the tracks of the grid it stands in, under its head."
-    )
-    fits: bool = field(
-        default=False, doc="As wide as what it holds, up to its frame's, its words starting where its heading's do."
     )
 
     def __post_init__(self) -> None:
@@ -182,15 +175,14 @@ class SectionPart:
                     (
                         "section-line" if self.line else "section",
                         "section-fold" if self.fold and not self.line else "",
-                        *(("section-edge", f"tone-{self.edge}") if self.edge else ()),
                         "section-tracks" if self.tracks else "",
-                        "section-fit" if self.fits else "",
                         self.css,
                     ),
                 )
             ),
             "id": self.id,
-            "aria-labelledby": heading_id,
+            # Named, a section is a landmark: only a page's own are, never one inside another.
+            "aria-labelledby": heading_id if element != "section" or self.level == TOP_LEVEL else "",
             # A flag, whatever a template passes for it (a form's errors).
             "open": bool(self.fold and self.open),
         }

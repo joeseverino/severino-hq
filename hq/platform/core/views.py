@@ -59,8 +59,9 @@ lazy from hq.platform.application import pocket_id_manager, section_choice
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
 lazy from hq.platform.application.github_account import connected
-lazy from hq.platform.application.held_answer import awaiting_ids
+lazy from hq.platform.application.held_answer import pending
 lazy from hq.platform.application.hq_context import HQContext, hq_context, passes_drawn
+lazy from hq.platform.application.problems import About, problems_of
 lazy from hq.platform.application.request.path import request_path
 lazy from hq.platform.application.security_checks import estate_security_checks
 lazy from hq.platform.application.visit_refresh import worth_asking
@@ -373,6 +374,12 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
     regions = frozendict({"mcp_endpoint": _endpoint, "every_rule": _defaults})
 
     @override
+    def problems(self):
+        """Each device that waits for the reader's approval, by its row on this page."""
+
+        return problems_of(About(under=(reverse("agent_policy"),)), web_principal(self.request.user))
+
+    @override
     def body(self):
         """Whether agents may act at all, what waits, each agent, what they
         did, then what they find at HQ and what they may do."""
@@ -380,7 +387,6 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         paused = agent_access.pause_drawn()
         # Each row with what may be done to it, which returns to this view.
         here, address = self.request.get_full_path(), mcp_address() or ""
-        prompts = [(each, device_actions(each.device, here)) for each in agent_activity.prompts(self.standings)]
         called = [
             (standing, [(device, device_actions(device, here)) for device in standing.devices])
             for standing in self.standings
@@ -398,7 +404,6 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                 else Cell.toned("Allowed", "good", dot=True),
                 presses=(access_action(paused),),
             ),
-            Section("Needs approval", agent_tables.prompts(prompts), id="device-prompts"),
             Section(
                 "Agents",
                 self._agents(here, address) if self.standings else Empty("No agent has connected yet."),
@@ -444,19 +449,18 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         )
 
     def _band(self) -> Band:
-        log = reverse("core:audit_list")
         return Band(
             (
                 Fact("Rules", self.rules[0]),
                 Fact(
                     "Needs approval",
-                    len(awaiting_ids(web_principal(self.request.user))) or None,
-                    url=with_query(log, {"awaiting": 1}),
+                    len(pending(principal=web_principal(self.request.user), limit=None)) or None,
+                    url=reverse("notifications"),
                 ),
                 Fact(
                     f"Refused in {the_last(agent_activity.RECENT)}",
                     sum(standing.activity.refused for standing in self.standings),
-                    url=with_query(log, {"action": "denied"}),
+                    url=with_query(reverse("core:audit_list"), {"action": "denied"}),
                 ),
             )
         )

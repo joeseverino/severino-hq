@@ -14,6 +14,7 @@ from hq.platform.application.command_routes import Runs
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.hq_self import hq_service
+from hq.platform.application.instances import moving
 from hq.platform.application.inventory import inventory_state, sweeps_read
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.outward_links import site_press
@@ -22,6 +23,7 @@ from hq.platform.application.pages import PageAction, PageMixin, RowMark, RowOrd
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
+from hq.platform.application.record_ways import way_here
 from hq.platform.application.references import Kind
 from hq.platform.application.related import related
 from hq.platform.application.repository_forms import app_presses, form_presses
@@ -41,7 +43,7 @@ from hq.platform.application.service_context import (
 )
 from hq.platform.application.service_facets import RUNTIME_FACET
 from hq.platform.application.service_list import listed_service, listed_services
-from hq.platform.application.services import alias_summary, alias_target, fault_rows
+from hq.platform.application.services import alias_target, fault_rows
 from hq.platform.application.site_flow import site_presses
 from hq.platform.application.site_publish import PUBLISH
 from hq.platform.application.site_servers import server_of
@@ -53,8 +55,8 @@ lazy from hq.platform.application.page_relations import for_service, relations
 from .models import ManagedResource
 from .observations.portainer import CONTAINER_KIND
 from .providers import PROVIDERS, service_facets
-from .service_tables import aliases_table, missing_part, services_table, summary_fact, unmanaged_table
-from .views import verb_action
+from .service_tables import missing_part, services_table, summary_fact, unmanaged_table
+from .views import records_section, verb_action
 
 
 def _arranged(items, reorderable: bool) -> list[tuple]:
@@ -184,6 +186,19 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         return None
 
     @cached_property
+    def held(self) -> dict[str, tuple[ManagedResource, str]]:
+        """Each record this page is the page of, by its own address, with the other name it is for."""
+
+        page = self.service
+        claims = (*((claim, "") for claim in page.claims), *((claim, alias) for alias, claim in page.alias_claims))
+        rows = ManagedResource.objects.in_bulk({claim.resource_key for claim, _alias in claims}, field_name="key")
+        return {
+            claim.url: (row, alias)
+            for claim, alias in claims
+            if (row := rows.get(claim.resource_key)) is not None and row.get_absolute_url() == page.url
+        }
+
+    @cached_property
     def relationships(self):
         return for_service(self.service, self.sections, principal=web_principal(self.request.user))
 
@@ -231,11 +246,14 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
 
     @override
     def problems(self):
-        """Its faults where nothing is open about it, each as the finding it raises."""
+        """What is open about it, what moves a record behind it or asks to, and
+        its faults where no finding is open, each as the finding it raises."""
 
-        found = self.record["faults"]
-        faults = fault_rows(self.record["hostname"], found, web_principal(self.request.user)) if found else ()
-        return super().problems() or faults
+        principal, said, faults = web_principal(self.request.user), super().problems(), self.record["faults"]
+        if faults and all(row["held"] for row in said):
+            said = (*said, *fault_rows(self.record["hostname"], faults, principal))
+        behind = (Kind.RESOURCE.of(claim.resource_key) for claim in self.service.claims)
+        return way_here(self.request.path, principal, problems=said, moving=moving(*behind)).problems
 
     @override
     def body(self):
@@ -266,14 +284,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
             *self.sections,
             *related(*named),
             *relations(self.relationships, mapped=True),
-            # Apart from the path: an alias's record there would read as a second one competing for this name.
-            Section(
-                "Other names",
-                aliases_table(record["alias_records"]),
-                id="resources",
-                folded=True,
-                aside=alias_summary(aliases) if record["alias_records"] else None,
-            ),
+            records_section(tuple(self.held.values()), record["hostname"], self.relationships, self.request),
         )
 
     def _path(self, *, read_only: bool) -> Section:
@@ -287,14 +298,14 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         for route in routes:
             # Two answers of one kind (an A and an AAAA record) are two routes via the same DNS, so each says its answer too.
             to = f" to {route.hops[0].name}" if route.hops and route.hops[0].name else ""
-            way = Way(walked(service, route, here=here))
+            way = Way(walked(service, route, self.held, here=here))
             held.append(Section(f"Via {route.via_phrase}{to}", way) if len(routes) > 1 else way)
         if not routes:
             held = [
                 Cell(muted=True, parts=Listed(*(Cell(capfirst(gap)) for gap in self.record["path"]["unread"]))),
                 *(self._read(hop) for hop in service.path.observed),
             ]
-        if apart := off_the_path(service, here=here):
+        if apart := off_the_path(service, self.held, here=here):
             held.append(Section("Not on the path", apart) if routes else apart)
         gated = Listed("login only at", Listed(*map(Code, exposure["path_gates"])), join="spaced")
         return Section(

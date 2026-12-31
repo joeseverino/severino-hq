@@ -123,19 +123,6 @@ class DeviceRow:
 
 
 @dataclass(frozen=True, slots=True)
-class DevicePrompt:
-    """A device awaiting the approval of the person reading: what it asks, and the row it is on."""
-
-    agent: str
-    device: DeviceRow
-    record: AgentDevice
-
-    @property
-    def text(self) -> str:
-        return agent_devices.wants_to_act(self.agent, self.record)
-
-
-@dataclass(frozen=True, slots=True)
 class Watched:
     """One resource an open stream watches, and when it last changed, None before it has."""
 
@@ -320,17 +307,6 @@ def ungranted(found: list[AgentStanding]) -> list[tuple[str, str]]:
     names = client_names()
     left = app_clients() - {standing.identity.client_id for standing in found}
     return sorted(((client, names[client]) for client in left), key=lambda each: (each[1].casefold(), each[0]))
-
-
-def prompts(found: list[AgentStanding]) -> list[DevicePrompt]:
-    """Each device in ``found`` awaiting the approval of the person they were read for."""
-
-    return [
-        DevicePrompt(standing.name, device, device.record)
-        for standing in found
-        for device in standing.devices
-        if device.standing is DeviceStanding.AWAITING and device.yours and device.record is not None
-    ]
 
 
 def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple[DeviceRow, ...]]:
