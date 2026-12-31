@@ -81,13 +81,12 @@ def a_task(name: str, tasks: set[str]) -> bool:
 
 # The jobs that run no gate of their own: the production image, its signing and the verdict.
 NOT_TASK_JOBS = {"compose", "sign", "ready"}
-# A second job of a task: the generated API cases, a pull request's image,
+# A second job of a task: a pull request's image,
 # verified from the registry beside its composition, the browser legs on macOS,
 # the report of what a pull request draws differently, the verdict over every
 # browser leg's findings, the checks of the extensions, whose history the scan
 # reads, and the weekly search for new workflow orders.
 SECOND_JOBS = {
-    "api-properties": "test",
     "build-verify": "build",
     "browser-macos": "browser",
     "browser-changes": "browser",
