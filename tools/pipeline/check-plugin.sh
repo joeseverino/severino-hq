@@ -129,13 +129,11 @@ fi
 set -- hq.platform.application.tests.test_view_writes.ViewWriteTests.test_no_view_writes_outside_the_runner \
     hq.platform.application.tests.test_architecture_primitives.FragmentPrimitiveTests
 # The page walk holds each routed view to a capability of the package's own and
-# each post to the shared write views, the index check reads every model's
-# indexes, and InstalledProviderTests asks each provider over the package's
-# demo. A package keeps no copy of any of them. Its pages and routes are read
+# each post to the shared write views, and asks each provider over the package's
+# demo; the index check reads every model's indexes. A package keeps no copy of any of them. Its pages and routes are read
 # where it reaches the host's (installed_pages), the host's own crawl being
 # the host suite's.
 [ "$part" = --composed ] || set -- "$@" "$django_app" hq.platform.application.tests.test_plugins hq.platform.application.tests.installed_pages \
-    hq.platform.application.tests.test_composed.InstalledProviderTests \
     hq.platform.application.tests.test_architecture_pages.PageReadCapabilityTests \
     hq.platform.core.tests.test_indexes
 "$python" "$hq_root/manage.py" test "$@"

@@ -5,9 +5,10 @@ from datetime import date
 from decimal import Decimal
 
 from django.apps import apps
+from django.core.cache import caches
 from django.db import transaction
 from django.db.models import Count, Sum
-from django.test import Client, TestCase, tag
+from django.test import Client, TestCase
 from django.urls import reverse
 
 from hq.domains.contacts.services import REVIEW
@@ -16,20 +17,18 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.expenses.models import Expense
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.core import seeds
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.demo_mode import demo_scope, stored_values
-from hq.platform.core.example_estate.testing import throwaway_media
+from hq.platform.core.derived_cache import CACHE_ALIAS
 from hq.platform.core.models import AuditLog
 from hq.platform.core.sqlite.base import StandInsShown
 from hq.platform.core.sqlite.compiler import RawPrivateRead
-from hq.platform.core.testing import SignedInTestCase, operator
+from hq.platform.core.testing import operator
 
 from ..cost_sums import cost_totals, costs_by_category
 from ..demo import DEMO_SESSION_KEY
 from ..private_fields import private_in
 from ..security import agent_subject, mcp_principal, web_principal
-from .test_rendered import Crawl
 
 PRIVATE = ("vendor", "item", "total_cost", "estimated_deductible_amount", "business_purpose", "notes")
 
@@ -183,46 +182,35 @@ class _Reader(Client):
         return response
 
 
-@tag("walk")
-class WalkTests(Crawl, SignedInTestCase):
-    """Every page of the example estate in a demo, an installed extension's
-    with it: each opens, and none holds the stored value of a private field."""
+def told_in_a_demo(walk, addresses) -> list[str]:
+    """What goes wrong as ``walk``'s person opens ``addresses``, and what they
+    link to, in a demo of the estate it planted: a page that does not open, and
+    each that holds the stored value of a private field, planted here first."""
 
-    client_class = _Reader
-    # The failure is the list of what each page told, said whole.
-    maxDiff = None
-
-    @classmethod
-    def setUpTestData(cls):
-        super().setUpTestData()
-        with throwaway_media():
-            seeds.plant("showcase", cls.user)
-        for model in apps.get_models():
-            _plant(model)
-        _plant_records()
-        _plant_asked()
-        for status in ("read", "replied"):
-            said = {"status": status, "admin_notes": f"{MARK}{status}", "assigned_to": f"{MARK}7"}
-            said["idempotency_key"] = status
-            answer = execute_capability(REVIEW, said, principal=web_principal(cls.user), target=1)
-            if not answer["ok"]:
-                raise AssertionError(answer)
-
-    def test_no_page_of_a_demo_holds_a_private_value(self):
-        self.client.told = []
-        self.client.get("/")
-        self.assertTrue(self.client.told, "the planted values show while the demo is off")
-        self.client.told.clear()
-        session = self.client.session
-        session[DEMO_SESSION_KEY] = True
-        session.save()
-
-        refused: list[str] = []
-        pages = sum(1 for _page in self.crawl(refused))
-        self.client.get("/search/", {"q": MARK})
-
-        self.assertGreater(pages, 0)
-        self.assertEqual([*refused, *sorted(set(self.client.told))], [])
+    for model in apps.get_models():
+        _plant(model)
+    _plant_records()
+    _plant_asked()
+    for status in ("read", "replied"):
+        said = {"status": status, "admin_notes": f"{MARK}{status}", "assigned_to": f"{MARK}7"}
+        said["idempotency_key"] = status
+        answer = execute_capability(REVIEW, said, principal=web_principal(walk.user), target=1)
+        if not answer["ok"]:
+            raise AssertionError(answer)
+    caches[CACHE_ALIAS].clear()
+    walk.client = reader = _Reader()
+    reader.told = []
+    reader.force_login(walk.user)
+    reader.get("/")
+    if not reader.told:
+        return ["the planted values do not show while it is off"]
+    reader.told.clear()
+    session = reader.session
+    session[DEMO_SESSION_KEY] = True
+    session.save()
+    failed = walk.failing(addresses)
+    reader.get("/search/", {"q": MARK})
+    return [*failed, *sorted(set(reader.told))]
 
 
 def _plant(model) -> None:

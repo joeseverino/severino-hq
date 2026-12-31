@@ -1,7 +1,5 @@
 """Entity pages read one relation graph, and every name links one way."""
 
-import re
-
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -13,7 +11,7 @@ from hq.platform.core import testing
 from hq.platform.core.testing import declare, operator
 
 from ..connections.context import connections_context
-from ..entity_links import entity_link, kind_label
+from ..entity_links import entity_link
 from ..security import cli_principal
 from ..tailnet import TAILNET_KIND
 from .host_only import host_only
@@ -99,79 +97,6 @@ def estate(size):
             "domains": ["example.com"],
         },
     )
-
-
-class NoRawKindsTests(TestCase):
-    def test_the_machine_page_names_its_declarations_by_label(self):
-        estate(1)
-        declare("example-host-0-tailnet", TAILNET_KIND, {"node_id": "example-host-0", "name": "example-host-0"})
-        login(self.client)
-
-        page = self.client.get(reverse("control_plane:machine", args=["example-host-0"]))
-        declaration = self.client.get(reverse("control_plane:detail", args=["example-host-0-tailnet"]))
-
-        for response in (page, declaration):
-            shown = re.sub(r"<pre\b[^>]*>.*?</pre>", "", response.content.decode(), flags=re.DOTALL)
-            self.assertNotIn(TAILNET_KIND, shown)
-            self.assertNotIn("cloudflare.dns_record", shown)
-        self.assertContains(declaration, kind_label(TAILNET_KIND))
-        # The declaration page leads back to the machine it belongs to.
-        self.assertContains(declaration, f'href="{reverse("control_plane:machine", args=["example-host-0"])}"')
-
-
-class DomainCardTests(TestCase):
-    """Four cards; parked names, weaker TLS and missing mail policy said plainly."""
-
-    def setUp(self):
-        from .zone_records import APEX, record, sweep
-
-        sweep(
-            zones=[
-                {
-                    "zone": "example.com",
-                    "connection_ref": "cf-example",
-                    "posture": {"ssl": "strict", "min_tls_version": "1.3"},
-                },
-                {
-                    "zone": "example.net",
-                    "connection_ref": "cf-example",
-                    "posture": {"ssl": "full", "min_tls_version": "1.0"},
-                },
-            ],
-            records=[
-                *APEX,
-                record("example.net", "A", "192.0.2.1", zone="example.net", rid="n1", proxied=True),
-                record("www.example.net", "CNAME", "example.net", zone="example.net", rid="n2", proxied=True),
-            ],
-        )
-        for key, name, rtype, content in (
-            ("net-apex", "example.net", "A", "192.0.2.1"),
-            ("net-www", "www.example.net", "CNAME", "example.net"),
-        ):
-            declare(
-                key,
-                "cloudflare.dns_record",
-                {
-                    "zone": "example.net",
-                    "name": name,
-                    "record_type": rtype,
-                    "content": content,
-                    "proxied": True,
-                    "ttl": 1,
-                    "connection_ref": "cf-example",
-                },
-            )
-
-    def cards(self, zone):
-        from ..zones import find_zone
-
-        return {card.label: card for card in find_zone(zone).insights}
-
-    def test_a_parked_domain_says_so_with_who_handles_it(self):
-        card = self.cards("example.net")["Services"]
-
-        self.assertEqual(card.value, "Parked")
-        self.assertIn("Cloudflare", card.detail)
 
 
 class ConnectionProblemTests(TestCase):

@@ -6,7 +6,6 @@ runs (docs/Security.md#what-a-page-reads-under).
 """
 
 import dataclasses
-import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass, field, replace
 from functools import cached_property
@@ -58,7 +57,6 @@ if TYPE_CHECKING:
     from .page_body import Asked, Body, Part, Section, Split
     from .tables import Cell, Filling, Row, Said
 
-PAGE_DIALOG_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
 # Each refusal page's title and words, wherever it is drawn. They never
 # repeat the refusal's own text, which names permissions and records by their
 # identifiers.
@@ -88,11 +86,6 @@ class PageDialog:
     title: str
     body: tuple[Body, ...]
     lede: str = ""
-    _: KW_ONLY
-
-    def __post_init__(self) -> None:
-        if not PAGE_DIALOG_ID.match(self.id):
-            raise ValueError(f"A dialog id is lowercase words joined by hyphens, not {self.id!r}.")
 
 
 class _Drawn(TypedDict, total=False):
