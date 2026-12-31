@@ -275,7 +275,7 @@ _SHOW_POPOVER = """() => {
 
 
 # Every value held to its lines let go of them, its row still closed.
-_RELEASE_EVERY_CELL = "() => document.querySelectorAll('[data-cut]').forEach((value) => delete value.dataset.cut)"
+_RELEASE_EVERY_CELL = "() => document.querySelectorAll('[data-lines]').forEach((value) => delete value.dataset.lines)"
 
 # Every row's toggle a reader is shown, pressed.
 _OPEN_EVERY_ROW = """() => document.querySelectorAll('main [data-row-toggle]').forEach((toggle) => {

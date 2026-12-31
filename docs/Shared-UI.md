@@ -770,13 +770,12 @@ end where it is longer; a line past the third waits for the open row, so a cell 
 you need first. In a narrow box a column on a line of its own is one of the three, a `key-col`
 before the rest. The row's presses are no line of it.
 
-- The browser cuts, and its cut shows the row's toggle, which releases it in place (`data-cut`,
-  cuts.css). No script measures anything.
+- The browser cuts (cuts.css). One observer only marks the rows it cut (`data-cut`), whose toggle
+  releases them in place, and lays nothing out.
 - A run of parts (`Cell(fit=True)`) shows as many as the lines hold and how many more there are,
   each whole on its line.
 - A figure, a date, a pill or a control is never cut: its column is as wide as it is.
-- A row's title and what is said after it (Notifications) share the three: the title takes two at
-  most, and what follows it the rest.
+- A row's title and what is said after it (Notifications) are one value.
 
 *Gate:* `cut and closed`.
 
@@ -930,8 +929,8 @@ as every table does. It reads, in order:
   reader. Under the title, it leads the line the phrase is on;
 - what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
   facts that answer its title (a version, a count, an error, when), never why its rule matters,
-  and nothing where the title says it all. At rest it takes the lines its title leaves of three, two at
-  most, and reads whole once its row opens, an approval's too. What a press
+  and nothing where the title says it all. At rest it takes the lines its title leaves of
+  three, and reads whole once its row opens, an approval's too. What a press
   would change, and all else its reader weighs, is in that open row, a labeled line each;
 - after the phrase, as its next words with no dot, once out of date, how old the reading it is drawn from is
   (`Finding.observed_at`). An out-of-date reading never asserts a live condition: its owner

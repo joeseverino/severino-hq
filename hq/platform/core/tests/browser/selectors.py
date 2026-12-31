@@ -185,14 +185,14 @@ _DECLARED = {
     # what the line draws to press, a refused press among them, never a link in
     # a panel one of them opens.
     "decision_controls": _S(
-        '.row-rest > .row-actions :is(a, button, [role="button"]):not([hidden], [popover] *)',
+        '.row-line > .row-actions :is(a, button, [role="button"]):not([hidden], [popover] *)',
         "partials/_row_actions.html",
     ),
     "decision_title": _S("[data-notification-title]", "partials/_notifications.html"),
     "decision_steps": _S(".step-list", "steps"),
     # What an item means, after its title.
     "decision_detail": _S(".row-gist", "partials/_notifications.html"),
-    "decision_actions": _S("[data-notification-row] .row-rest > .row-actions", "partials/_row_actions.html"),
+    "decision_actions": _S("[data-notification-row] .row-line > .row-actions", "partials/_row_actions.html"),
     # A list page's controls: its search, the button that opens a filter's
     # panel, the panel and a box in one, a toggle beside them, a heading that
     # sorts on the server, and the results they change: the rows, never the

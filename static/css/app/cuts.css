@@ -81,14 +81,11 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 /* A closed row takes three lines at most, at every width. Each line a cell
    says beneath its value takes one, and the value those they leave
    (`data-lines`, counted by table_layout), each a box cut at its last line;
-   opening the row releases it in place. A box that is cut has somewhere to
-   scroll, so its scroll timeline is active, and an active one shows the
-   row's toggle; one that holds all it says has none. With no script, all is
+   opening the row releases it in place. A row with a box cut (`data-cut`,
+   tables.js) shows its toggle, whose room is kept. With no script, all is
    whole. */
 /* A value that names several links has lines a target tall, and its links no padding, which would meet the line above or below where a name wraps; its margin takes back what its first and last lines gain, so it starts on the row's first line. */
 .cell-clamp:not(.row-detail *):has(a[href] ~ a[href]) { --above: calc((1.5em - var(--target-min)) / 2); --beneath: var(--above); line-height: var(--target-min); margin-block: var(--above); }
-@keyframes row-is-cut { from, to { visibility: visible; } }
-@keyframes one-line-left { from, to { --lines: 1; --break: break-all; } }
 [data-lines="3"] { --lines: 3; }
 [data-lines="2"] { --lines: 2; }
 [data-lines="1"] { --lines: 1; --break: break-all; }
@@ -100,61 +97,23 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 }
 @media (scripting: enabled) {
   /* Only what is pressed reaches past its lines, so only a box that holds it keeps room for it. */
-  [data-cut]:has(a[href], button, [tabindex], [data-hit]) { --head: round(up, calc((var(--target-min) - 1lh) / 2), 1px); }
-  :where(.data-table > tbody > tr:not(.row-detail, .is-expanded)) [data-cut] { display: -webkit-box; }
-  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-cut] {
+  [data-lines]:has(a[href], button, [tabindex], [data-hit]) { --head: round(up, calc((var(--target-min) - 1lh) / 2), 1px); }
+  :where(.data-table > tbody > tr:not(.row-detail, .is-expanded)) [data-lines] { display: -webkit-box; }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] {
     -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden; word-break: var(--break, normal);
     max-block-size: calc(var(--lines) * var(--step, 1lh) + 2 * var(--head, 0px) + 2px);
     padding-block: var(--head, 0px); margin-block: calc(var(--above, 0px) - var(--head, 0px)) calc(var(--beneath, 0px) - var(--head, 0px));
     clip-path: inset(0 0 1px); /* no edge of the line cut shows in its room */
   }
-  [data-cut] .found { display: inline; }
-  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-cut]:has(> .line-list) { --step: calc(1lh + var(--space-1)); }
-  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-cut]:has(> .line-list a[href]) { --step: var(--target-min); }
-  /* A row's line: what is said of a title takes the lines the title leaves. A copy of a title that never wraps overflows its box where the title is longer than a line, and the box's inline scroll timeline is active then. */
-  .data-table .row-line { timeline-scope: --title-wraps; }
-  .data-table .row-line > [data-title] { position: relative; scroll-timeline: var(--cut) block, --title-wraps inline; }
-  .data-table > tbody > tr:not(.is-expanded) .row-line > [data-title]::after { content: attr(data-title); position: absolute; inset-block-start: 0; visibility: hidden; block-size: 0; white-space: nowrap; }
-  .data-table .row-said { animation: one-line-left linear both; animation-timeline: --title-wraps; }
+  [data-lines] .found { display: inline; }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines]:has(> .line-list) { --step: calc(1lh + var(--space-1)); }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines]:has(> .line-list a[href]) { --step: var(--target-min); }
   /* What is hit past a mark's edge is no more of the text to scroll to. */
-  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-cut] :is(.pill, [data-hit])::after { inset-block: calc(50% - var(--target-min) / 2); }
-  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-cut] :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { inset-block-start: min(0px, calc(1.2em - var(--target-min))); }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] :is(.pill, [data-hit])::after { inset-block: calc(50% - var(--target-min) / 2); }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { inset-block-start: min(0px, calc(1.2em - var(--target-min))); }
   /* A run's part is whole on its line, or cut at its end where it is longer. */
-  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-cut] .line-list > li:not(.line-rest) { white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; max-inline-size: calc(100% + var(--dot-gap)); }
-  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-cut] .line-list > li + li:not(.line-rest) { margin-inline-start: calc(-1 * var(--dot-gap)); padding-inline-start: var(--dot-gap); }
-  [data-cut] { scroll-timeline-name: var(--cut); }
-  [data-cut="1"] { --cut: --cut-1; }
-  [data-cut="2"] { --cut: --cut-2; }
-  [data-cut="3"] { --cut: --cut-3; }
-  [data-cut="4"] { --cut: --cut-4; }
-  [data-cut="5"] { --cut: --cut-5; }
-  [data-cut="6"] { --cut: --cut-6; }
-  [data-cut="7"] { --cut: --cut-7; }
-  [data-cut="8"] { --cut: --cut-8; }
-  [data-cut="9"] { --cut: --cut-9; }
-  [data-cut="10"] { --cut: --cut-10; }
-  [data-cut="11"] { --cut: --cut-11; }
-  [data-cut="12"] { --cut: --cut-12; }
-  [data-cut="13"] { --cut: --cut-13; }
-  [data-cut="14"] { --cut: --cut-14; }
-  [data-cut="15"] { --cut: --cut-15; }
-  [data-cut="16"] { --cut: --cut-16; }
-  [data-cut="17"] { --cut: --cut-17; }
-  [data-cut="18"] { --cut: --cut-18; }
-  [data-cut="19"] { --cut: --cut-19; }
-  [data-cut="20"] { --cut: --cut-20; }
-  [data-cut="21"] { --cut: --cut-21; }
-  [data-cut="22"] { --cut: --cut-22; }
-  [data-cut="23"] { --cut: --cut-23; }
-  [data-cut="24"] { --cut: --cut-24; }
-  .data-table > tbody > tr { timeline-scope: --cut-1, --cut-2, --cut-3, --cut-4; }
-  .data-table > tbody > tr .row-expand { animation: row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both; animation-timeline: --cut-1, --cut-2, --cut-3, --cut-4; }
-  .data-table > tbody > tr[data-cuts="7"] { timeline-scope: --cut-1, --cut-2, --cut-3, --cut-4, --cut-5, --cut-6, --cut-7; }
-  .data-table > tbody > tr[data-cuts="7"] .row-expand { animation: row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both; animation-timeline: --cut-1, --cut-2, --cut-3, --cut-4, --cut-5, --cut-6, --cut-7; }
-  .data-table > tbody > tr[data-cuts="10"] { timeline-scope: --cut-1, --cut-2, --cut-3, --cut-4, --cut-5, --cut-6, --cut-7, --cut-8, --cut-9, --cut-10; }
-  .data-table > tbody > tr[data-cuts="10"] .row-expand { animation: row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both; animation-timeline: --cut-1, --cut-2, --cut-3, --cut-4, --cut-5, --cut-6, --cut-7, --cut-8, --cut-9, --cut-10; }
-  .data-table > tbody > tr[data-cuts="24"] { timeline-scope: --cut-1, --cut-2, --cut-3, --cut-4, --cut-5, --cut-6, --cut-7, --cut-8, --cut-9, --cut-10, --cut-11, --cut-12, --cut-13, --cut-14, --cut-15, --cut-16, --cut-17, --cut-18, --cut-19, --cut-20, --cut-21, --cut-22, --cut-23, --cut-24; }
-  .data-table > tbody > tr[data-cuts="24"] .row-expand { animation: row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both, row-is-cut linear both; animation-timeline: --cut-1, --cut-2, --cut-3, --cut-4, --cut-5, --cut-6, --cut-7, --cut-8, --cut-9, --cut-10, --cut-11, --cut-12, --cut-13, --cut-14, --cut-15, --cut-16, --cut-17, --cut-18, --cut-19, --cut-20, --cut-21, --cut-22, --cut-23, --cut-24; }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] .line-list > li:not(.line-rest) { white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; max-inline-size: calc(100% + var(--dot-gap)); }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] .line-list > li + li:not(.line-rest) { margin-inline-start: calc(-1 * var(--dot-gap)); padding-inline-start: var(--dot-gap); }
 }
 /* A box that is cut cuts the words it holds (`status-words`), never itself, since an inline box that cuts takes its bottom edge as its baseline. */
 .tag { display: inline-flex; max-inline-size: 100%; }

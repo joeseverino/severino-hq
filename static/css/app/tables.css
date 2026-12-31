@@ -216,27 +216,27 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table td.row-actions:not(:has(> *)) { padding-inline: 0; }
 /* A row's line (`row-line`) is its title and the rest of the row (`row-rest`): who asked, its mark (how its step stands, an urgency's pill), its quiet words, and its presses at the end. Each is a box of its own on the one line, which breaks before the first that does not fit; so a mark wraps under the title whole rather than sit inside a wrapped link's box, where it would be no target of its own ("small targets"). Its lines stand the same gap apart in every row: a control's rise, which presses take out of the line they are on, and the room a title under a target's height keeps from the press beneath it. */
 .data-table .row-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: calc(var(--control-rise) + (var(--target-min) - 1lh) / 2 + 1px) var(--space-3); }
-.data-table .row-rest { display: contents; }
 /* A box of the line gives way to the line's width, so a word longer than it (a test's id, a path) breaks inside the box: a flex item is otherwise never narrower than its longest word. */
-.data-table :is(.row-line, .row-rest) > * { min-inline-size: 0; }
+.data-table .row-line > * { min-inline-size: 0; }
 /* Its title is the one bold part of it, a name in it no bolder. */
-.data-table .row-line > :first-child, .data-table .row-line > :first-child strong { font-weight: 600; }
+.data-table .row-line > .cell-clamp > :not(.row-said) { font-weight: 600; }
+.data-table .row-line > .cell-clamp > :not(.row-said, a) { color: var(--ink); }
 /* A mark wrapped under its title stands the whole line gap below it, its pill's lift (below) undone above it, so the area it is hit through (page.css) clears the title's. */
 .data-table .row-said > .is-mark { margin-block-start: 0; }
 /* The presses are as tall on the line as a word, their rise taken from the row's pad as a cell of controls takes it, so a row holding them is as tall as a row of words, and are centered on what stands beside them. They wrap between them only where a line is too narrow for them all. */
-.data-table .row-rest > .row-actions {
+.data-table .row-line > .row-actions {
   display: flex; flex-wrap: wrap; align-self: start; gap: var(--space-2) var(--space-4);
   margin-inline-start: auto; margin-block: calc(-1 * var(--control-rise)); white-space: nowrap;
 }
 .data-table:not(:has(> thead)) > tbody:first-of-type > tr:first-child:has(> [data-kind="name"] > .row-line .row-actions > *) > [data-kind="name"] { --row-content-start: calc(var(--row-pad) + var(--control-rise)); padding-block-start: var(--row-content-start); }
 .data-table > tbody:last-of-type > tr:nth-last-child(1 of :not([data-row-detail])):has(> [data-kind="name"] > .row-line .row-actions > *) > [data-kind="name"] { padding-block-end: calc(var(--row-pad) + var(--control-rise)); }
-/* What a row means (`row-gist`) wraps, to two lines until its row is opened (cuts.css): it asks a readable run of words, or its own length where that is less, and takes the room its line leaves up to that length. It stands at the line's top, never on its baseline: a name in it that wraps is an inline block, whose baseline is its last line in an engine without `baseline-source` (WebKit). */
-.data-table .row-said { color: var(--muted); flex: 1 1 var(--row-words); max-inline-size: max-content; align-self: start; word-spacing: calc(var(--space-3) - 0.28em); }
-.data-table .row-said > * { word-spacing: normal; }
-/* In a narrow box the rest of a row is one box that asks its whole length, so it stands beside the title only where all of it fits there, and otherwise under it, from the title's edge. Its words are one run of text there, spaced as the line's boxes are, so a long phrase starts beside its mark and wraps back to that edge, and a short run shares its line with the presses. */
+/* What a row says is one box beside its presses, cut at its last line (cuts.css): its title, then what is said of it (`row-said`), quiet, spaced as the line's boxes are. It asks a readable run of words. */
+.data-table .row-line > .cell-clamp { flex: 1 1 var(--row-words); color: var(--muted); word-spacing: calc(var(--space-3) - 0.28em); }
+.data-table :is(.row-line > .cell-clamp > :not(.row-said), .row-said > *) { word-spacing: normal; }
+/* In a narrow box what is said starts a line of its own, and the presses stand beside the words only where all of them fit. */
 @container table-region (width < 36rem) {
-  .data-table .row-rest { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: baseline; gap: inherit; }
-  .data-table .row-said { flex: 0 1 auto; }
+  .data-table .row-line > .cell-clamp { flex-basis: auto; }
+  .data-table .row-said { display: block; }
   /* Its presses rise into the row's pad, so it keeps a wide box's. */
   .data-table[data-controls-per-row] > tbody { --row-pad: var(--space-4); }
 }
@@ -392,9 +392,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 
 /* A row and the line beneath it say whether they hold something back at this width (`--holds`): always (`data-below`, table_layout: a part the row never shows, a block or buttons moved to its open line; or its editor, open), or where a column of it has left (above). There the row offers its toggle and, open, joins its line with no rule between them, so a row opened narrow and widened offers no toggle that opens nothing. */
 .data-table > tbody > tr:is([data-below], .is-expanded:has(+ .row-detail > td > .row-editor), .row-detail:has(> td > :not(.row-columns), > td > .row-columns > :not([data-drop]:not([data-holds])))) { --holds: line; }
-/* A row whose words are cut shows it too (cuts.css). */
 .data-table .row-expand { display: grid; visibility: hidden; }
-.data-table > tbody > tr.is-expanded .row-expand { visibility: visible; }
+.data-table > tbody > tr:is(.is-expanded, [data-cut]) .row-expand { visibility: visible; }
 @container style(--holds: line) {
   .data-table .row-expand { visibility: visible; }
 }

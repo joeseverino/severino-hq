@@ -49,11 +49,9 @@ FONTS_READY = "() => document.fonts.ready.then(() => document.fonts.status)"
 
 # Colors transition between palettes, so contrast is measured after the
 # transition ends. A color finished on a box starts the transition of what
-# inherits it (WebKit), so they are finished until none is left. One on a
-# scroll timeline has no end to be brought to.
+# inherits it (WebKit), so they are finished until none is left.
 FINISH_TRANSITIONS = f"""() => {{
-  const moving = () => {_MOTIONS}
-    .filter((motion) => motion.timeline === document.timeline && motion.playState !== 'finished');
+  const moving = () => {_MOTIONS}.filter((motion) => motion.playState !== 'finished');
   for (let left = moving(); left.length; left = moving()) {{
     left.forEach((motion) => {{ try {{ motion.finish(); }} catch {{ motion.cancel(); }} }});
   }}

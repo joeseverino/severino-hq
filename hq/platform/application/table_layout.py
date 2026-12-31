@@ -18,10 +18,8 @@ from typing import Any
 # empty value's own mark.
 SAYS_NOTHING = re.compile(r"[\s\u2013\u2014-]*")
 # The lines a closed row takes at most, at any width: a value longer than its
-# share is cut (`data-cut`, cuts.css), whole where its row opens.
+# share is cut (`data-lines`, cuts.css), whole where its row opens.
 LINES = 3
-# How many boxes of a row can be cut, by which the sheet lists what its toggle listens to (cuts.css).
-CUTS = (4, 7, 10, 24)
 # The characters of the longest identifier that stands beside other columns in
 # a narrow box: an address and its port, a host, a mailbox or a project's name
 # is no longer.
@@ -320,10 +318,9 @@ def _mark_cells(
 
 
 def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], keys: set[int]) -> None:
-    """Each value that can be cut is numbered, so its row's toggle shows where
-    one is (cuts.css), and takes the lines the others leave it. A column on a
-    line of its own past the row's last waits for the open row, one that is
-    no key first."""
+    """Each value that can be cut takes the lines the others leave it. A column
+    on a line of its own past the row's last waits for the open row, one that
+    is no key first."""
 
     apart = sorted(
         (at for at, cell in _placed(row) if at in lined and not cell.says_nothing), key=lambda at: at not in keys
@@ -334,24 +331,17 @@ def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], key
             cell.holds.add("narrow-more")
     cells = [(at, cell) for at, cell in _placed(row) if cell.line or _wraps(cell, _kind_at(at, kinds, named))]
     beneath = min(LINES - 1, len(apart))
-    number = 0
     for at, cell in cells:
-        # A row's line is two: its title, and what is said of it.
-        boxes = (True, True) if cell.line else cell.boxes
+        boxes = (True,) if cell.line else cell.boxes
         cell.held = any(boxes)
         cell.room = 1 if at in lined else LINES - beneath if at == named else LINES
         if not cell.line and cell.beneath[1] >= cell.room:
             cell.holds.add("narrow-more")
         wide, narrow = (max(1, room - said) for room, said in zip((LINES, cell.room), cell.beneath, strict=True))
         for place, words in enumerate(boxes):
-            number += words
-            lines, less = (LINES - 1, LINES - 1) if cell.line else (1, 1) if place else (wide, narrow)
-            said = f' data-cut="{number}" data-lines="{lines}"' if words else ""
+            lines, less = (1, 1) if place else (wide, narrow)
+            said = f' data-lines="{lines}"' if words else ""
             cell.cuts.append(said + (f' data-lines-narrow="{less}"' if words and less != lines else ""))
-    if number > CUTS[-1]:
-        raise ValueError(f"A row's toggle hears {CUTS[-1]} values at most, not {number}.")
-    if number > CUTS[0]:
-        row.marks.append(f' data-cuts="{next(size for size in CUTS if size >= number)}"')
 
 
 def _name(row: RowFacts, kinds: dict[int, str], named: int) -> None:

@@ -706,23 +706,17 @@ def _content(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeStri
 
 
 def _line(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString:
-    """A row's line: its title and what takes no room beside it (a mark only a
-    screen reader is told, a closed panel), then one box (`row-rest`) of the
-    rest of what the row says (`row-said`) and, ending it, its presses, so no
-    word of the row is drawn after a press."""
+    """A row's line: one box of all it says, its title and what takes no room
+    beside it (a mark only a screen reader is told, a closed panel), then the
+    rest (`row-said`); then its presses, so no word is drawn after a press."""
 
     value = cell.cell
     beside, rest = [value_html(value, cell, drawing, beside=tuple(value.parts))], list[SafeString]()
     for part in value.parts:
         unseen = part.says_nothing or (part.status and "visually-hidden" in part.status.options.get("css", ""))
         (beside if unseen else rest).append(value_html(part, cell, drawing, own=False, later=True))
-    title, said = map(mark_safe, cell.facts.cuts)
-    words = format_html(' data-title="{}"', _words(value))
-    line = [safe('<div class="cell-clamp"', title, words, ">", " ".join(beside), "</div>")]
     if rest:
-        rest = [safe('<div class="row-said"', said, ">", " ".join(rest), "</div>")]
-    if presses:
-        rest.append(safe('<span class="row-actions">', presses, "</span>"))
-    if rest:
-        line.append(safe('<div class="row-rest">', " ".join(rest), "</div>"))
-    return safe('<div class="row-line">', " ".join(line), "</div>")
+        beside.append(safe('<span class="row-said">', " ".join(rest), "</span>"))
+    said = safe('<div class="cell-clamp"', mark_safe(*cell.facts.cuts), ">", " ".join(beside), "</div>")  # noqa: S308 - the layout's own attributes
+    ends = safe('<span class="row-actions">', presses, "</span>") if presses else ""
+    return safe('<div class="row-line">', said, ends, "</div>")
