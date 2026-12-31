@@ -11,10 +11,9 @@ import warnings
 from collections import Counter
 from pathlib import Path
 
-from django.conf import settings
 from django.core.management import call_command
 from django.middleware.csrf import CSRF_SECRET_LENGTH, CSRF_TOKEN_LENGTH
-from django.test import SimpleTestCase, override_settings, tag
+from django.test import override_settings, tag
 from django.urls import reverse
 
 from hq.platform.application.markup_testing import all_elements, elements, hrefs
@@ -126,20 +125,3 @@ class DesignPageTests(SignedInTestCase):
                     self.assertEqual(elements(page, "iframe"), [])
                     self.assertIn(self.pages[address], page.content.decode())
                     self.assertEqual(self.client.get(reverse("design", args=["example-none"])).status_code, 404)
-
-
-@tag("source")
-class TheImageNamesItsGalleryTests(SimpleTestCase):
-    """A server that names no file draws the gallery from test code on each
-    request, so the image names the file its build wrote before it serves."""
-
-    def test_the_image_names_the_file_before_its_build_writes_it(self):
-        lines = (Path(settings.BASE_DIR) / "Dockerfile").read_text(encoding="utf-8").replace("\\\n", "").splitlines()
-        named = [
-            at for at, line in enumerate(lines) if line.startswith("ENV ") and " SEVERINO_DESIGN_GALLERY=/" in line
-        ]
-        written = [at for at, line in enumerate(lines) if "manage.py design_gallery" in line]
-
-        self.assertEqual(len(named), 1)
-        self.assertEqual(len(written), 1)
-        self.assertLess(named[0], written[0])

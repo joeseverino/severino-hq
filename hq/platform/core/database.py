@@ -34,10 +34,7 @@ def optimize(using: str = DEFAULT_DB_ALIAS) -> None:
     lock.
     """
 
-    connection = connections[using]
-    if connection.vendor != "sqlite":
-        return
-    with connection.cursor() as cursor:
+    with connections[using].cursor() as cursor:
         cursor.execute(OPTIMIZE)
 
 

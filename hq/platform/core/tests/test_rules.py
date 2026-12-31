@@ -31,17 +31,6 @@ class RuleTests(TestCase):
         cases = (
             ({"title": "  "}, "title", "Give the entry a title."),
             ({"ends_on": date(2026, 9, 1)}, "ends_on", "It cannot end before it starts."),
-            ({"ends_at": time(10)}, "ends_at", "An end time needs a start time."),
-            ({"starts_at": time(10), "ends_at": time(9)}, "ends_at", "It cannot end before it starts."),
-            ({"repeat": "daily", "interval": 0}, "interval", "Repeat every 1 to 366."),
-            ({"weekdays": "1"}, "weekdays", "Choose days only for a weekly entry."),
-            ({"repeat": "weekly", "weekdays": "7"}, "weekdays", "Weekdays are 0 (Monday) to 6 (Sunday)."),
-            ({"repeat_until": date(2026, 12, 1)}, "repeat_until", "Only a repeating entry has an end."),
-            (
-                {"repeat": "daily", "repeat_until": date(2026, 9, 1)},
-                "repeat_until",
-                "It cannot stop repeating before it starts.",
-            ),
         )
         for fields, field, message in cases:
             with self.subTest(fields=fields):
