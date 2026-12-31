@@ -106,26 +106,26 @@ CUT_WHEN_OPEN = (
 
 # A row offers its toggle only where opening it shows something: an open row
 # whose toggle stands over a line with nothing drawn is a chevron that does
-# nothing, unless the row itself grows as it opens, a value of it let go of its
-# lines in place (cuts.css). A group's toggle opens the rows under it, so its line may hold nothing.
+# nothing, unless the row, closed again, cuts a value it let go of in place
+# (cuts.css). A group's toggle opens the rows under it, so its line may hold nothing.
 OPENS_NOTHING = (
-    "() => {"
+    "async (unseen) => {"
     + DESCRIBE
+    + CUTS
     + """
-  const found = [];
-  for (const row of document.querySelectorAll('main table > tbody > tr.is-expanded:not(:has([data-fold-toggle]))')) {
+  const toggle = (row) => row.querySelector('[data-row-toggle]');
+  const bare = [...document.querySelectorAll('main table > tbody > tr.is-expanded:not(:has([data-fold-toggle]))')].filter((row) => {
     const line = row.nextElementSibling;
-    if (!row.querySelector('[data-row-toggle]')?.checkVisibility({visibilityProperty: true}) || row.closest('details:not([open])') || !line?.matches('.row-detail')) continue;
-    const drawn = [...line.querySelectorAll(':scope > td *')]
-      .some((part) => part.checkVisibility() && part.getClientRects().length && box(part).height > 0);
-    if (drawn) continue;
-    const open = box(row).height;
-    row.classList.remove('is-expanded');
-    const closed = box(row).height;
-    row.classList.add('is-expanded');
-    if (open <= closed) found.push(`${describe(row)} opens a line with nothing drawn`);
-  }
-  return found;
+    return toggle(row)?.checkVisibility({visibilityProperty: true}) && !row.closest('details:not([open])') && line?.matches('.row-detail')
+      && ![...line.querySelectorAll(':scope > td *')].some((part) => part.checkVisibility() && part.getClientRects().length && box(part).height > 0);
+  });
+  if (!bare.length) return [];
+  // A row opened in a narrower box may hold nothing back in this one, which closing it asks (tables.js).
+  bare.forEach((row) => toggle(row).click());
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const found = bare.filter((row) => toggle(row).checkVisibility({visibilityProperty: true}) && ![...row.cells].some((cell) => cutsIn(cell, unseen).length));
+  bare.forEach((row) => toggle(row).click());
+  return found.map((row) => `${describe(row)} opens a line with nothing drawn`);
 }"""
 )
 
@@ -367,7 +367,7 @@ CHECKS = {
         ),
     ),
     "opens nothing": Check(
-        OPENS_NOTHING,
+        (OPENS_NOTHING, SELECTORS["unseen"]),
         table=True,
         reader_sees="a row's toggle that opens nothing",
         # In a narrow box an open row that holds a clamp shows its value whole

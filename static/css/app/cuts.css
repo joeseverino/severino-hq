@@ -111,6 +111,8 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
   /* What is hit past a mark's edge is no more of the text to scroll to. */
   .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] :is(.pill, [data-hit])::after { inset-block: calc(50% - var(--target-min) / 2); }
   .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { inset-block-start: min(0px, calc(1.2em - var(--target-min))); }
+  /* A tag is one line, cut at its end where it is longer. */
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] .tag > .status-words { white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
   /* A run's part is whole on its line, or cut at its end where it is longer. */
   .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] .line-list > li:not(.line-rest) { white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; max-inline-size: calc(100% + var(--dot-gap)); }
   .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] .line-list > li + li:not(.line-rest) { margin-inline-start: calc(-1 * var(--dot-gap)); padding-inline-start: var(--dot-gap); }
