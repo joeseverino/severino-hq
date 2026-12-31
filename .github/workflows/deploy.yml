@@ -5,26 +5,30 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Deploy {0} to 
 # Production, and nothing else. Started by a merge to main, or by a person, to
 # redeploy or roll back: choose "Run workflow" and give it the commit.
 #
-#   Sign     signs the images the merged pull request built and tested, or
-#            fails where none proved this commit's tree (compose.yml). A commit
-#            deployed again has its signed images already
-#   Resolve  finds the signed image for the commit, and records a deployment
-#            of that commit to the production environment
-#   Rehearse on the self-hosted runner, before anyone is asked: the installed
-#            hq-host starts the image on a copy of production's data, and the
-#            run's page says what it found. A failed one still asks
-#   Approve  waits for a person. A newer release takes its place in the wait
-#   Deploy   on the self-hosted runner, once approved: hands the image to
-#            root's hq-host, which verifies its signature, refuses one that
-#            drops an extension, recreates, waits for health, rolls back if
-#            it fails
-#   Report   sets the deployment's status to the outcome deploy/outcomes.json
-#            declares for the deploy's exit: live, refused, not deployed, a
-#            rollback that failed, interrupted after hq-host began, or not
-#            approved
-#   Worker   once a release is live, deploys the inbound-events Worker from
-#            the commit production runs, so the Worker never serves routes
-#            production lacks and a rollback takes it back
+#   Sign                signs the images the merged pull request built and
+#                       tested, or fails where none proved this commit's tree
+#                       (compose.yml). A commit deployed again has its signed
+#                       images already
+#   Find the image      finds the signed image for the commit, and records a
+#                       deployment of that commit to the production environment
+#   Rehearse            on the self-hosted runner, before anyone is asked: the
+#                       installed hq-host starts the image on a copy of
+#                       production's data, and the run's page says what it
+#                       found. A failed one still asks
+#   Approve             waits for a person. A newer release takes its place in
+#                       the wait
+#   Deploy              on the self-hosted runner, once approved: hands the
+#                       image to root's hq-host, which verifies its signature,
+#                       refuses one that drops an extension, recreates, waits
+#                       for health, rolls back if it fails
+#   Record the outcome  sets the deployment's status to the outcome
+#                       deploy/outcomes.json declares for the deploy's exit:
+#                       live, refused, not deployed, a rollback that failed,
+#                       interrupted after hq-host began, or not approved
+#   Events Worker       once a release is live, deploys the inbound-events
+#                       Worker from the commit production runs, so the Worker
+#                       never serves routes production lacks and a rollback
+#                       takes it back
 #
 # The deployment is GitHub's own record of where a commit stands: on the
 # commit, the merged pull request and the environment's page. It is created
@@ -237,7 +241,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     # The environment's reviewers hold this job; the deployment it would
-    # record is Resolve's.
+    # record is Find the image's.
     environment:
       name: production
       deployment: false
@@ -432,7 +436,7 @@ jobs:
   worker:
     name: Events Worker
     needs: report
-    # Only a release now live moves what production runs. Report's own success
+    # Only a release now live moves what production runs. That job's own success
     # is what counts, since it runs whatever became of the deploy's job.
     if: always() && needs.report.result == 'success' && needs.report.outputs.production == 'release'
     runs-on: ubuntu-26.04

@@ -107,13 +107,11 @@ Deploy refuses it. Revert the change instead, which composes the tree that
 leaves. Going back needs the run's approval, or a person at a terminal on the
 host ([What a host installs](Security.md#what-a-host-installs)).
 
-A newer push to `main` cancels the run of the one before it, a composition under
-way included. That loses nothing: the newer tree holds the older one's change,
-and its release carries both. The older commit then has no composition and no
-deployment. GitHub marks its run *cancelled*, and HQ shows the newer one's,
-never a failure. Once composed, a release that waits for approval is not
-cancelled by a merge but by the newer release's own wait
-([Releasing a deploy](#releasing-a-deploy)).
+A merge cancels no earlier one's run. Each release is signed and recorded, and
+one that still waits for approval gives its place to a newer release's own wait
+([Releasing a deploy](#releasing-a-deploy)). That loses nothing: the newer tree
+holds the older one's change. The older deployment ends as not approved or
+superseded, which is never a failure.
 
 Migrations run in a release phase. Every start of the web unit (a deploy's
 restart, a boot, the first start on an empty volume) runs `manage.py release` in
@@ -226,7 +224,8 @@ GitHub's own records say it:
 A deployment's outcome is the one `deploy/outcomes.json` declares for
 `hq-host deploy`'s exit status, each with its state, description and what
 production runs after it. hq-host's statuses are generated from that file and
-Report reads it, so it is the one place an outcome changes.
+the run's Record the outcome job reads it, so it is the one place an outcome
+changes.
 
 | Outcome | When | Production runs |
 | --- | --- | --- |
