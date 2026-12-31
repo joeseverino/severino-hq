@@ -216,8 +216,10 @@ SMALL_TARGETS = (
       // Clipped wholly away by a box around it (the parts a cell's run has
       // no room for): no pointer reaches it until what holds it shows it.
       if (clippedAway(el, drawn)) continue;
-      if (covered(el, drawn)) {
-        const over = document.elementFromPoint((drawn.left + drawn.right) / 2, (drawn.top + drawn.bottom) / 2);
+      // One cut at its line's end is pressed where it shows, not where its words would run to.
+      const seen = painted(el, drawn) ?? drawn;
+      if (covered(el, seen)) {
+        const over = document.elementFromPoint((seen.left + seen.right) / 2, (seen.top + seen.bottom) / 2);
         const pin = pinnedOf(over);
         const why = pin ? unclear(el, drawn, pin) : 'which takes its press';
         if (!why) {
