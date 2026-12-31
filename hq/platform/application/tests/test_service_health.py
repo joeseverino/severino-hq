@@ -4,7 +4,7 @@ from datetime import timedelta
 from ipaddress import ip_network
 from unittest import mock
 
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource
@@ -16,6 +16,7 @@ from .. import readings
 from ..projection import projection_scope
 from ..service_context import missing_facets, walked
 from ..service_declarations import _aliases
+from ..service_list import listed_service
 from ..services import find_service
 
 
@@ -92,6 +93,10 @@ class ServiceHealthTests(TestCase):
         says("No container", "attention")
         running("app", 8080)
         says("Up", "good")
+        # HQ, which nothing declares or read, answered this.
+        with override_settings(SEVERINO_SITE_HOST="hq.example.com"), projection_scope():
+            own = listed_service("hq.example.com")
+            self.assertEqual((own.is_hq, own.health.label), (True, "Up"))
 
     def test_a_name_only_a_route_hq_reads_serves_is_a_service_on_its_container(self):
         """Its route is in a server's own files, so no declaration of HQ's names it."""

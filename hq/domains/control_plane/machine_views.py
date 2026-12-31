@@ -425,14 +425,13 @@ class MachineDetailView(RecordPageMixin, TemplateView):
                 shown = "off" if dashboard_machine_selected(declared) else "on"
                 actions.append(PageAction.of(Press(DASHBOARD_MACHINE, declared.key, variant=shown)))
         else:
-            # Seeded with the name and addresses HQ knows, and back here after
-            # saving. What it adds is what HQ cannot read: a role, and a place on the dashboard.
+            # Seeded with the name and addresses HQ knows. What it adds is what HQ cannot read: a role, and a place on the dashboard.
             seed: dict[str, str | tuple[str, ...]] = {"name": record["name"], "addresses": tuple(record["addresses"])}
             actions = [
                 PageAction.of(
                     Press(
                         CREATE_CAPABILITY,
-                        given={"kind": MACHINE_KIND, **seed, "next": record["url"]},
+                        given={"kind": MACHINE_KIND, **seed},
                         variant=MACHINE_DETAILS,
                     )
                 ),

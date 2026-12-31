@@ -428,3 +428,45 @@ class SafeNextTests(SimpleTestCase):
                 request = make("/", {"next": next_}, secure=asked.get("secure", False))
                 gone = safe_next(request, fallback="/fallback/", scope=asked.get("scope", ""))
                 self.assertEqual(gone, next_ if honored else "/fallback/")
+
+    def test_the_page_a_form_was_opened_from(self):
+        from hq.platform.application.security import opened_from
+
+        form, other, page = "/expenses/new/", "/projects/new/", "/projects/?page=2"
+        for why, referer, back, asked in (
+            ("a page", page, page, {}),
+            ("another site", "https://example.net/projects/", "", {}),
+            ("an address of another host once its own is cut", "http://testserver//example.net/", "", {}),
+            ("the form itself, reloaded or opened from its own link", form, "", {}),
+            ("the form itself, which says where it was opened from", f"{form}?next=/projects/", "/projects/", {}),
+            ("another form, which it would lead round to", other, "", {}),
+            ("another form, which says where it was opened from", f"{other}?next=/projects/", "/projects/", {}),
+            ("what its address says first", "/projects/", "/", {"next": "/"}),
+            ("another form its address names", "/projects/", other, {"next": other}),
+            ("a page whose form shows it again", "/agents/", "/agents/", {}),
+            ("a record that is gone", "/expenses/7/", "", {"gone": ["/expenses/7/"]}),
+            ("a page of a record that is gone", "/expenses/7/history/", "", {"gone": ["/expenses/7/"]}),
+            ("the page of a record beside it", "/expenses/70/", "/expenses/70/", {"gone": ["/expenses/7/"]}),
+            ("the part of its page a Referer drops", page, f"{page}#list", {"home": "/projects/#list"}),
+            ("the page it is drawn on", "/projects/", form, {"home": form}),
+        ):
+            with self.subTest(why):
+                sent = {"next": asked["next"]} if "next" in asked else {}
+                referer = referer if "//" in referer else f"http://testserver{referer}"
+                request = RequestFactory().get(form, sent, headers={"referer": referer})
+                self.assertEqual(opened_from(request, asked.get("home", ""), gone=asked.get("gone", ())), back)
+
+    def test_a_form_page_says_where_it_was_opened_from_in_each_address_of_a_form(self):
+        from hq.platform.application.security import as_opened
+
+        form, other, page = "/expenses/new/", "/projects/new/", "/projects/"
+        for at, address, links in (
+            (form, "", f"{form}?next=%2Fprojects%2F"),
+            (form, other, f"{other}?next=%2Fprojects%2F"),
+            (form, f"{other}?next=/", f"{other}?next=/"),
+            (form, page, page),
+            ("/expenses/", other, other),
+        ):
+            with self.subTest(at=at, address=address):
+                request = RequestFactory().get(at, headers={"referer": f"http://testserver{page}"})
+                self.assertEqual(as_opened(request, address), links)

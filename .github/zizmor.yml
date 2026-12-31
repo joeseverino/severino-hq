@@ -3,7 +3,10 @@
 # confined to a step is ignored by a comment on that step's line instead.
 rules:
   # actions/cache saves on every run; a job that saves uses
-  # actions/cache/save, and a pull request's CI only restores (cache-mode).
+  # actions/cache/save, and a pull request's CI only restores. Under
+  # `cache-mode: read` its v6.1.0 still packs the whole cache before GitHub
+  # refuses it, with a warning on the run: @actions/cache reads the mode first
+  # from 6.2.0, and a release that carries it lifts this ban.
   # cosign, Trivy and gitleaks are the releases mise.lock records, never
   # their vendors' actions: the host verifies with that cosign, and a
   # signature made by another can disagree with it.

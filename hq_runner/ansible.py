@@ -2,7 +2,7 @@
 argument spec as ``ansible-doc`` reads it. Every argument is fixed here or
 comes from the bound run (``claim.bind``), so no claim or project adds an
 option, a configuration file or a login. How a run is confined:
-docs/Architecture.md, "The automation worker".
+docs/Playbooks.md, "The worker and its logins".
 """
 
 import json

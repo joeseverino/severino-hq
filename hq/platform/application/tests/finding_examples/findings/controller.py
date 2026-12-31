@@ -451,8 +451,8 @@ EXAMPLES = (
             # One its renewal explains, and one its deploy does, each said beneath that while it stands.
             replace(expiring(5, EXPIRING), raises=offering(on(NAMED, EXPIRED))),
             replace(
-                delivery_findings.FAILED,
-                given=lambda: (delivery_findings.FAILED.given(), reconciled()),
+                delivery_findings.UNSIGNED,
+                given=lambda: (delivery_findings.UNSIGNED.given(), reconciled()),
                 raises=(on("HQ deploys", "example.alpha: bbbbbbb is pinned, production still runs aaaaaaa"),),
             ),
             # Beneath the finding of the place that could not be reached, or of the unit that failed.

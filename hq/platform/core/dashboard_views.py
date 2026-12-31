@@ -38,7 +38,7 @@ from hq.platform.application.request.path import request_path
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, web_principal
 from hq.platform.application.short_lists import short_list
-from hq.platform.application.tables import Cell, Piece, Row, quiet
+from hq.platform.application.tables import Cell, Piece, Row
 from hq.platform.application.tone import Tone
 from hq.platform.application.url_query import with_query
 from hq.platform.application.visit_refresh import worth_asking
@@ -94,7 +94,7 @@ class DashboardLinkChoiceView(PageMixin, CapabilityCommandMixin, FormView):
         return {**super().payload(form), "kind": DASHBOARD_LINK}
 
     @override
-    def get_success_url(self) -> str:
+    def home(self) -> str:
         return reverse("dashboard") + "#links"
 
     @override
@@ -186,7 +186,7 @@ class DashboardView(PageMixin, TemplateView):
                     (Cell(step.label, muted=True), Cell.toned("Done", Tone.GOOD))
                     if step.done
                     else Row(
-                        (Cell(step.label, lines=quiet(step.why)),),
+                        (Cell(step.label).beside(step.why),),
                         actions=(PageAction("Open", step.url, title=step.label),),
                     )
                     for step in getting_started.steps(self.principal)
@@ -267,7 +267,7 @@ def _more_sections() -> tuple[Row, ...]:
         return ()
     more = PageAction("Choose", f"{reverse('hq_self')}#hq-sections", title="Optional sections")
     named = f"Enable {get_text_list(off, 'or')} to add its pages to the menu."
-    return (Row((Cell("Optional sections", lines=quiet(named)),), actions=(more,)),)
+    return (Row((Cell("Optional sections").beside(named),), actions=(more,)),)
 
 
 def _asked(form: BaseForm) -> Form:

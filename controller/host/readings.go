@@ -281,7 +281,8 @@ func (c *Controller) tailnetDevices(ctx context.Context) ([]runtime.TailscaleDev
 }
 
 // renderStatus is each renderer's account of itself, a record for each: one
-// that left no document it can be read from is a finding in HQ.
+// that left no document it can be read from is a finding in HQ. Only root writes
+// a document, and HQ decides nothing by one but which findings to raise.
 func (c *Controller) renderStatus(context.Context) ([]runtime.HostRenderStatusRecord, error) {
 	found := make([]runtime.HostRenderStatusRecord, 0, len(Renderers))
 	for _, renderer := range Renderers {

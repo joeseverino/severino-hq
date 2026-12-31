@@ -307,9 +307,6 @@ class ReceiptLinkView(CommandPress):
     target_argument = "pk"
     success_url_name = "receipts:detail"
 
-    def went_to(self, answer):
-        return reverse("receipts:detail", kwargs=self.kwargs)
-
 
 class ReceiptFormPage(CommandFormPage, ReceiptPage, CapabilityFormMixin):
     """A receipt's form, said as the upload command's page says it: a new file

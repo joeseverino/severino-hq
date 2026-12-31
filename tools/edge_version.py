@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tools.gate.forks import ROOT, answered, merge_base, released_fork
+from tools.gate.landing import ROOT, answered, merge_base, released_fork
 
 EDGE = "controller/edge/edge.go"
 _VERSION = re.compile(r'^const Version = "(\d+)"$', re.MULTILINE)

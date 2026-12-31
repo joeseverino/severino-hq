@@ -101,7 +101,7 @@ def _of_its_kind(spec: Any, validate: ValidatorFunctionWrapHandler, info: Valida
     kind = (info.data or {}).get("kind")
     if kind not in DECLARABLE:
         return validated
-    return validate_spec(kind, validated)
+    return validate_spec(kind, validated, sent=info.mode == "json")
 
 
 type ManagedResourceSpec = Annotated[

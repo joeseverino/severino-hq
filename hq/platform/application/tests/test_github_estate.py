@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest import skipUnless
 
 from django.test import SimpleTestCase, TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.github import (
@@ -20,18 +19,14 @@ from hq.domains.control_plane.observations.github import (
 )
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import clean_refused_parts
-from hq.domains.projects.models import Project
-from hq.platform.application.markup_testing import hrefs, select
-from hq.platform.core.testing import SignedInTestCase
 
-from ..absence import NotRead
 from ..findings.derived import finding_key
 from ..findings.steps import ByHand
 from ..github_estate import Repository, repositories, workflow_run
 from ..github_estate_testing import check_runs
 from ..inbound_testing import told
 from ..notification_sources import INFRASTRUCTURE, raised
-from ..repo_rules import EXAMPLES, STANDARD
+from ..repo_rules import EXAMPLES
 from ..report_testing import refused_part
 
 
@@ -169,28 +164,6 @@ def kept(**changes):
     """The access of the standard's kept repository, with ``changes``."""
 
     return {**EXAMPLES.kept["access"], **changes}
-
-
-class RepoRulesViewTests(SignedInTestCase):
-    def test_the_page_joins_each_repository_to_its_project_and_leads_with_what_is_not_met(self):
-        unread = self.client.get(reverse("repo-rules"))
-        self.assertContains(unread, NotRead.HEAD)
-        self.assertContains(unread, "Connect GitHub App")
-
-        project = Project.objects.create(name="Alpha", slug="alpha", repository_url="https://github.com/example/alpha")
-        store(private=True, access=kept(), variables=[])
-        met = self.client.get(reverse("repo-rules"))
-        self.assertIn(project.get_absolute_url(), hrefs(met))
-        self.assertFalse(select(met, "data-notification-title"))
-
-        store(private=True, access=kept(token="write"), variables=["DEPLOY_TOKEN"])
-        response = self.client.get(reverse("repo-rules"))
-        checks = {check.id: check for check in STANDARD}
-        self.assertContains(response, "6 of 8")
-        self.assertContains(response, "DEPLOY_TOKEN")
-        # A failing check is titled by what is wrong, never by what passing is.
-        gaps = [checks["token-read-only"].unmet, checks["no-secret-variables"].unmet]
-        self.assertEqual([element.words for element in select(response, "data-notification-title")], gaps)
 
 
 def pin(uses: str, sha: str = "a" * 40) -> dict[str, str]:

@@ -71,16 +71,16 @@ class Offered(NamedTuple):
     # As ``ResourceCapabilities.removal`` names it; empty when none is offered.
     removes: str = ""
 
-    def edit(self, key: str, **query: str) -> PageAction | None:
+    def edit(self, key: str) -> PageAction | None:
         """The control that edits the declaration ``key``, where its edit is offered."""
 
-        return PageAction.of(Press(UPDATE_CAPABILITY, key, query)) if self.edits else None
+        return PageAction.of(Press(UPDATE_CAPABILITY, key)) if self.edits else None
 
-    def edit_in_row(self, key: str, here: str) -> PageAction | None:
-        """The edit a list's row ends with, which comes back to ``here``. A refused
+    def edit_in_row(self, key: str) -> PageAction | None:
+        """The edit a list's row ends with. A refused
         one is left to the declaration's own page, which says why once."""
 
-        found = self.edit(key, **({"next": here} if here else {}))
+        found = self.edit(key)
         return found if found is not None and not found.refusal else None
 
     def remove(self, key: str) -> PageAction | None:

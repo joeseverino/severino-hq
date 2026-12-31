@@ -76,14 +76,12 @@ def asks_whole(fields: Fields) -> bool:
 
 def kept_fields(fields: Fields, declared: tuple[str, ...]) -> frozenset[str] | None:
     """The top-level fields a mask keeps, for deriving only those: None where
-    it keeps every field or names one ``declared`` does not, which the cut
-    then refuses with every name the records carry."""
+    it keeps every field, or the records' kind has ``declared`` none to judge
+    it by before they are read."""
 
-    if asks_whole(fields):
+    if asks_whole(fields) or not declared:
         return None
-    tops = frozenset(path for path in declared if "." not in path)
-    kept = frozenset(field.split(".", 1)[0] for field in fields)
-    return kept if kept <= tops and all(_FIELD_PATH.fullmatch(field) for field in fields) else None
+    return frozenset(field.split(".", 1)[0] for field in fields)
 
 
 def selected(records: list[dict[str, Any]], fields: Fields, declared: tuple[str, ...] = ()) -> list[dict[str, Any]]:

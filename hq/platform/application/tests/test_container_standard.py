@@ -6,23 +6,18 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
 
-from django.test import TestCase, tag
+from django.test import TestCase
 
 from hq.domains.control_plane.observations.public_registry import DigestRecord, ProvenanceRecord
 from hq.platform.application.inventory_testing import store
-from hq.platform.core import seeds
 from hq.platform.core.testing import render
 
-from ..app_update_open import FIX, proposal_of
-from ..capabilities import refusal
 from ..checks import Standing
 from ..containers.facts import runtime_facts
-from ..containers.hardening import help_for
 from ..containers.running import EXAMPLES, containers, example
 from ..containers.standard import STANDARD
 from ..images import ImageRef
 from ..projection import projection_scope
-from ..record_errors import PolicyError, RecordNotFound
 from ..standards import INTENDED
 from .test_containers import container, estate, running
 from .test_estate import device, devices
@@ -189,34 +184,3 @@ class EditTests(TestCase):
             ),
         ):
             self.assertEqual(sync.hardening.state_of("health-checked"), "met")
-
-
-@tag("walk")
-class SeededFixTests(TestCase):
-    """Every seeded container's checks offer Fix exactly where HQ can propose
-    the change that meets one, and a Fix held back names what frees it."""
-
-    def offered(self) -> list:
-        offered = []
-        # One page offers all these controls from the same readings.
-        with projection_scope():
-            for item in containers():
-                for check in STANDARD:
-                    with self.subTest(container=item.address, check=check.id):
-                        fixes = [each for each in help_for(item, check).fixes if getattr(each, "capability", "") == FIX]
-                        try:
-                            proposal_of(item, check.id)
-                        except PolicyError, RecordNotFound:
-                            self.assertEqual(fixes, [])
-                            continue
-                        self.assertTrue(fixes)
-                        said = refusal(fixes[0].capability, fixes[0].target)
-                        offered.append(said and said.said)
-        self.assertTrue(offered)
-        return offered
-
-    def test_each_fix_is_live_once_its_applier_is_adopted_and_until_then_held_by_the_step_that_adopts_one(self):
-        with seeds.built("app-updates"):
-            self.assertEqual(set(self.offered()), {None})
-            with mock.patch("hq.platform.application.app_release_runs.operation_registry", return_value={}):
-                self.assertEqual(set(self.offered()), {NO_PLAYBOOK})

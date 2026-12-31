@@ -340,7 +340,7 @@ def _run_for_operator(
 
 
 def _run_for_agent(request: HttpRequest, view: Callable[[APIRequest], HttpResponse], subject: str) -> HttpResponse:
-    """``view`` for a bearer's request, admitted as /mcp/ admits one, while its
+    """``view`` for a bearer's request, admitted as /api/mcp/ admits one, while its
     agent holds one of its calls at once. A brake refuses it at the door: an
     HTTP client has no tool result to carry it."""
 

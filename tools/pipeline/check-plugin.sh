@@ -1,26 +1,28 @@
 #!/bin/sh
-# One extension package's contract check against this host, as Compose runs
+# One extension package's contract check against this host, as CI runs
 # it. Run by path where there is no mise (the installer image); `mise run
 # plugin:check` is the same program.
-#   tools/pipeline/check-plugin.sh [--plugin-root PATH] [--own]
+#   tools/pipeline/check-plugin.sh [--plugin-root PATH] [--own | --composed]
 # With --own it ends at the package's own lint, types and tests: what a landing
 # asks, where CI also walks the host's checks over it and installs its wheel.
+# With --composed it leaves the package's tests and the walk of its pages to
+# the composed suite (tools/pipeline/composed-suite.sh), which runs both.
 # The plugin reference and Django app are read from the package
 # (tools/pipeline/plugin_identity.py), where they are declared once.
 set -eu
 unset CDPATH
 
 usage() {
-    echo "usage: $0 [--plugin-root PATH] [--own]" >&2
+    echo "usage: $0 [--plugin-root PATH] [--own | --composed]" >&2
     exit 2
 }
 
 plugin_root=.
-own=""
+part=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --plugin-root) [ "$#" -ge 2 ] || usage; plugin_root=$2; shift 2 ;;
-        --own) own=1; shift ;;
+        --own | --composed) part=$1; shift ;;
         *) usage ;;
     esac
 done
@@ -41,7 +43,7 @@ if [ -z "${HQ_PLUGIN_CHECK_VERDICT:-}" ]; then
     plugin_root=$(pwd)
     cd "$hq_root"
     exec env HQ_PLUGIN_CHECK_VERDICT=1 HQ_GATE_TREE="$plugin_root" python3 -m tools.gate.verdict "plugin-check:$django_app" \
-        "$hq_root/tools/pipeline/check-plugin.sh" --plugin-root "$plugin_root" ${own:+--own}
+        "$hq_root/tools/pipeline/check-plugin.sh" --plugin-root "$plugin_root" ${part:+"$part"}
 fi
 if ! grep -q '^\[tool\.mypy\]' pyproject.toml; then
     echo "pyproject.toml declares no [tool.mypy]: every extension declares its type check there (docs/Plugins.md)." >&2
@@ -118,23 +120,23 @@ export SEVERINO_HQ_PLUGINS="$plugin_reference"
 MYPYPATH="$hq_root" "$python" -m mypy --show-traceback --cache-dir "$work/mypy"
 "$python" "$hq_root/manage.py" check
 "$python" "$hq_root/manage.py" makemigrations --check --dry-run "$django_app"
-if [ -n "$own" ]; then
+if [ "$part" = --own ]; then
     "$python" "$hq_root/manage.py" test "$django_app"
     exit
 fi
-# The view check reads every routed view's source, the plugin's included, the
-# page walk holds each routed view to a capability of the package's own and
-# each post to the shared write views, the index check reads every model's
-# indexes, and InstalledProviderTests asks each provider over the package's
-# demo. A package keeps no copy of any of them. Its pages and routes are read
+# These read the source of every routed view and template, the plugin's
+# included, which no image's suite does.
+set -- hq.platform.application.tests.test_view_writes.ViewWriteTests.test_no_view_writes_outside_the_runner \
+    hq.platform.application.tests.test_architecture_primitives.FragmentPrimitiveTests
+# The page walk holds each routed view to a capability of the package's own and
+# each post to the shared write views, and asks each provider over the package's
+# demo; the index check reads every model's indexes. A package keeps no copy of any of them. Its pages and routes are read
 # where it reaches the host's (installed_pages), the host's own crawl being
 # the host suite's.
-"$python" "$hq_root/manage.py" test "$django_app" hq.platform.application.tests.test_plugins hq.platform.application.tests.installed_pages \
-    hq.platform.application.tests.test_composed.InstalledProviderTests \
+[ "$part" = --composed ] || set -- "$@" "$django_app" hq.platform.application.tests.test_plugins hq.platform.application.tests.installed_pages \
     hq.platform.application.tests.test_architecture_pages.PageReadCapabilityTests \
-    hq.platform.application.tests.test_architecture_primitives.FragmentPrimitiveTests \
-    hq.platform.application.tests.test_view_writes.ViewWriteTests.test_no_view_writes_outside_the_runner \
     hq.platform.core.tests.test_indexes
+"$python" "$hq_root/manage.py" test "$@"
 
 # Production installs the wheels with --no-deps. Recreate that exact
 # dependency boundary in an isolated environment so an undeclared host pin

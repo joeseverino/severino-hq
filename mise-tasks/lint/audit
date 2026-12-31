@@ -1,7 +1,7 @@
 #!/bin/sh
 #MISE description="No known vulnerability in any locked dependency"
 #MISE hide=true
-# Each lock and what the audit is set by, which tools/pipeline/legs.py matches
+# Each lock and what the audit is set by, which CI's Lint job matches
 # a pull request's change against: an advisory is news of the world rather than
 # of a change, so CI reads the rest daily (.github/workflows/advisories.yml).
 # mise.lock moves with every pin in mise.toml (lint:toolchain).

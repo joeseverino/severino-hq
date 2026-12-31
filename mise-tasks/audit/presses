@@ -6,7 +6,7 @@
 #USAGE flag "--every-seed" help="Press on every data set HQ has beside the examples, each the seed walk builds"
 #USAGE flag "--path <database>" help="A database file to copy and press on, such as Dev HQ's, in place of the examples and the data sets: its copy is migrated to this tree in the temporary directory"
 #USAGE flag "--user <name>" help="Whose presses on --path, by username; the active operator who signed in last without"
-#USAGE flag "--host-alone" help="With no extension composed; without it, the set dev:scratch composes"
+#USAGE flag "--host-alone" help="With no extension composed; without it, the set dev composes"
 set -eu
 
 if [ "${usage_host_alone:-}" != true ]; then

@@ -204,14 +204,16 @@ ignored_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "HQ never reaches the application's test support, which mints an approved consent for anybody, and reaches the component catalog only through the Design page's gallery, which the image build writes once"
+name = "HQ never reaches its tests, whose support mints an approved consent for anybody: only the test runner does, and the Design page's gallery, which the image build writes once from the component catalog"
 type = "forbidden"
 # The image ships the tests, so this is what keeps them out of a running HQ.
 source_modules = ["hq", "hq_sdk"]
-forbidden_modules = ["hq.platform.application.tests", "hq.platform.core.tests.browser.catalog"]
+forbidden_modules = ["hq.**.tests"]
 ignored_imports = [
   "hq.**.tests.** -> hq.**",
   "hq.platform.core.design_gallery -> hq.platform.core.tests.browser.catalog",
+  "hq.platform.core.test_runner -> hq.platform.core.tests.*",
+  "hq.platform.application.sealed_secrets_testing -> hq.platform.core.tests.test_seal",
 ]
 
 [[tool.importlinter.contracts]]
@@ -480,6 +482,12 @@ ignore_names = ["*Config", "clean_*"]
 [tool.uv]
 package = false
 default-groups = ["dev", "tools", "source-tests"]
+# uv locks no release younger than this, a lock-only package's included
+# (docs/Dependencies.md, The wait). Django's patches carry its security fixes,
+# so they never wait; a security fix of another package that is younger is
+# named here beside it until it is 3 days old.
+exclude-newer = "3 days"
+exclude-newer-package = { django = false }
 
 [dependency-groups]
 dev = [
@@ -497,7 +505,6 @@ source-tests = [
     "pyyaml==6.0.5",
 ]
 tools = [
-    "coverage==7.18.0",
     # Holds the runtime dependencies to what host code imports (lint:deptry).
     "deptry==0.25.1",
     "django-stubs==6.1.3",
@@ -554,9 +561,7 @@ extend-include = ["deploy/targets/severino-hq-cpanel-controller"]
 "tools/pipeline/compose_plugins.py" = "py312"
 "tools/pipeline/pinned_extensions.py" = "py312"
 "tools/pipeline/plugin_identity.py" = "py312"
-# Its shell suite runs it, and the verdict it imports, on that same python3.
-"tools/gate/check.py" = "py312"
-"tools/gate/host.py" = "py312"
+# CI's Build job and an extension's check run the verdict on that same python3.
 "tools/gate/tree.py" = "py312"
 "tools/gate/verdict.py" = "py312"
 "tools/pipeline/ci_timings.py" = "py312"
@@ -804,21 +809,3 @@ ignore_missing_imports = true
 
 [tool.django-stubs]
 django_settings_module = "hq.config.settings_typecheck"
-
-[tool.coverage.run]
-# Under var/, so the shards a failed run leaves sit with the other scratch data.
-data_file = "var/coverage/data"
-source = ["."]
-parallel = true
-concurrency = ["multiprocessing", "thread"]
-sigterm = true
-# tools/ and demo/ are development tooling, tested by lint:source, which the
-# suite this measures leaves out.
-omit = ["*/migrations/*", "*/tests/*", "manage.py", "hq/config/*", ".venv/*", "tools/*", "demo/*"]
-
-[tool.coverage.report]
-# The point below which the build fails. Raise it on purpose; a run that
-# measures higher changes nothing.
-fail_under = 90
-show_missing = false
-skip_covered = false

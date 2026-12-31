@@ -69,7 +69,7 @@ def settled(source):
 
 
 # Press every one of these a reader can see: one drawn but not offered is not.
-PRESS_EVERY_SHOWN = "(controls) => controls.forEach((control) => control.checkVisibility() && control.click())"
+PRESS_EVERY_SHOWN = "(controls) => controls.forEach((control) => control.checkVisibility({visibilityProperty: true}) && control.click())"
 
 # What a vendored script draws is not HQ's markup, so the layout rules judge
 # the page with it taken out of the box HQ wrote for it, and an empty block as

@@ -76,8 +76,14 @@ ARGUMENT_CHECK = "ansible.builtin.validate_argument_spec"
 
 # Shapes a secret has whoever wrote it: a private key, from its header to its
 # footer or the end of a text cut short, and a value given under a name that
-# says it is one (``password=...``, ``"token": "..."``).
-_SHAPES = re.compile(rf"{PRIVATE_KEY}|(?i:(?P<name>\b\w*(?:{NAMES})\w*['\"]?\s*[:=]\s*['\"]?))[^\s'\",}}]+")
+# says it is one (``password=...``, ``"token": "..."``). A step's heading opens
+# with its role and `` : `` (``TASK [role : name]``, ``Task.get_name``), which
+# gives no value whatever the role is named.
+_STEP = "TASK ["
+_SHAPES = re.compile(
+    r"(?P<opens>(?m:^)(?:TASK|RUNNING HANDLER) \[\S+ : )"
+    rf"|{PRIVATE_KEY}|(?i:(?P<name>\b\w*(?:{NAMES})\w*['\"]?\s*[:=]\s*['\"]?))[^\s'\",}}]+"
+)
 # A learned value shorter than this is not struck: a short word would strike
 # ordinary text.
 _SHORTEST_SECRET = 6
@@ -141,7 +147,7 @@ def strike(text: str, secrets: Collection[str] = ()) -> str:
     """``text`` with every secret shape and every one of ``secrets`` struck."""
 
     text = _known_struck(text, secrets)
-    return _SHAPES.sub(lambda found: (found.group("name") or "") + REDACTED, text)
+    return _SHAPES.sub(lambda found: found["opens"] or (found["name"] or "") + REDACTED, text)
 
 
 def _clip(text: str, limit: int) -> str:
@@ -357,19 +363,20 @@ def struck_all(node: Any, secrets: Collection[str]) -> Any:
 
 
 def struck_event(event: Mapping[str, Any], secrets: Collection[str]) -> Mapping[str, Any]:
-    """``event`` struck (``struck_all``). Its task's name keeps what the
-    playbook's own source says of it, where no shape is a value a run gave:
-    the role Ansible writes before it (``role : name``, ``Task.get_name``), and
-    a name its file holds word for word. A name a run filled in, which Ansible
-    templates (``plugins/strategy/linear.py``), is struck as any other text."""
+    """``event`` struck (``struck_all``). Its task's name is struck as its
+    heading is (``_SHAPES``), and one its file holds word for word keeps every
+    word, since no shape in it is a value a run gave. A name a run filled in,
+    which Ansible templates (``plugins/strategy/linear.py``), is struck as any
+    other text."""
 
     struck: dict[str, Any] = struck_all(event, secrets)
     data = event.get("event_data")
     if not isinstance(data, Mapping) or not isinstance(task := data.get("task"), str) or strike(task) == task:
         return struck
-    role, of, name = task.partition(" : ") if data.get("role") else ("", "", task)
-    own = _known_struck if name in _source(str(data.get("task_path"))) else strike
-    task = _known_struck(role, secrets) + of + own(name, secrets)
+    heading = _STEP if data.get("role") else ""
+    name = task.partition(" : ")[2] if heading else task
+    written = name in _source(str(data.get("task_path")))
+    task = _known_struck(task, secrets) if written else strike(heading + task, secrets).removeprefix(heading)
     return {**struck, "event_data": {**struck["event_data"], "task": task}}
 
 

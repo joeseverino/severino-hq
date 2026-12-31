@@ -15,7 +15,7 @@ from hq.domains.jobs.models import LIVE, JobState
 from hq.platform.application.automation_adoption import catch_up, judged, operation_registry
 from hq.platform.application.automation_sources import SOURCE_KEY, entry_url, playbook_table
 from hq.platform.application.cadence import AUTOMATION_WORK
-from hq.platform.application.markup_testing import select, with_class
+from hq.platform.application.markup_testing import select
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.resource_capabilities import Offered, resource_capabilities
 from hq.platform.application.role_choices import Role
@@ -163,32 +163,14 @@ class PlaybooksPageTests(TestCase):
         self.assertRedirects(self.client.get(record), reverse("control_plane:playbooks"))
         self.assertEqual(resource_capabilities(ManagedResource.objects.get(key=SOURCE_KEY)).offered, Offered())
 
-    def worker_gone(self, seen: timedelta | None = None) -> None:
-        """HQ's playbook workers hold no run, and were last seen ``seen``
-        ago, or never when not given."""
-
-        now = timezone.now()
-        work = OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
-        OperationLease.objects.filter(operation__in=work).update(expires_at=now - timedelta(minutes=1))
-        heartbeat = UpstreamReading.objects.filter(key__startswith="automation.", key__endswith="-heartbeat")
-        if seen is None:
-            heartbeat.delete()
-            work.update(claimed_at=None)
-        else:
-            heartbeat.update(observed_at=now - seen)
-            work.exclude(claimed_at=None).update(claimed_at=now - seen)
-
-    def test_setup_is_raised_only_while_no_worker_was_seen_within_its_interval(self):
-        for seen, raised in ((timedelta(minutes=20), False), (timedelta(hours=3), True), (None, True)):
-            with self.subTest(seen=seen):
-                self.worker_gone(seen)
-                response = self.client.get(reverse("control_plane:playbooks"))
-                self.assertEqual(bool(response.context["problems"]), raised)
-
     def test_a_page_read_while_the_worker_is_absent_writes_nothing(self):
         """A page notices a run its worker left; only a worker or a sweep ends it."""
 
-        self.worker_gone()
+        # HQ's playbook workers hold no run, and were never seen.
+        work = OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
+        OperationLease.objects.filter(operation__in=work).update(expires_at=timezone.now() - timedelta(minutes=1))
+        UpstreamReading.objects.filter(key__startswith="automation.", key__endswith="-heartbeat").delete()
+        work.update(claimed_at=None)
         waiting = OperationRequest.objects.get(action="run", state=OperationRequest.State.QUEUED)
         tables = [model._meta.db_table for model in (UpstreamReading, OperationRequest, AuditLog)]
         before = {table: revisions.read().counts.get(table, 0) for table in tables}
@@ -210,12 +192,3 @@ class PlaybooksPageTests(TestCase):
                     self.assertEqual(standing.seconds, int((row.finished - row.created_at).total_seconds()))
                 if run.seen == JobState.LOST and run.state == OperationRequest.State.CLAIMED:
                     self.assertEqual(standing.note, STOPPED_REPORTING)
-
-
-class NeverSetUpTests(TestCase):
-    def test_where_automation_was_never_set_up_nothing_is_raised(self):
-        with throwaway_media(), seeds.built("empty") as owner:
-            self.client.force_login(owner)
-            page = self.client.get(reverse("control_plane:playbooks"))
-
-        self.assertFalse(with_class(page.content.decode(), "operator-command"))

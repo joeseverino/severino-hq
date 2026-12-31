@@ -1,42 +1,30 @@
 name: CI
 
-# Every gate a change passes, as one graph. On a pull request the image is
-# also checked and composed with the extensions (compose.yml), and Ready
-# passes only when every job did: the one check the ruleset requires. Lint,
-# Test and Browser run on a pull request only where its change reaches them
-# (Legs, below); a push to main runs them all, less the advisories a daily
-# run reads (advisories.yml). A draft pull request runs what a ready one does, so
-# it is opened at a branch's first push. On main, Release composes and
-# signs HQ once the gates pass, then Start Deploy hands the commit to Deploy
-# (deploy.yml), which is never reached from a pull request.
+# Every gate a pull request passes, as one graph: the checks, the images a host
+# installs, and the production image composed from them with the extensions.
+# Sign signs those images as the pull request's, and Ready passes only when
+# every job did: the one check the ruleset requires. A draft pull request runs
+# what a ready one does, so it is opened at a branch's first push. A merge runs
+# none of it again: Deploy (deploy.yml) signs the images it proved.
 #
 # The gates themselves are declared once, as mise tasks in their job's file
 # under mise-tasks/: each gate job below is named for the task it runs
 # (lint, test, browser, build, scan), and `mise run check` runs the same list
 # on a developer's machine. A gate is added there, never here.
 #
-# It signs nothing. compose.yml, called here once per run, signs what the run
-# may sign: on a pull request what a merge promotes, on main the release.
-#
-# Each job that builds, publishes or saves names main or a pull request
-# in its `if`. A branch that edits this file still gives no image
-# production takes: a signature names the ref that ran, and a deploy accepts
-# main's alone (Source.Signer, controller/host/deploy.go).
+# A branch that edits this file still gives no image production takes: a
+# signature names the ref that ran, and a deploy accepts main's alone
+# (Source.Signer, controller/host/deploy.go).
 on:
-  push:
-    branches: [main]
-  # A pull request into an integration branch (pass/...) runs the same
-  # graph over the one worker's change it carries, so a worker's browser
-  # suite runs here, never on the Mac.
+  # One into another branch runs the same graph over the change it alone carries.
   pull_request:
-    branches: [main, "pass/**"]
+    branches: [main, "feature/**", "fix/**"]
 
 permissions:
   contents: read
 
 # A pull request's run would save by default, into its own scope; here it
-# only restores, and compose.yml, called from it, gets no more. Caches saves
-# on a push.
+# only restores what Save caches (main.yml) keeps.
 cache-mode: read
 
 concurrency:
@@ -44,120 +32,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A push to main whose pull request already passed with this exact tree is
-  # not checked twice: Build and Release promote the pull request's images
-  # instead of building others, and Lint, Test and Browser stand on that run. Anything
-  # less than proof (tools/pipeline/proven-on-pr.sh) and every gate runs.
-  proven:
-    name: Proven on its pull request
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    # Unproven is the safe answer, so an error here runs every gate rather
-    # than holding the push.
-    continue-on-error: true
-    permissions:
-      contents: read
-      actions: read
-      packages: read
-      pull-requests: read
-    outputs:
-      pr: ${{ steps.proof.outputs.pr }}
-      digest: ${{ steps.proof.outputs.digest }}
-      runner: ${{ steps.proof.outputs.runner }}
-      composition: ${{ steps.proof.outputs.composition }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The cosign mise.lock records, which the host verifies with too.
-      - name: Install the pinned cosign
-        uses: ./.github/actions/host-tool
-        with:
-          host: .
-          tool: cosign
-      - name: Log in to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Find the pull request that proved this tree
-        id: proof
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tools/pipeline/proven-on-pr.sh | tee -a "$GITHUB_OUTPUT"
-          pr="$(sed -n 's/^pr=//p' "$GITHUB_OUTPUT" | tail -1)"
-          if [ -n "$pr" ]; then
-            echo "Proven on #$pr: its checks passed on this exact tree, and its images are promoted." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-  # Which of Lint, Lint's audit, Test, Test's Go tests and Browser a pull
-  # request's change can affect, and the commit it is read from.
-  # Each declares what it reads as the `sources` of the task it runs, and
-  # tools/pipeline/legs.py asks mise's --affected which of those the change
-  # touches; a changed path none declares runs every leg. A leg left out is
-  # skipped, which Ready passes. A push to main skips this job, and a job that
-  # fails here leaves its outputs empty: either way every leg runs.
-  legs:
-    name: Legs
-    if: github.ref != 'refs/heads/main'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      base: ${{ steps.legs.outputs.base }}
-      lint: ${{ steps.legs.outputs.lint }}
-      audit: ${{ steps.legs.outputs.audit }}
-      test: ${{ steps.legs.outputs.test }}
-      controller: ${{ steps.legs.outputs.controller }}
-      browser: ${{ steps.legs.outputs.browser }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # The merge commit and its first parent, the base it merges into.
-          fetch-depth: 2
-      # mise alone: --affected reads the task definitions and installs nothing.
-      - name: Install the pinned mise
-        uses: ./.github/actions/host-tool
-        with:
-          host: .
-      - name: The legs this change reaches
-        id: legs
-        run: |
-          base=$(git rev-parse HEAD^1)
-          echo "base=$base" >> "$GITHUB_OUTPUT"
-          python3 -m tools.pipeline.legs "$base" HEAD
-
   lint:
     name: Lint
-    needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.lint != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     permissions:
       contents: read
     env:
-      # An advisory is published on its own day, so it is read where a pull
-      # request moves a lock and daily on main (advisories.yml), never on a push.
-      MISE_TASK_SKIP: ${{ (github.ref == 'refs/heads/main' || needs.legs.outputs.audit == 'false') && 'lint:audit' || '' }}
+      # The base the merge commit merges into.
+      CHECK_BASE: HEAD^1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The commit and its first parent: on a pull request the base its
-          # merge commit merges into, on main the commit before the squash.
-          # lint:sdk-breaking compares hq_sdk with that one.
+          # The merge commit and its first parent, the base it merges into,
+          # which lint:sdk-breaking compares hq_sdk with.
           fetch-depth: 2
       # Into an integration branch, lint:sdk-breaking also reads
       # the PLUGIN_API_VERSION main spoke where the branch left it
-      # (tools/gate/forks.py, released_fork), which takes main and the history
+      # (tools/gate/landing.py, released_fork), which takes main and the history
       # down to their fork. Whole objects: a partial clone would fetch a
       # missing blob on read, which lint:source's read-only checkout refuses.
       - name: Fetch main to the fork
-        if: github.ref != 'refs/heads/main' && github.base_ref != 'main'
+        if: github.base_ref != 'main'
         run: git fetch --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
       - uses: ./.github/actions/toolchain
         with:
@@ -170,10 +67,14 @@ jobs:
         # Each runs to the end, and the last lines of this step name every one
         # that failed.
         env:
-          CHECK_BASE: ${{ needs.legs.outputs.base || 'HEAD^1' }}
+          MISE_TASK_SKIP: lint:audit
         run: mise run lint
+      - name: No known vulnerability in a lock this change moves
+        # An advisory is published on its own day, so a lock nothing moved is
+        # read daily instead (advisories.yml).
+        if: ${{ !cancelled() }}
+        run: mise run --affected --affected-base "$CHECK_BASE" --affected-committed lint:audit
       - name: Dependency review
-        if: github.ref != 'refs/heads/main'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         # The review is read in the job summary, so the job needs no write.
         with:
@@ -181,14 +82,8 @@ jobs:
 
   test:
     name: Test
-    needs: [proven, legs]
-    # The Go tests run in it, and read files the suite does not.
-    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && (needs.legs.outputs.test != 'false' || needs.legs.outputs.controller != 'false') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    env:
-      # The Go tests, left out where the change reaches none of what they read.
-      MISE_TASK_SKIP: ${{ needs.legs.outputs.controller == 'false' && 'test:controller' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -203,14 +98,13 @@ jobs:
       - name: Install nft
         # test:controller loads every egress table in `nft -c`, through the
         # runner's passwordless sudo, and the runner image ships no nft.
-        if: needs.legs.outputs.controller != 'false'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends nftables
       - name: Test
-        # Every gate named test:* (mise-tasks/test.toml, mise-tasks/test/), less those the composition runs.
+        # Every gate named test:* (mise-tasks/test.toml, mise-tasks/test/), less those the production image runs.
         run: mise run test
       - name: Example extension
-        # Composition's Extensions job checks it on every other run, and a fork's is not composed.
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        # Check extensions checks it on every other run, and a fork's is not composed.
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name != github.repository }}
         run: mise run test:plugin-check
 
   # Real-browser layout invariants over synthetic example.* pages
@@ -218,12 +112,9 @@ jobs:
   # process; the browser reaches nothing. Each browser:* gate is a leg, an
   # engine's gate split into shares side by side, each its `shard` of the
   # pages and tests (hq/platform/core/tests/shards.py). Named without
-  # the matrix: GitHub appends each leg's gate and share itself, and a job
-  # skipped before its matrix expands shows its name as written.
+  # the matrix: GitHub appends each leg's gate and share itself.
   browser:
     name: Browser
-    needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.browser != 'false' }}
     runs-on: ubuntu-26.04
     # The Browser step's bound, below, plus the minutes a slow runner can take
     # to pull and start the image, and the uploads after it.
@@ -236,6 +127,11 @@ jobs:
     container: &playwright
       image: mcr.microsoft.com/playwright/python:v1.66.1-resolute@sha256:ac14e069cc879c3cbefb2036ca24d44168cb3b260f06e2c7bb3a3e7ddc32e36c
       options: --user 1001 --ipc=host
+      env:
+        # Without a GPU this WebKit holds each frame until a blurred shadow is
+        # painted, unless the CPU paints it. Goes once Playwright releases
+        # WebKit 2414 (microsoft/playwright#44988).
+        WEBKIT_SKIA_ENABLE_CPU_RENDERING: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -258,7 +154,7 @@ jobs:
           npm: true
       - name: Browser
         # This leg's browser:* gate, and its share of it. Its layout findings
-        # go to the folder Browser verdict reads, which fails once per defect.
+        # go to the folder Browser results reads, which fails once per defect.
         # Bounded from the step's own start, so a slow start of the job takes
         # none of the gate's time, and ended before the job is, so the uploads
         # below keep what a run cut short left.
@@ -287,12 +183,9 @@ jobs:
 
   # What a pull request draws differently from the branch it
   # merges into (browser:changes). A report read before layout work is called done, never
-  # a gate: nothing waits for it, and its own failure leaves the run passing,
-  # which the push's proof reads (tools/pipeline/proven-on-pr.sh).
+  # a gate: Ready does not wait for it.
   browser-changes:
-    name: Browser changes
-    needs: legs
-    if: ${{ !cancelled() && github.ref != 'refs/heads/main' && needs.legs.outputs.browser != 'false' }}
+    name: Visual changes
     continue-on-error: true
     runs-on: ubuntu-26.04
     # Every entry and page is shot here and at the base.
@@ -310,10 +203,10 @@ jobs:
       - uses: ./.github/actions/toolchain
         with:
           npm: true
-      - name: Browser changes
+      - name: Visual changes
         env:
           GATE: browser:changes
-          CHECK_BASE: ${{ needs.legs.outputs.base || 'HEAD^1' }}
+          CHECK_BASE: HEAD^1
         run: mise run "$GATE"
       # Its pairs, each shot drawn differently before and after,
       # and its table in the job summary linking them.
@@ -345,11 +238,9 @@ jobs:
   # job of its own, since only an Ubuntu runner takes a container: here the
   # toolchain installs the browser. The gate is split into shares as the
   # Browser job's are. Its findings join the Browser job's in Browser
-  # verdict, each naming its engine and system.
+  # results, each naming its engine and system.
   browser-macos:
     name: Browser on macOS
-    needs: [proven, legs]
-    if: ${{ !cancelled() && needs.proven.outputs.digest == '' && needs.legs.outputs.browser != 'false' }}
     runs-on: macos-26
     timeout-minutes: 30
     strategy:
@@ -394,11 +285,11 @@ jobs:
   # Every leg's layout findings, as one failure for each defect, naming its
   # rule, the Part that draws it, that Part's file and every place it was
   # found, however many legs and shares found it (hq/platform/core/verdicts.py).
-  # Plain Python, as Legs runs its program: it installs nothing.
+  # Plain Python: it installs nothing.
   browser-verdict:
-    name: Browser verdict
+    name: Browser results
     needs: [browser, browser-macos]
-    if: ${{ !cancelled() && (needs.browser.result != 'skipped' || needs.browser-macos.result != 'skipped') }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -414,74 +305,8 @@ jobs:
       - name: One failure per defect
         run: python3 -m hq.platform.core.verdicts var/browser-findings
 
-  # The one writer of the caches the jobs above restore, on every push to main
-  # so it runs when they stand on their pull request's run. A branch reads
-  # main's caches and writes none, so a pull request adds no entries. Release
-  # does not wait for it.
-  caches:
-    name: Caches
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    # Above the run's read, so a push saves here alone.
-    cache-mode: write
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: toolchain
-        uses: ./.github/actions/toolchain
-        with:
-          go: true
-          npm: true
-          save: true
-      - name: Fill the caches
-        if: >-
-          steps.toolchain.outputs.uv-hit != 'true' ||
-          steps.toolchain.outputs.go-hit != 'true' ||
-          steps.toolchain.outputs.npm-hit != 'true' ||
-          steps.toolchain.outputs.grammars-hit != 'true'
-        run: mise run ci:caches
-      - if: steps.toolchain.outputs.uv-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.toolchain.outputs.uv-path }}
-          key: ${{ steps.toolchain.outputs.uv-key }}
-      - if: steps.toolchain.outputs.go-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.toolchain.outputs.go-path }}
-          key: ${{ steps.toolchain.outputs.go-key }}
-      - if: steps.toolchain.outputs.npm-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.toolchain.outputs.npm-path }}
-          key: ${{ steps.toolchain.outputs.npm-key }}
-      - if: steps.toolchain.outputs.grammars-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.toolchain.outputs.grammars-path }}
-          key: ${{ steps.toolchain.outputs.grammars-key }}
-      # Compose's scan restores the newest: one a day, by the day in its key.
-      - name: Read the day
-        id: day
-        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
-      - id: trivy-db
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.cache/trivy
-          key: cache-trivy-${{ steps.day.outputs.date }}
-          lookup-only: true
-      - if: steps.trivy-db.outputs.cache-hit != 'true'
-        run: mise x trivy -- trivy image --download-db-only --cache-dir .cache/trivy
-      - if: steps.trivy-db.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.cache/trivy
-          key: ${{ steps.trivy-db.outputs.cache-primary-key }}
-
-  # Code scanning, on every pull request and push to main: main's analysis is
-  # what a pull request's is compared with. Release does not wait for it.
+  # Code scanning, on every pull request and on main (main.yml), whose analysis is
+  # what a pull request's is compared with, by the category both give.
   # CodeQL's own action uploads what it finds, which the ruleset and the
   # review comments read; scan:secrets then holds the commits the run brings
   # to gitleaks, and scan:alerts fails the job on any alert GitHub holds open
@@ -489,7 +314,6 @@ jobs:
   # developer's machine, over the whole history.
   scan:
     name: Scan
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -506,8 +330,7 @@ jobs:
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: python
-          # The suite is named in the config, beside the rules it filters.
-          config-file: ./.github/codeql/codeql-config.yml
+          queries: security-extended
       - name: Perform CodeQL analysis
         id: analyze
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
@@ -523,13 +346,13 @@ jobs:
           CODEQL_SARIF_ID: ${{ steps.analyze.outputs.sarif-id }}
 
   build:
-    name: Build
+    name: Build public image
     # The images are published as soon as they are built, so their checks and
     # their composition start at once. The tag says which build this is and no
-    # more: a release is what Compose signs, once every gate passed.
+    # more: a release is what Sign signs on main.
     #
     # This job can push the image production runs, so it installs mise alone:
-    # the development packages run in Build verify, which cannot push.
+    # the development packages run in Install check, which cannot push.
     #
     # Same-repository pull requests only: a fork's token cannot write packages,
     # and handing one the ability to push an image under this name is not a
@@ -537,32 +360,23 @@ jobs:
     #
     # Every layer is built here: what a pull request's token could write to a
     # layer cache, an earlier run of it included, would be in the image.
-    needs: proven
-    if: >-
-      !cancelled() &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'pull_request' &&
-        github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     # The host image and the automation worker's image (the Dockerfile's
-    # runner stage), built from one tree and published and promoted together:
+    # runner stage), built from one tree and published together:
     # the host image pins the worker image CI built beside it.
     outputs:
       image: ${{ steps.publish.outputs.digest }}
       runner: ${{ steps.publish.outputs.runner }}
     env:
-      # The commit the image is tagged for. On a pull request `GITHUB_SHA` is
-      # the merge commit, while the push to main that merges it looks for the
-      # pull request's head, the branch tip (tools/pipeline/proven-on-pr.sh).
-      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      # Set when this tree's images were proven on its pull request: promoted,
-      # not rebuilt. proven-on-pr.sh names both or neither.
-      PROVEN: ${{ needs.proven.outputs.digest }}
-      PROVEN_RUNNER: ${{ needs.proven.outputs.runner }}
+      # The commit the images are tagged for: the branch tip, by which the
+      # merge finds them (tools/pipeline/proven-on-pr.sh). `GITHUB_SHA` is the
+      # merge commit.
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       # The build runs none of the tools mise.toml pins.
       MISE_TASK_RUN_AUTO_INSTALL: "false"
       # As the toolchain action sets it, so a gate's annotation starts its line.
@@ -572,55 +386,43 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the pinned mise
-        if: env.PROVEN == ''
         uses: ./.github/actions/host-tool
         with:
           host: .
       # Before the build too, which pushes the worker's image for the host's to pin.
-      - name: Log in to GHCR
+      - &registry
+        name: Log in to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Build the production images
         id: build
-        if: env.PROVEN == ''
         run: |
           set -euo pipefail
-          image="ghcr.io/$GITHUB_REPOSITORY:sha-${HEAD_SHA::12}"
-          runner="ghcr.io/$GITHUB_REPOSITORY/runner:sha-${HEAD_SHA::12}"
+          image="ghcr.io/$GITHUB_REPOSITORY:pr-$HEAD_SHA"
+          runner="ghcr.io/$GITHUB_REPOSITORY/runner:pr-$HEAD_SHA"
           mise run build --tag "$image" --runner-tag "$runner" --push-runner --revision "$HEAD_SHA" --no-verify
           echo "image=$image" >> "$GITHUB_OUTPUT"
       - name: Publish
-        # The images this job built, or the ones its pull request proved: the
-        # same manifest under this commit's tag, by which Release and the
-        # upgrade drill (tools/lib/production-images.sh) find it.
+        # The worker's was pushed as it was built, and only the host's names it.
         id: publish
         env:
           IMAGE: ${{ steps.build.outputs.image }}
         run: |
           set -euo pipefail
-          if [ -n "$PROVEN" ]; then
-            tag="sha-${HEAD_SHA::12}"
-            runner=$(tools/pipeline/docker-image.sh promote "${PROVEN_RUNNER:?}" "${PROVEN_RUNNER%@*}:$tag")
-            digest=$(tools/pipeline/docker-image.sh promote "$PROVEN" "${PROVEN%@*}:$tag")
-          else
-            # Pushed as it was built, and named by the host image alone.
-            runner=$(docker run --rm --network none --entrypoint cat "$IMAGE" /app/deploy/automation/image)
-            digest=$(tools/pipeline/docker-image.sh push "$IMAGE")
-          fi
+          runner=$(docker run --rm --network none --entrypoint cat "$IMAGE" /app/deploy/automation/image)
+          digest=$(tools/pipeline/docker-image.sh push "$IMAGE")
           : "${runner:?the host image pins no worker image}"
           echo "runner=$runner" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-  # The images Build made, checked from the registry: beside a pull request's
-  # composition, and before Release on a push nothing proved. IMAGE and
-  # RUNNER_IMAGE name them, so `mise run build` checks them without building
-  # others. The host playbook's upgraded host has a runner of its own:
-  # it takes minutes, and two hosts cannot stand on one machine.
+  # The images above, checked from the registry beside their composition. IMAGE
+  # and RUNNER_IMAGE name them, so `mise run build` checks them without building
+  # others. The host playbook's upgraded host has a runner of its own: it takes
+  # minutes, and two hosts cannot stand on one machine.
   build-verify:
-    name: Build verify
-    needs: [proven, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.proven.outputs.digest == '' }}
+    name: Install check (${{ matrix.host }} host)
+    needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -642,10 +444,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Log in to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - *registry
       - name: Pull the images by digest
         # The worker's smoke runs with --pull never, as hq-host runs it.
         run: |
@@ -660,42 +459,245 @@ jobs:
           if [ "$PLAYBOOK_HOST" = fresh ]; then mise run build; exit; fi
           uv run python -m tools.gate.verdict image:verify:playbook mise run image:verify:playbook
 
-  # A pull request's composition: this image plus every extension its tree
-  # pins, each extension's tests run inside it (compose.yml), the one run of the
-  # composed suite a release gets. What it verified it pushes under a pr- tag
-  # and signs, with the two images Build made, as this pull request's, which no
-  # deploy accepts; the release of the commit it merges as promotes those
-  # digests. A fork's pull request has no image and no secrets, so it is not
-  # composed here: main composes it before anything is released.
+  # What an extension's own repository would ask of it, at the pinned commit
+  # and against this host. Beside the production image rather than ahead of its
+  # suite, and Sign waits for both.
+  extensions:
+    name: Check extensions
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env: &withheld
+      PYTHONUNBUFFERED: "1"
+      # What a failure withholds from the public log: sealed for the operator by
+      # the last step. Outside the workspace, so no build context can include it.
+      WITHHELD_DIR: /tmp/severino-hq-withheld
+      # The controller's recipient beside the operator's (tools/pipeline/seal-failure-logs.sh).
+      FAILURE_LOG_CONTROLLER_RECIPIENT: ${{ vars.FAILURE_LOG_CONTROLLER_RECIPIENT }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # And its first parent, the tree whose pin this one's is compared with.
+          fetch-depth: 2
+
+      # Fetched by a script: actions/checkout prints the commit's subject.
+      # Every value that names an extension passes between steps as a file,
+      # since a step's env block is printed in its public log.
+      - &fetch
+        name: Fetch the pinned extensions and mask their names
+        env:
+          EXTENSIONS_REPOSITORY: ${{ secrets.EXTENSIONS_REPOSITORY }}
+          EXTENSIONS_DEPLOY_KEY: ${{ secrets.EXTENSIONS_DEPLOY_KEY }}
+          # Reads GitHub's own host keys.
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m tools.pipeline.pinned_extensions fetch
+
+      # The host's Python ABI and tools, holding none of this job's
+      # credentials: where extension code is checked and built.
+      - &installer
+        name: Build the extension installer
+        run: docker build -f composition/Dockerfile --target installer-base -t severino-hq-installer .
+
+      - name: Check each extension against this host
+        env:
+          EXTENSIONS_REPOSITORY: ${{ secrets.EXTENSIONS_REPOSITORY }}
+        run: tools/pipeline/check-extensions.sh severino-hq-installer
+
+      - uses: ./.github/actions/host-tool
+        with:
+          host: .
+          tool: uv gitleaks
+
+      - name: No secret in the pinned commit's history
+        # gitleaks reads the commits and runs none of them; its findings name
+        # files, so they are sealed. No event: it names this repository's commits.
+        env:
+          # gitleaks is the one tool the task runs, installed above.
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: |
+          if [ ! -d extensions/.git ]; then exit 0; fi
+          if ! GITHUB_EVENT_NAME='' mise run scan:secrets extensions >"$WITHHELD_DIR/secret-scan.log" 2>&1; then
+            echo "::error title=Secret scan::The pinned commit's history fails the secret scan; the findings are in this run's sealed failure logs."
+            exit 1
+          fi
+
+      - name: No known vulnerability in a lock the pin brings
+        # An advisory is published on its own day, so locks are read where they
+        # move, as the host's are (lint:audit).
+        run: |
+          set -euo pipefail
+          if git diff --quiet HEAD^1 -- composition/extensions.json; then exit 0; fi
+          failed=0
+          while IFS=$'\t' read -r id package; do
+            tools/pipeline/audit.sh "extensions/$package" >"$WITHHELD_DIR/audit-$id.log" 2>&1 || failed=$((failed + 1))
+          done < <(python3 -m tools.pipeline.pinned_extensions list)
+          if [ "$failed" -gt 0 ]; then
+            echo "::error title=Locked dependencies::$failed extensions lock a dependency with a known vulnerability; which is in this run's sealed failure logs."
+            exit 1
+          fi
+
+      - if: failure()
+        uses: ./.github/actions/seal-withheld
+
+  # The one image production runs: the host image plus every extension its tree
+  # pins (composition/extensions.json), verified as one application. This is the
+  # one run of the composed suite a release gets. A fork's pull request has no
+  # image and no secrets, so it is not composed.
   compose:
-    name: Composition
+    name: Production image
     needs: build
-    if: >-
-      !cancelled() && needs.build.result == 'success' &&
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    uses: ./.github/workflows/compose.yml
-    # What compose.yml's jobs declare, which a caller must grant.
-    permissions: &composing
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env: *withheld
+    # It runs the extensions' tests, so it holds no signing identity.
+    permissions:
       contents: read
       packages: write
+    outputs:
+      # The digest alone: GitHub drops a job's output that holds a masked name.
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - *fetch
+      - *installer
+
+      - name: Build each extension's wheel and stage them
+        # In the installer, from the fetched commit. The build lists every
+        # module and template it copies: withheld.
+        env:
+          EXTENSIONS_REPOSITORY: ${{ secrets.EXTENSIONS_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$WITHHELD_DIR" wheels
+          chmod -R a+rwX extensions wheels
+          # shellcheck disable=SC2016  # expanded in the container
+          if ! python3 -m tools.pipeline.pinned_extensions list | cut -f2 | xargs -r docker run --rm --network bridge --user 10001:10001 \
+                 --env HOME=/tmp --env UV_PYTHON_DOWNLOADS=never \
+                 --volume "$PWD/extensions:/src" --volume "$PWD/wheels:/out" \
+                 --entrypoint sh severino-hq-installer -euc \
+                 'for package do uv build --python /usr/local/bin/python --no-cache --wheel --out-dir /out "/src/$package"; done' \
+                 build >"$WITHHELD_DIR/wheels.log" 2>&1 ||
+             ! python3 -m tools.pipeline.compose_plugins --wheels wheels --out build/composition 2>"$WITHHELD_DIR/compose-plugins.log"; then
+            echo "::error title=Composition refused::The pinned extensions do not build or do not compose. The reason is in this run's sealed failure logs."
+            exit 1
+          fi
+
+      # Once, for every registry read and the push at the end.
+      - *registry
+
+      - name: Build the composed image
+        id: build
+        env:
+          HQ_IMAGE: ${{ needs.build.outputs.image }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/$GITHUB_REPOSITORY/composition:pr-$HEAD_SHA"
+          # Read apart: a read that fails inside an argument would compose no extension.
+          references=$(cat build/composition/references)
+          docker build -f composition/Dockerfile \
+            --build-arg HQ_IMAGE="${HQ_IMAGE:?}" \
+            --build-arg SEVERINO_HQ_PLUGIN_REFERENCES="$references" \
+            --build-arg HQ_REVISION="$HEAD_SHA" \
+            --label "org.opencontainers.image.base.name=${HQ_IMAGE%@*}" \
+            --label "org.opencontainers.image.base.digest=${HQ_IMAGE#*@}" \
+            -t "$image" .
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      # The scan's vulnerability database, which Save caches (main.yml) keeps by the day.
+      - name: Restore the vulnerability database
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/trivy
+          key: cache-trivy-${{ github.run_id }}
+          restore-keys: cache-trivy-
+      - uses: ./.github/actions/host-tool
+        with:
+          host: .
+          tool: trivy
+      # The boot and the scan run beside the suite, which takes minutes. Each is
+      # a background step rather than part of one `parallel` group, so it stays a
+      # step of its own to the tests that read this file.
+      - name: The composed image comes up healthy
+        background: true
+        # As production boots it, before anything is published: the suite
+        # runs the code, this runs the container.
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: tools/pipeline/image-health.sh "$IMAGE"
+
+      - name: Scan the composed image and the worker's
+        background: true
+        # A finding is named by its ID, never by the package table
+        # (mise-tasks/image/trivy).
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+          RUNNER_IMAGE: ${{ needs.build.outputs.runner }}
+          TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
+          # Trivy is the one tool this task runs, installed above.
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: |
+          set -euo pipefail
+          for image in "$IMAGE" "$RUNNER_IMAGE"; do mise run image:trivy "$image"; done
+
+      - name: Verify the composition as one application
+        # Each extension's own checks prove it against the host in isolation.
+        # Only the assembled image can expose duplicate routes or capabilities,
+        # migration conflicts, missing host-owned dependencies, or a test that
+        # wrongly assumes its plugin is the only contributor to a global surface.
+        #
+        # The log gets totals and failing host test ids only: an extension's
+        # tests name its models, routes and fixtures (tools/pipeline/composed-suite.sh).
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: tools/pipeline/composed-suite.sh "$IMAGE"
+
+      # Before the push, and before a failure's logs are sealed.
+      - name: The boot and the scan passed
+        wait-all:
+
+      # Under a tag no release is named by, and unsigned: Sign signs it
+      # once the extensions' checks passed too.
+      - name: Push what was verified
+        id: push
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: |
+          set -euo pipefail
+          pushed=$(tools/pipeline/docker-image.sh push "$IMAGE")
+          echo "digest=${pushed#*@}" >> "$GITHUB_OUTPUT"
+
+      - if: failure()
+        uses: ./.github/actions/seal-withheld
+
+  # The three images, signed as this pull request's (compose.yml), which no
+  # deploy accepts and the merge promotes.
+  sign:
+    name: Sign
+    needs: [build, extensions, compose]
+    uses: ./.github/workflows/compose.yml
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      pull-requests: read
       id-token: write
     with:
       host-image: ${{ needs.build.outputs.image }}
       runner-image: ${{ needs.build.outputs.runner }}
-    # The extensions' repository and a deploy key that only reads it: the one
-    # credential a branch's workflow can read.
-    secrets: &extensions
-      EXTENSIONS_REPOSITORY: ${{ secrets.EXTENSIONS_REPOSITORY }}
-      EXTENSIONS_DEPLOY_KEY: ${{ secrets.EXTENSIONS_DEPLOY_KEY }}
+      composition: ghcr.io/${{ github.repository }}/composition@${{ needs.compose.outputs.digest }}
 
   ready:
     name: Ready
-    needs: [proven, legs, lint, test, browser, browser-macos, browser-verdict, scan, build, build-verify, compose]
+    needs: [lint, test, browser, browser-macos, browser-verdict, scan, build, build-verify, extensions, compose, sign]
     # The one check the ruleset requires, accepted only from GitHub Actions:
     # it passes when every job above passed, so a gate added or removed here
     # never touches the repository's settings.
-    if: always() && github.event_name == 'pull_request'
+    if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
@@ -703,67 +705,22 @@ jobs:
       - name: Say a fork's pull request is not composed
         if: github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          message="A fork's pull request cannot read the extensions, so it is not built or composed here; main composes it before anything is published."
+          message="A fork's pull request cannot read the extensions, so its images are not built, tested or signed here. A maintainer pushes its branch to this repository before it merges, where they are."
           echo "::notice title=Not composed::$message"
           echo "$message" >> "$GITHUB_STEP_SUMMARY"
-      # Skipped passes: a gate skips itself only where it does not apply. A
-      # same-repository pull request is built, verified and composed, and the
-      # last two run only on a build that passed, so those two must pass.
+      # Skipped passes on a fork's pull request alone, whose images are not built.
       - name: Refuse a gate that did not pass
         if: >-
           contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
-          (github.event.pull_request.head.repo.full_name == github.repository &&
-           (needs.build-verify.result != 'success' || needs.compose.result != 'success'))
+          (github.event.pull_request.head.repo.full_name == github.repository && contains(needs.*.result, 'skipped'))
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
           named=$(jq -r '[to_entries[]
-            | select((.value.result | IN("failure", "cancelled")) or
-                (.value.result == "skipped" and (.key | IN("build-verify", "compose"))))
+            | select(.value.result != "success")
             | "\(.key) (\(if .value.result == "skipped" then "did not run" else .value.result end))"]
             | join(", ")' <<<"$NEEDS")
           echo "::error title=Not passing::$named"
           echo "Did not pass: $named. Each failed job's error is among this run's annotations and in its log." >> "$GITHUB_STEP_SUMMARY"
           exit 1
-
-  # On main, HQ is composed from the images this run built or promoted, once
-  # every gate has passed or was proven, so what is released is exactly what CI
-  # checked, the public image and the composition alike. Nothing else starts
-  # it. Scan is not waited for: code scanning holds a merge, not a release.
-  release:
-    name: Release
-    needs: [proven, lint, test, browser, browser-macos, browser-verdict, build, build-verify]
-    if: ${{ !failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    uses: ./.github/workflows/compose.yml
-    permissions: *composing
-    with:
-      host-image: ${{ needs.build.outputs.image }}
-      runner-image: ${{ needs.build.outputs.runner }}
-      proven: ${{ needs.proven.outputs.composition }}
-    secrets: *extensions
-
-  # Deploy is a run of its own, so its approval holds up nothing here.
-  start-deploy:
-    name: Start Deploy
-    needs: release
-    if: ${{ !cancelled() && needs.release.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    # HQ's app key, on an environment only main's workflows can name.
-    environment:
-      name: hq-app
-      deployment: false
-    permissions: {}
-    steps:
-      - name: Mint a token to start Deploy
-        id: app
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
-          private-key: ${{ secrets.HQ_APP_KEY }}
-          permission-actions: write
-      - name: Start Deploy for this commit
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f commit="$GITHUB_SHA" -f ci_run="$GITHUB_RUN_ID"

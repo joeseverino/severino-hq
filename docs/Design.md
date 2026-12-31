@@ -40,7 +40,7 @@ see break: content past the page's edge, cut or out of reach, one thing drawn
 over another, an accessibility or focus failure, a color too faint to read, a
 control too small or unlabeled, the page jumping under a press, a page error.
 What looks imperfect and loses nothing (where a line wraps, a stray word, a
-frame short of its box) has no check: the Browser changes job draws every
+frame short of its box) has no check: the Visual changes job draws every
 page and catalog entry before and after a change, and a person reads what
 moved. Alignment, evenness, placement and proportion are taste, held by
 review and by looking (`mise run dev:look`), never by a number;
@@ -100,7 +100,7 @@ A thing has one name. Those a page most often reaches for:
 | a wait | "shortly" |
 
 A capability and the button that runs it say the same words.
-*Gate:* `lint:prose`, whose Vale style `tools/lint/vale/styles/Plain` swaps
+*Gate:* `lint:files`, whose Vale style `tools/lint/vale/styles/Plain` swaps
 each retired label for its one name (`Retired.yml`), over the paths
 `tools/lint/vale/.vale.ini` gives it.
 
@@ -176,9 +176,10 @@ a section's body or a dialog, words and a heading keep their own distance from
 what they lead. A box that lays its members out (`{% layout %}`, a grid, a
 flex row) spaces them by its own `gap`.
 
-**Size to content, fit the window.** Layouts are intrinsic: grids fit as many
-columns as their content allows (`repeat(auto-fit, minmax(min(100%, X), 1fr))`),
-rows wrap (`flex-wrap` with a basis), text wraps at its box's edge. When a component
+**Size to content, fit the window.** Layouts are intrinsic: a run of
+sibling sections or cards is the layout part (`{% layout %}`), which fits as many
+columns as their content allows (`lint:css` refuses an auto-fit grid of a sheet's
+own that gives no reason), rows wrap (`flex-wrap` with a basis), text wraps at its box's edge. When a component
 must change shape, it asks its own container (`@container`), not the screen,
 so it reads the same in a narrow card as on a phone. A viewport breakpoint is
 for what the viewport decides (the header, a full-screen modal) and says why
@@ -765,7 +766,7 @@ Decoration:
    can open opened and its tables read at every width. Without script a
    table entry is held by every check but those declared `scripted`, and
    may scroll in its region.
-6. Run `mise run check` and `mise run browser`, then look at the page at a phone,
+6. Meet the [definition of done](../AGENTS.md#definition-of-done), and look at the page at a phone,
    a tablet and a desktop width (`mise run dev:look`), against the rules held
    by eye. The gates catch classes of mistakes; they do
    not tell you it reads well. Review by walking a real workflow end to end, not

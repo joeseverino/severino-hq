@@ -61,7 +61,7 @@ def config(application: Any = APPLICATION) -> uvicorn.Config:
         application,
         host=host,
         port=port,
-        # Loopback only: every caller, /mcp/ included, comes through the
+        # Loopback only: every caller, /api/mcp/ included, comes through the
         # proxy in front. The application reads its forwarded headers from
         # SEVERINO_TRUSTED_PROXIES (hq/config/asgi.py), after recording the
         # peer they replace, so the server reads none of its own.

@@ -1,4 +1,5 @@
 #!/bin/sh
+#MISE hide=true
 #MISE description="After an extension's change is pushed: pin the commit of the extensions' repository this tree builds and releases, a checkout's HEAD"
 #USAGE arg "<checkout>" help="A checkout of the extensions' repository, at the commit to pin"
 set -eu

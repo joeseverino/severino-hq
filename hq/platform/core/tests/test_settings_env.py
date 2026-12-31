@@ -252,11 +252,11 @@ class EnvSecretTests(SimpleTestCase):
                 self.assertEqual(env_secret(self.NAME), "example")
 
 
-# ----- The configuration table ------------------------------------------------
+# ----- The settings' tables ---------------------------------------------------
 
-TABLE = REPO_ROOT / "docs" / "Deployment.md"
-TABLE_SECTION = "## Configuration"
-SET_BY = {"installer", "platform", "development"}
+SETTINGS = REPO_ROOT / "docs" / "Settings.md"
+# Who sets the variables of each section's table.
+SET_BY = {"Yours to set": "installer", "Set by HQ": "platform", "For development": "development"}
 # Settings' readers. env_secret also reads NAME_FILE.
 READERS = {"env_str", "env_bool", "env_list", "env_secret"}
 # How mise hands a task its arguments; the task's --help lists them.
@@ -470,15 +470,14 @@ def _forwarded_reads(forwarders: dict[tuple[Path, str], int]) -> list:
 
 
 def table_rows(markdown: str) -> list[tuple[str, str]]:
-    """(variable, set by) for each name in the Configuration section's table."""
+    """(variable, set by) for each name in the tables of the sections SET_BY names."""
 
-    section = markdown.split(f"\n{TABLE_SECTION}\n", 1)[1].split("\n## ", 1)[0]
-    rows = []
-    for line in section.splitlines():
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) < 3 or not cells[0].startswith("`"):
-            continue
-        rows.extend((name, cells[1]) for name in re.findall(r"`([^`]+)`", cells[0]))
+    rows, who = [], None
+    for line in markdown.splitlines():
+        if line.startswith("## "):
+            who = SET_BY.get(line.removeprefix("## "))
+        elif who and line.startswith("| `"):
+            rows.extend((name, who) for name in re.findall(r"`([^`]+)`", line.split("|")[1]))
     return rows
 
 
@@ -488,10 +487,10 @@ def drift(read: set[str], listed: set[str]) -> dict[str, set[str]]:
 
 @tag("source")
 class ConfigurationTableTests(SimpleTestCase):
-    """Every variable HQ reads is in docs/Deployment.md's table, and nothing else is."""
+    """Every variable HQ reads is in docs/Settings.md, and nothing else is."""
 
     def test_the_table_lists_exactly_what_hq_reads(self):
-        rows = table_rows(TABLE.read_text(encoding="utf-8"))
+        rows = table_rows(SETTINGS.read_text(encoding="utf-8"))
         listed = [name for name, _ in rows]
         read, unnamed = environment_reads(*(REPO_ROOT / root for root in HOST))
 
@@ -502,7 +501,6 @@ class ConfigurationTableTests(SimpleTestCase):
             {"read but not in the table": set(), "in the table but read nowhere": set()},
         )
         self.assertEqual(sorted(name for name in listed if listed.count(name) > 1), [])
-        self.assertEqual({name: who for name, who in rows if who not in SET_BY}, {})
         # What host.json takes is the installer's rows, and none is a secret.
         takes = json.loads((REPO_ROOT / "controller/host/settings.json").read_text(encoding="utf-8"))
         self.assertEqual(takes, sorted(name for name, who in rows if who == "installer"))
@@ -532,14 +530,15 @@ class ConfigurationTableTests(SimpleTestCase):
             "del os.environ['EXAMPLE_DELETED']\n"
         )
         table = (
-            f"# Deployment\n\n{TABLE_SECTION}\n\n| Variable | Set by | Does |\n| :--- | :--- | :--- |\n"
-            "| `EXAMPLE_SECRET`, `EXAMPLE_SECRET_FILE` | installer | a secret |\n"
-            "| `EXAMPLE_INDEXED` | installer | read by its key |\n"
-            "| `EXAMPLE_FORWARDED` | platform | read through a helper |\n"
-            "| `EXAMPLE_CONSTANT` | development | named by a constant |\n"
-            "| `SEVERINO_DATABASE_PATH`, `SEVERINO_TEST_RUN` | development | named by an imported constant |\n"
-            "| `EXAMPLE_STALE` | installer | read by nothing |\n"
-            "\n## Next\n\n| `EXAMPLE_ELSEWHERE` | installer | another section's table |\n"
+            "# Settings\n\n## Yours to set\n\n| Variable | Does |\n| :--- | :--- |\n"
+            "| `EXAMPLE_SECRET`, `EXAMPLE_SECRET_FILE` | a secret |\n"
+            "| `EXAMPLE_INDEXED` | read by its key |\n"
+            "| `EXAMPLE_STALE` | read by nothing |\n"
+            "\n## For development\n\n| Variable | Does |\n| :--- | :--- |\n"
+            "| `EXAMPLE_FORWARDED` | read through a helper |\n"
+            "| `EXAMPLE_CONSTANT` | named by a constant |\n"
+            "| `SEVERINO_DATABASE_PATH`, `SEVERINO_TEST_RUN` | named by an imported constant |\n"
+            "\n## Next\n\n| `EXAMPLE_ELSEWHERE` | another section's table |\n"
         )
 
         with tempfile.TemporaryDirectory() as directory:

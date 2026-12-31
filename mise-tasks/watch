@@ -1,4 +1,5 @@
 #!/bin/sh
+#MISE hide=true
 #MISE description="Watch an HQ resource as a person's own device: one line on stdout each time HQ stores a change to it, pushed and never polled; reach for it to wait on a pull request's checks (pull_requests owner.name.number), a run or a held request, run under Claude Code's Monitor so each change wakes the session"
 #MISE env={HQ_WATCH_URL={required="HQ's address, set in mise.local.toml"}, HQ_WATCH_CLIENT={required="The identity provider client this device signs in as, set in mise.local.toml"}}
 #USAGE arg "<resource>" help="An hq:// address, a fixed view's name (notifications), or a kind with an identifier (pull_requests)"

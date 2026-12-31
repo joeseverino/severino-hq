@@ -1,5 +1,6 @@
-"""A run that would keep every core of a development machine for minutes
-stops before it begins, since GitHub runs it on the push.
+"""Where the environment sets ``HQ_HEAVY=github``, as a small machine's
+mise.local.toml does, a run that would keep every core for minutes stops before
+it begins, since GitHub runs it on the push. Anywhere else it runs.
 
 A test is heavy by its tag, ``heavy``, beside the test: one that takes a CI
 runner two minutes or more. The test runner stops on what it has loaded, so a
@@ -16,13 +17,12 @@ TAG = "heavy"
 ASKED = "HQ_RUN_HEAVY"
 
 
-def refuse(what: str) -> None:
-    """Exit 2 with one line, unless this is CI or the run was asked for with ``--yes``."""
+def refuse(what: str, by: str = "GitHub") -> None:
+    """Exit 2 with one line where heavy runs are GitHub's, unless this one was asked for with ``--yes``."""
 
-    environ = os.environ
-    if environ.get("CI") == "true" or environ.get(ASKED) == "1" or environ.get("usage_yes") == "true":
+    if os.environ.get("HQ_HEAVY") != "github" or os.environ.get(ASKED) == "1":
         return
-    print(f"Not started: this would run {what}. GitHub runs it on the push; --yes runs it here.", file=sys.stderr)
+    print(f"Not started: {by} runs {what} on the push.", file=sys.stderr)
     raise SystemExit(2)
 
 

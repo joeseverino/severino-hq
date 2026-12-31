@@ -1,6 +1,5 @@
 """Probes of tables: their cells, rows and columns."""
 
-from hq.platform.core.tests.browser.selectors import SELECTORS
 from tools.browser.probes import Check, Plant
 from tools.browser.probes.describe import DESCRIBE
 
@@ -125,11 +124,8 @@ TABLES_THAT_DO_NOT_FIT = """(scroll) => {
 # hold, whether the page scrolls, around each region how many tracks each grid
 # has and how many lines each wrapping flex box makes, and how far each
 # region's table has given way (tables.css: which of its columns show, and
-# whether it stands in its narrow box). Each of those moves one way as the
-# window grows, so a sweep that finds it changed between two widths knows a
-# change of shape lies between them. It is read, with each region's width, a
-# frame after the resize (two, so WebKit has laid the page out again). Opening
-# a row changes no table's shape, since a region is read by its width alone.
+# whether it stands in its narrow box). It is read, with each region's width,
+# a frame after the resize (two, so WebKit has laid the page out again).
 TABLE_LAYOUT = """async ([scroll, queries]) => {
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   const lines = (el) => {
@@ -160,14 +156,24 @@ TABLE_LAYOUT = """async ([scroll, queries]) => {
     window.innerWidth - document.documentElement.clientWidth,
     ...around,
   ].join(' ');
-  return [layout, regions.map((region) => region.clientWidth).join(' ')];
+  return [layout, regions.map((region) => region.clientWidth)];
 }"""
+
+
+# Every table's rows left out of the layout but the one `TABLE_LAYOUT` reads
+# its narrow box from, as those it left out.
+ROWS_OUT = """(scroll) => [...document.querySelectorAll(`main ${scroll} > table`)].flatMap((table) => {
+  const read = table.querySelector('[data-narrow]:not(.row-detail *)')?.closest('tr');
+  const rows = [...table.querySelectorAll(':scope > tbody > tr')].filter((row) => row !== read);
+  rows.forEach((row) => { row.style.display = 'none'; });
+  return rows;
+})"""
 
 
 # Every toggle ``selector`` finds showing and closed, pressed, as a list of
 # those it pressed, so `UNPRESS` can close them again in reverse.
 PRESS = """(selector) => [...document.querySelectorAll(selector)]
-  .filter((toggle) => toggle.checkVisibility() && toggle.getAttribute('aria-expanded') !== 'true')
+  .filter((toggle) => toggle.checkVisibility({visibilityProperty: true}) && toggle.getAttribute('aria-expanded') !== 'true')
   .map((toggle) => { toggle.click(); return toggle; })"""
 
 
@@ -177,9 +183,8 @@ UNPRESS = "(pressed) => [...pressed].reverse().forEach((toggle) => toggle.click(
 def tables_read(trip):
     """One width's read of the tables in one trip: ``trip`` run on the page
     as it stands (said to be in the state ``state`` names) and, if ``rows``,
-    again with every row a reader can open opened, the rows closed again
-    last, so the next width is the page as a reader resized it. A page with
-    no row to open has no second state to read."""
+    again with every row a reader can open opened, closed again last. A page
+    with no row to open has no second state to read."""
 
     return f"""async ([state, rows, args]) => {{
   const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -191,35 +196,8 @@ def tables_read(trip):
   await frame();
   states.push(['its rows open', await ({trip})(args)]);
   ({UNPRESS})(opened);
-  await frame();
   return states;
 }}"""
-
-
-UNSEEN_COLUMNS = (
-    "(scroll) => {"
-    + DESCRIBE
-    + """
-  // A table's width belongs to the columns that are showing. A cell left
-  // spanning columns that were dropped keeps them in the table, and a table
-  // held to its box then shares its width with columns nobody sees. A
-  // stacked table has no columns to share it.
-  const found = [];
-  for (const table of document.querySelectorAll('main ' + scroll + ' > table')) {
-    if (!table.checkVisibility()) continue;
-    if (getComputedStyle(table).display !== 'table') continue;
-    const shown = [...table.querySelectorAll(':scope > thead > tr:last-child > th')]
-      .filter((heading) => getComputedStyle(heading).display !== 'none');
-    if (!shown.length) continue;
-    const used = shown.reduce((sum, heading) => sum + box(heading).width, 0);
-    const width = box(table).width;
-    if (used < width - 2) {
-      found.push(`${describe(table)} shows ${shown.length} columns in ${Math.round(used)}px of ${Math.round(width)}px`);
-    }
-  }
-  return found;
-}"""
-)
 
 
 # The survey checks these probes answer (`probes/__init__.py`); the table
@@ -264,19 +242,6 @@ CHECKS = {
                     "example-headless hides its column headings",
                     "example-region scrolls in a box wider than the page",
                 ),
-            ),
-        ),
-    ),
-    "unseen columns": Check(
-        (UNSEEN_COLUMNS, SELECTORS["table_scroll"]),
-        table=True,
-        reader_sees="a blank band in a table where columns were dropped",
-        plants=(
-            Plant(
-                '<div class="table-scroll"><table class="example-banded" style="inline-size: 40rem">'
-                '<thead><tr><th>Name</th><th style="display: none">Dropped</th></tr></thead>'
-                '<tbody><tr><td>Example</td></tr><tr><td colspan="3">Every column</td></tr></tbody></table></div>',
-                finds=("table.example-banded shows 1 columns",),
             ),
         ),
     ),

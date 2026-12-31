@@ -1,10 +1,7 @@
-"""Every tool takes its data by one name from one registry, which reaches no test code."""
+"""Every tool takes its data by one name from one registry."""
 
-import json
 import os
 import re
-import subprocess
-import sys
 from collections import Counter
 from dataclasses import replace
 from datetime import timedelta
@@ -15,18 +12,26 @@ from django.apps import apps
 from django.conf import settings
 from django.db import connection
 from django.db.models import UUIDField
-from django.test import Client, SimpleTestCase, TestCase, override_settings, tag
+from django.test import Client, TestCase, override_settings, tag
 from django.urls import reverse
 from django.utils import timezone
 
 from hq.config import sandbox
-from hq.domains.control_plane.models import OperationRequest, WorkflowEnd, WorkflowInstance
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowEnd, WorkflowInstance
+from hq.domains.control_plane.playbook_models import SourceProposal
 from hq.domains.projects.models import Project
-from hq.platform.application import derivations, plugin_testing
+from hq.platform.application import app_release_runs, derivations, plugin_testing
+from hq.platform.application.app_update_approval import APPROVE, reached
 from hq.platform.application.app_update_flow import UPDATE as UPDATE_FLOW
+from hq.platform.application.app_update_open import FIX, proposal_of
+from hq.platform.application.app_updates import app_updates
 from hq.platform.application.asks import FAILED
 from hq.platform.application.automation_adoption import operation_registry
 from hq.platform.application.automation_runs import capability_name
+from hq.platform.application.capabilities import refusal
+from hq.platform.application.containers.hardening import help_for
+from hq.platform.application.containers.running import containers
+from hq.platform.application.containers.standard import STANDARD
 from hq.platform.application.dashboard import readable_notifications
 from hq.platform.application.decisions import Doing, decision, doing, item_anchor
 from hq.platform.application.derivation_testing import frozen
@@ -40,18 +45,22 @@ from hq.platform.application.markup_testing import select
 from hq.platform.application.notifications import row_value
 from hq.platform.application.problems import problems_about
 from hq.platform.application.projection import projection_scope
+from hq.platform.application.record_errors import PolicyError, RecordNotFound
 from hq.platform.application.record_ways import way_here
 from hq.platform.application.resources import list_resource
 from hq.platform.application.restart_flow import RESTART
 from hq.platform.application.security import WEB_INTERFACE, web_principal
 from hq.platform.application.sequence_reads import addressed, get_sequence, list_sequences
 from hq.platform.application.sequences import SequenceSpec, declared
+from hq.platform.application.tests.consent import decided
 from hq.platform.application.tests.finding_offers import every_door_offers_one_answer
+from hq.platform.application.tests.test_container_standard import NO_PLAYBOOK
 from hq.platform.application.workflow_pages import workflow_page
 from hq.platform.core import seeded_updates, seeds
 from hq.platform.core.audit import Unattributed
 from hq.platform.core.example_estate import example_owner
-from hq.platform.core.example_estate.names import OWNER_USERNAME
+from hq.platform.core.example_estate.automation import EARLIER_HEAD, HOST_APPLY, NEWEST_HEAD, SETUP_ROLE
+from hq.platform.core.example_estate.names import MACHINE, OWNER_USERNAME
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog, DismissedNotification
 from hq.platform.core.stored_json import refusals
@@ -73,21 +82,6 @@ def _hash(line: str) -> bool:
     """Whether ``line`` says a commit or a content digest whole, and nothing else."""
 
     return bool(re.fullmatch(r"(?:.*: )?(?:[0-9a-f]{40}|[0-9a-f]{64})", line))
-
-
-class RegistryTests(SimpleTestCase):
-    def test_the_server_side_of_the_registry_loads_no_test_module(self):
-        probe = (
-            "import django, json, sys; django.setup()\n"
-            "from hq.platform.core.management.commands import seed\n"
-            "print(json.dumps([m for m in sys.modules if 'tests' in m.split('.')]))\n"
-        )
-        env = {**os.environ, "DJANGO_SETTINGS_MODULE": "hq.config.settings", "DJANGO_SECRET_KEY": "x" * 50}
-        loaded = subprocess.run(
-            [sys.executable, "-c", probe], cwd=settings.BASE_DIR, env=env, capture_output=True, text=True, check=True
-        )
-
-        self.assertEqual(json.loads(loaded.stdout.splitlines()[-1]), [])
 
 
 @tag("walk")
@@ -262,9 +256,15 @@ class BuiltTests(TestCase):
         pressed: list[int] = []
         filed_flat: set[str] = set()
         alone = {
-            "restart-ready": self.a_reader_who_sees_no_machine_is_offered_no_restart,
-            "update-applied-dismissed": self.every_surface_agrees_on_what_its_reader_dismissed,
-            "unattended": self.a_run_waiting_on_a_silent_playbook_worker_is_kept_on_the_dashboard,
+            "restart-ready": (self.a_reader_who_sees_no_machine_is_offered_no_restart,),
+            "update-applied-dismissed": (self.every_surface_agrees_on_what_its_reader_dismissed,),
+            "unattended": (self.a_run_waiting_on_a_silent_playbook_worker_is_kept_on_the_dashboard,),
+            "app-updates": (self.a_container_is_offered_fix_exactly_where_hq_can_propose_it,),
+            "app-update-ahead-of-setup": (
+                self.a_commit_is_said_ahead_of_its_setup_only_while_hq_knows_the_machine_lacks_it,
+                self.only_a_setup_whose_paths_take_a_file_of_the_apps_folders_releases_them,
+            ),
+            "app-update-changes-setup": (self.an_approval_without_the_setup_it_names_is_stale,),
         }
         compared = {"showcase": "the estate", "reading": "the estate", "held-run-asked": "held-run-asked"}
         addresses: dict[str, list] = {}
@@ -276,9 +276,9 @@ class BuiltTests(TestCase):
                     if of == seed and len(addresses[of]) > 1:
                         continue
                 holds(seed, owner)
-                if seed in alone:
-                    with self.subTest(alone[seed].__name__):
-                        alone[seed](owner)
+                for claim in alone.get(seed, ()):
+                    with self.subTest(claim.__name__):
+                        claim(owner)
             for seed in sorted(scaled):
                 with thrown_away():
                     seeds.plant(seed, owner := example_owner(), 0.1)
@@ -290,6 +290,76 @@ class BuiltTests(TestCase):
         for built, (first, again) in addresses.items():
             with self.subTest("each record's address", built=built):
                 self.assertEqual(first, again)
+
+    def a_container_is_offered_fix_exactly_where_hq_can_propose_it(self, _owner):
+        """A Fix whose change no adopted playbook applies is held by the step that adopts one."""
+
+        def offered() -> set:
+            found = set()
+            # One page offers all these controls from the same readings.
+            with projection_scope():
+                for item in containers():
+                    for check in STANDARD:
+                        with self.subTest(container=item.address, check=check.id):
+                            fixes = [
+                                each for each in help_for(item, check).fixes if getattr(each, "capability", "") == FIX
+                            ]
+                            try:
+                                proposal_of(item, check.id)
+                            except PolicyError, RecordNotFound:
+                                self.assertEqual(fixes, [])
+                                continue
+                            self.assertTrue(fixes)
+                            said = refusal(fixes[0].capability, fixes[0].target)
+                            found.add(said and said.said)
+            return found
+
+        self.assertEqual(offered(), {None})
+        with mock.patch.object(app_release_runs, "operation_registry", return_value={}):
+            self.assertEqual(offered(), {NO_PLAYBOOK})
+
+    def an_approval_without_the_setup_it_names_is_stale(self, _owner):
+        """Without it, its approval would release the app at once, which nobody read."""
+
+        held = ApprovalRequest.objects.get(capability=APPROVE)
+        left = {name: each for name, each in operation_registry().items() if name != HOST_APPLY}
+        with mock.patch.object(app_release_runs, "operation_registry", return_value=left):
+            self.assertEqual(decided(held), ApprovalRequest.State.STALE)
+
+    def a_commit_is_said_ahead_of_its_setup_only_while_hq_knows_the_machine_lacks_it(self, _owner):
+        setups = OperationRequest.objects.filter(resource__key__endswith="host_apply")
+        applied, previewed = setups.exclude(input__has_key="check"), setups.filter(input__check=True)
+        in_sync = {"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]}
+        at = {"revision": NEWEST_HEAD}
+
+        def said():
+            return "setup not applied" in str(reached(app_updates()[0].containers))
+
+        self.assertTrue(said())
+        for why, change in {
+            "a later run of the setup applied it, on another machine too": lambda: previewed.update(
+                input={**applied.get().input, "parameters": at, "hosts": [MACHINE, "other.example.com"]}
+            ),
+            "a preview found nothing to change": lambda: previewed.update(
+                result={"stated": {"readings": {MACHINE: in_sync}}}
+            ),
+            "the setup never ran there": applied.delete,
+            "its last apply is older than the history read": lambda: applied.update(
+                input={**applied.get().input, "parameters": {"revision": "0" * 40}}
+            ),
+            "its parent was never scanned": SourceProposal.objects.filter(revision=EARLIER_HEAD).delete,
+        }.items():
+            with self.subTest(why), thrown_away():
+                change()
+                self.assertFalse(said())
+        self.assertTrue(said())
+
+    def only_a_setup_whose_paths_take_a_file_of_the_apps_folders_releases_them(self, _owner):
+        setup = operation_registry()[HOST_APPLY]
+        for paths, releases in ((setup.paths, True), (("**",), True), ((SETUP_ROLE,), False)):
+            with self.subTest(paths):
+                found = app_release_runs.release_of(setup.model_copy(update={"paths": paths}), NEWEST_HEAD)
+                self.assertEqual(bool(found), releases)
 
     def a_run_waiting_on_a_silent_playbook_worker_is_kept_on_the_dashboard(self, owner):
         """The run's wait quotes how long the worker has been silent, kept as

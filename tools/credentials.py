@@ -1,7 +1,7 @@
 """Mint HQ's scoped credentials, and wire its GitHub App, on the operator's machine.
 
 The tasks `mint:cloudflare`, `mint:tailscale` and `wire-github-app` run it
-(docs/Secrets.md, Minting observer credentials). A secret travels in memory and
+(docs/Secrets.md, Minting a credential). A secret travels in memory and
 on stdin only, and never reaches an argument list, a file, stdout or a message.
 """
 

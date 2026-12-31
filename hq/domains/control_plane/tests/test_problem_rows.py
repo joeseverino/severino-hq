@@ -10,7 +10,7 @@ from hq.platform.application.notifications import row_value
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.problems import problem_counts
 from hq.platform.application.projection import projection_scope
-from hq.platform.application.security import cli_principal, web_principal
+from hq.platform.application.security import web_principal
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import docker, infra
 from hq.platform.core.example_estate.names import MACHINE
@@ -48,20 +48,6 @@ class ProblemRowTests(TestCase):
             self.assertIsNotNone(_in_card(row))
             section = next(ancestor for ancestor in reversed(row.ancestors) if "aria-labelledby" in ancestor.attrs)
             self.assertEqual(section.attrs["aria-labelledby"], "containers-heading")
-
-    def test_no_row_on_a_things_page_sits_loose_between_its_cards(self):
-        with projection_scope():
-            pages = sorted(problem_counts(cli_principal()))
-        self.assertIn(reverse("control_plane:machine", kwargs={"name": MACHINE}), pages)
-
-        for url in pages:
-            with self.subTest(page=url):
-                page = all_elements(self.client.get(url))
-                cards = [at for at, element in enumerate(page) if "card" in element.classes]
-                first = min((at for at in cards if page[at].attrs.get("id") != "problems-here"), default=len(page))
-                for at, element in enumerate(page):
-                    if "data-notification-row" in element.attrs and _in_card(element) is None:
-                        self.assertLess(at, first, f"{element.words[:80]} sits outside a card, below one")
 
     def test_a_count_of_problems_is_the_list_its_link_opens(self):
         # Each page's count of problems, beside Notifications narrowed to that

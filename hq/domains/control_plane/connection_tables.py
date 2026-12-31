@@ -131,13 +131,13 @@ def _action(link: ActionLink, row: Any) -> PageAction:
 
 
 def _name(row: Any) -> Cell:
-    """The connection, its endpoint, and the one thing under them a person
-    needs first: a refusal, else its token running out, else how HQ reaches it."""
+    """The connection, its endpoint, and what asks for attention of its
+    credential. How HQ reaches it stands on the open row, so a long name has its lines."""
 
     instance = row.connection.instance
     endpoint = Cell(Code(instance.endpoint), readout=True) if instance.endpoint else Cell()
     return replace(
-        Cell.of(entity_link("connection", instance.label)), lines=(endpoint, _asks(row) or _reached(row.reach))
+        Cell.of(entity_link("connection", instance.label)), lines=tuple(filter(None, (endpoint, _asks(row))))
     )
 
 
@@ -152,7 +152,7 @@ def _asks(row: Any) -> Cell | None:
 
 
 def _reached(reach: Any) -> Cell:
-    """How HQ reaches it, on one quiet line."""
+    """How HQ reaches it, on one line."""
 
     if reach is None or not reach.summary:
         return Cell()
@@ -163,7 +163,7 @@ def _reached(reach: Any) -> Cell:
         else (Cell(reach.label, after=after),)
     )
     relay = Cell(reach.relay) if reach.relay else None
-    return Cell(muted=True, shows="narrow-more", parts=Listed(*said, relay, join="spaced"))
+    return Cell(parts=Listed(*said, relay, join="spaced"))
 
 
 def _provider(row: Any) -> Cell:
@@ -180,8 +180,7 @@ def _provider(row: Any) -> Cell:
 
 
 def _name_below(row: Any) -> tuple[Below, ...]:
-    """Its provider, the facts it states, and how it is reached where what asks
-    for attention stands in its place; then what its provider said refusing the
+    """Its provider, how it is reached and the facts it states; then what its provider said refusing the
     credential, what else it would see, the steps of its fix, and the one that
     lets HQ change things through it."""
 
@@ -190,7 +189,7 @@ def _name_below(row: Any) -> tuple[Below, ...]:
     machine = normalized_hostname(reach.machine.label) if reach is not None and reach.machine else None
     return (
         Below(row.group.spec.label, (_provider(row),)),
-        *((Below("Reached", (replace(_reached(reach), muted=False, shows=""),)),) if reach and _asks(row) else ()),
+        *((Below("Reached", (_reached(reach),)),) if reach else ()),
         *(
             Below(fact.label, (Cell(fact.value),))
             for fact in row.connection.instance.facts

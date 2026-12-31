@@ -4,24 +4,29 @@ from collections.abc import Iterable
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Self
+from urllib.parse import urlsplit
 
 from django.utils.http import url_has_allowed_host_and_scheme
 lazy from django.contrib.auth import get_user_model
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.contrib.auth.models import AnonymousUser, User
-lazy from django.http import HttpRequest
+lazy from django.http import HttpRequest, QueryDict
+lazy from django.views.generic.edit import FormMixin
 
 from .record_errors import HostRefusal, RecordNotFound
 from .refusal_codes import Code
 from .titled import Titled
 lazy from . import roles
 lazy from .agent_registry import identity_of
+lazy from .asks import AskMixin
 lazy from .domains import host_records
 lazy from .doors import is_hq
 lazy from .linked_accounts import signed_in_as
 lazy from .plugins import composition, declared_records, plugin_capabilities
 lazy from .record_errors import Refused
 lazy from .records.declaration import Records
+lazy from .routes import routed_to
+lazy from .url_query import with_query
 
 if TYPE_CHECKING:
     from .roles import Resolution
@@ -118,9 +123,10 @@ CONTROLLER_INTERFACE = "controller"
 
 # The interface of a person's own device (a phone app, a Shortcut), on
 # whichever surface it called: a token whose client an administrator marked as
-# one in the identity provider and the person registered as theirs in HQ. It stands as that person, with their browser's
-# authority bounded by the token's grant; what keeps it safe is that every act
-# names the device's client and revoking that client ends it alone
+# one in the identity provider, the one record of which clients are. It stands
+# as that person, with their browser's authority bounded by the token's grant;
+# what keeps it safe is that every act names the device's client and revoking
+# that client ends it alone
 # (docs/Security.md#agents).
 DEVICE_INTERFACE = "device"
 
@@ -711,3 +717,74 @@ def safe_next(request: HttpRequest, *, fallback: str = "", scope: str = "", give
     ):
         return candidate
     return fallback
+
+
+def opened_from(request: HttpRequest, home: str = "", *, gone: Iterable[str] = ()) -> str:
+    """The page a form was opened from, which its Cancel and its save go back
+    to, or "" for one opened from nowhere, which goes to its ``home``.
+
+    It is the ``next`` the form posts or its address carries, else, as it
+    opens, the page whose link opened it (the Referer, which HQ sends itself).
+    A form page is left by its form, so one is never gone back to for its link
+    alone: the page it was itself opened from is, and two forms that link to
+    each other never lead round. A form whose home is the page it stands on (a
+    dialog drawn there) goes back to that page. ``gone`` are the pages the save
+    took away (a deleted record's), which nothing goes back to.
+    """
+
+    # A page's own address may be one ``reverse_lazy`` has yet to work out.
+    home = str(home)
+    here, at_home = request.path, urlsplit(home).path == request.path
+    if back := safe_next(request):
+        pass
+    elif request.method == "POST":
+        return ""
+    elif at_home:
+        back = safe_next(request, given=request.get_full_path())
+    else:
+        back = _local(request, safe_next(request, given=request.headers.get("Referer", "")))
+        if _is_form(urlsplit(back).path):
+            back = _next_of(request, back)
+    while urlsplit(back).path == here and not at_home:
+        back = _next_of(request, back)
+    path = urlsplit(back).path
+    if any(f"{path.rstrip('/')}/".startswith(f"{urlsplit(page).path.rstrip('/')}/") for page in gone if page):
+        return ""
+    # A Referer names no part of its page, which a home on that page does.
+    part = urlsplit(home).fragment if path == urlsplit(home).path else ""
+    return with_query(back, fragment=part) if part and not urlsplit(back).fragment else back
+
+
+def as_opened(request: HttpRequest, address: str = "") -> str:
+    """``address``, this page's own unless given, as a form page links to it:
+    a form's says where this one was opened from, which a new request no
+    longer does, so a press comes back to the form as it stands and a form
+    opened from it goes back to the same page. Any other is as it was."""
+
+    address = address or request.get_full_path()
+    parts = urlsplit(address)
+    if not (_is_form(request.path) and _is_form(parts.path)) or "next" in QueryDict(parts.query):
+        return address
+    back = opened_from(request)
+    return with_query(address, {"next": back}) if back and urlsplit(back).path != parts.path else address
+
+
+def _local(request: HttpRequest, address: str) -> str:
+    """``address``, one of HQ's own, without the host it names."""
+
+    return safe_next(request, given=urlsplit(address)._replace(scheme="", netloc="").geturl())
+
+
+def _next_of(request: HttpRequest, address: str) -> str:
+    return safe_next(request, given=QueryDict(urlsplit(address).query).get("next", ""))
+
+
+def _is_form(path: str) -> bool:
+    """Whether ``path`` is a page its form's Cancel or save leaves, rather
+    than one whose form shows that page again (its ``success_url_name``)."""
+
+    found = routed_to(path)
+    view = getattr(found.view, "view_class", None) if found is not None else None
+    if found is None or view is None or not issubclass(view, (FormMixin, AskMixin)):
+        return False
+    return getattr(view, "success_url_name", "") != found.route

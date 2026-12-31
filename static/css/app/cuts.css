@@ -78,84 +78,51 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 .menu-identity-who strong { color: var(--ink); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* What a row's status says in a word, after its mark, and light. */
 .menu-item-note { color: var(--muted); font-size: var(--text-2xs); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A closed row takes three lines at most, at every width. A cell that may
-   take more (`data-held`, reckoned by table_layout from what it says) is held
-   to them (`--held: lines`): each line beneath its first is one line, and its
-   first (its value, `cell-clamp`, or with none the first of its lines) wraps
-   to as many as they leave, each cut inside its own words with its mark. It
-   is held in a narrow box, and in a wide one where the row says so
-   (`data-clamped`), which offers its toggle there (tables.css) or names a page
-   that shows the value whole (`page`). Opening the row releases it in place.
-   What a row means (`row-gist`), longer than a line of words, is held to two
-   lines in a wide box, or one under a title that takes two; in a narrow one,
-   to the lines the title leaves. WebKit lays boxes out past a clamp, so the
-   box is held too. With no script, all is whole. */
+/* A closed row takes three lines at most, at every width. Each line a cell
+   says beneath its value takes one, and the value those they leave
+   (`data-lines`, counted by table_layout), each a box cut at its last line;
+   opening the row releases it in place. A row with a box cut (`data-cut`,
+   tables.js) shows its toggle, whose room is kept. With no script, all is
+   whole. */
 /* A value that names several links has lines a target tall, and its links no padding, which would meet the line above or below where a name wraps; its margin takes back what its first and last lines gain, so it starts on the row's first line. */
-.cell-clamp:not(.row-detail *):has(a[href] ~ a[href]) { line-height: var(--target-min); margin-block: calc((1.5em - var(--target-min)) / 2); }
-.data-table > tbody > tr { --held: none; }
-[data-held] { --lines: 3; }
-[data-held="2"] { --lines: 2; }
-[data-held="1"] { --lines: 1; }
-@media (scripting: enabled) {
-  .data-table > tbody > tr:where([data-clamped]:not([data-clamped="snug"])) { --held: lines; }
-  @container table-region (width < 56rem) { .data-table > tbody > tr:where([data-clamped]) { --held: lines; } }
-  @container table-region (width < 36rem) {
-    .data-table > tbody > tr:not(.row-detail) { --held: lines; }
-    [data-held-narrow="3"] { --lines: 3; }
-    [data-held-narrow="2"] { --lines: 2; }
-    :is([data-held-narrow="1"], [data-lined]) { --lines: 1; }
-    /* A title that leaves what is said of it two lines keeps to one; with one line, each part gives way but its state. */
-    .data-table > tbody > tr:not(.is-expanded) > [data-held-narrow="2"] .row-line > :first-child { --lines: 1; }
-    .data-table > tbody > tr:not(.is-expanded) > [data-held-narrow="1"] .row-said { display: flex; align-items: baseline; gap: var(--space-3); }
-    .data-table > tbody > tr:not(.is-expanded) > [data-held-narrow="1"] .row-said > :not(.pill) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .data-table > tbody > tr:not(.is-expanded) > [data-held-narrow="1"] .row-said > .pill { flex: none; }
-    .data-table > tbody > tr:not(.is-expanded) > [data-held-narrow="2"] .row-said {
-      padding-block: 1px; margin-block: -1px; /* a pill's edge */
-      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); line-clamp: var(--lines); max-block-size: calc(var(--lines) * 1lh + 2px); overflow: hidden;
-    }
-  }
-  @container table-region (36rem <= width < 56rem) { [data-held-narrow="1"] { --gist: 1; } }
-  @container table-region (36rem <= width < 72rem) { [data-held-snug] { --lines: 2; } }
-  @container table-region (width >= 36rem) {
-    .data-table > tbody > tr[data-clamped]:not(.is-expanded) .row-gist {
-      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--gist, 2); line-clamp: var(--gist, 2); max-block-size: calc(var(--gist, 2) * 1lh); overflow: hidden;
-    }
-  }
-  .data-table > tbody > tr.is-expanded { --held: none; }
+.cell-clamp:not(.row-detail *):has(a[href] ~ a[href]) { --above: calc((1.5em - var(--target-min)) / 2); --beneath: var(--above); line-height: var(--target-min); margin-block: var(--above); }
+[data-lines="3"] { --lines: 3; }
+[data-lines="2"] { --lines: 2; }
+[data-lines="1"] { --lines: 1; --break: break-all; }
+@container table-region (width < 36rem) {
+  [data-lines-narrow] { --break: normal; }
+  [data-lines-narrow="3"] { --lines: 3; }
+  [data-lines-narrow="2"] { --lines: 2; }
+  [data-lines-narrow="1"] { --lines: 1; --break: break-all; }
 }
-@container style(--held: lines) {
-  /* A run's part is whole on a line of its own at the least, cut at its end only where it is longer than one; its dot stands in the room before it. */
-  [data-held] > .stack-list > li, [data-held] .dot-list > li:not(.line-rest) { white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
-  [data-held] > .stack-list > li .found { display: inline; }
-  [data-held] .dot-list > li:not(.line-rest) { max-inline-size: calc(100% + var(--dot-gap)); }
-  [data-held] .dot-list > li + li:not(.line-rest) { margin-inline-start: calc(-1 * var(--dot-gap)); padding-inline-start: var(--dot-gap); }
-  /* A value of one line is cut at its end alone. A box that cuts below its last line has room past its lines for what stands taller than one: a link's or a tip's padding (a target tall), a pill. The room is its padding, a whole pixel at the head as Chromium draws a link's box, taken back by its margin (twice by a run beneath a value, since margins that meet collapse to the greater), so its lines stand as an unheld cell's do. A run's rows stand a target apart where it links its parts. */
-  [data-held] > .cell-clamp { white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
-  [data-held] > :is(.dot-list, .cell-clamp:has(> .dot-list)) { --room: calc((var(--target-min) - 1lh) / 2); --head: round(up, var(--room), 1px); padding-block: var(--head) var(--room); margin-block: calc(-1 * var(--head)) calc(-1 * var(--room)); max-block-size: calc(1lh + var(--head) + var(--room)); overflow: hidden; }
-  [data-held] > .cell-clamp:has(> .dot-list) { max-block-size: calc(var(--lines) * var(--target-min) + 1px); }
-  [data-held] > .cell-clamp + .dot-list { margin-block-start: calc(-1 * (var(--head) + var(--room))); }
-  @container not style(--lines: 1) {
-    [data-held] > .cell-clamp:not(:has(> .dot-list)), [data-held] > .stack-list:first-child > li:first-child:not(.row-more, .narrow-more, .narrow-only) {
-      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); line-clamp: var(--lines); white-space: normal;
-      --room: calc((var(--target-min) - 1lh) / 2); --head: round(up, var(--room), 1px); padding-block: var(--head) var(--room); margin-block: calc(-1 * var(--head)) calc(-1 * var(--room)); max-block-size: calc(var(--lines) * 1lh + var(--head) + var(--room)); overflow: hidden;
-    }
-    [data-held] > .stack-list:first-child > li:first-child:not(:last-child):has(a[href], [tabindex]) { margin-block-end: 0; }
+@media (scripting: enabled) {
+  /* Only what is pressed or a pill reaches past its lines, so only a box that holds one keeps room for it. */
+  [data-lines]:has(a[href], button, [tabindex], [data-hit], .pill) { --head: round(up, calc((var(--target-min) - 1lh) / 2), 1px); }
+  :where(.data-table > tbody > tr:not(.row-detail, .is-expanded)) [data-lines] { display: -webkit-box; }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] {
+    -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden; word-break: var(--break, normal);
+    max-block-size: calc(var(--lines) * var(--step, 1lh) + 2 * var(--head, 0px) + 2px);
+    padding-block: var(--head, 0px); margin-block: calc(var(--above, 0px) - var(--head, 0px)) calc(var(--beneath, 0px) - var(--head, 0px));
+    clip-path: inset(0 0 1px); /* no edge of the line cut shows in its room */
   }
-  [data-held] .pill { max-inline-size: 100%; }
-  /* The second line beneath a name that takes two waits for the open row. */
-  @container table-region (width >= 36rem) { [data-held="2"] > .cell-clamp + .stack-list > li:nth-child(n + 2 of :not(.row-more, .narrow-only)) { display: none; } }
-  @container table-region (36rem <= width < 72rem) { [data-held-snug] > .cell-clamp + .stack-list > li:nth-child(n + 2 of :not(.row-more, .narrow-only)) { display: none; } }
-  /* A pill, a tag, or an identifier in code beneath a held cell's first line is one line, cut at its end; its open row shows it whole. */
-  [data-held] code:not(.cell-clamp *, .stack-list:first-child > :first-child *):has(> .status-words) { display: inline-flex; max-inline-size: calc(100% - 2 * var(--space-2)); line-height: normal; }
-  [data-held] :is(.pill, .tag, code:not(.cell-clamp *, .stack-list:first-child > :first-child *)) > .status-words { white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
-  @container style(--lines: 1) { [data-held] > .cell-clamp wbr { display: none; } } /* Chromium breaks at one in a `nowrap` box too. */
-  [data-held] li:not(.stack-list:first-child > :first-child) wbr { display: none; }
+  [data-lines] .found { display: inline; }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines]:has(> .line-list) { --step: calc(1lh + var(--space-1)); }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines]:has(> .line-list a[href]) { --step: var(--target-min); }
+  /* What is hit past a mark's edge is no more of the text to scroll to. */
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] :is(.pill, [data-hit])::after { inset-block: calc(50% - var(--target-min) / 2); }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { inset-block-start: min(0px, calc(1.2em - var(--target-min))); }
+  /* A tag is one line, cut at its end where it is longer. */
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] .tag > .status-words { white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
+  /* A run's part is whole on its line, or cut at its end where it is longer. */
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] .line-list > li:not(.line-rest) { white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; max-inline-size: calc(100% + var(--dot-gap)); }
+  .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] .line-list > li + li:not(.line-rest) { margin-inline-start: calc(-1 * var(--dot-gap)); padding-inline-start: var(--dot-gap); }
 }
 /* A box that is cut cuts the words it holds (`status-words`), never itself, since an inline box that cuts takes its bottom edge as its baseline. */
 .tag { display: inline-flex; max-inline-size: 100%; }
 .status-words { min-inline-size: 0; }
 /* A part of a cell's run (`Cell(fit=True)`) is whole on its line while the line holds it (the run wraps between its parts); one longer than the line takes the line and wraps at its words. */
 .data-table > tbody > tr > :is(td, th) .line-list > :not(.line-rest) { min-inline-size: 0; }
+.data-table .line-list > li:has(> a[href]:not(.btn)) { min-inline-size: min(var(--target-min), 100%); }
 /* A link on a line of a cell's words is
    text of its line, a target tall by its padding: an inline box is its
    face's glyph box tall, never less than 1.2em, and its padding leaves the
@@ -169,19 +136,13 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
   padding-block: calc((var(--target-min) - 1.2em) / 2);
 }
 .data-table > tbody > tr > [data-cell~=prose] :is(li, a[href]:not(.btn)) { line-height: inherit; }
-/* A row's name is a target wide too, however few letters it has: the area opens on the name's first letter and runs past its last, clear of the row's toggle before it. A longer name covers it whole. */
-.data-table > tbody > tr:not([data-whole]) :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a) { position: relative; }
-.data-table > tbody > tr:not([data-whole]) :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: var(--target-min); block-size: var(--target-min); }
+/* A row's name, and a link of a run, is a target wide too, however few letters it has: the area opens on the name's first letter and runs past its last, clear of the row's toggle before it. A longer name covers it whole. */
+.data-table > tbody > tr:not([data-whole]) :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a, .line-list a[href]:not(.btn)) { position: relative; }
+.data-table > tbody > tr:not([data-whole]) :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a, .line-list a[href]:not(.btn))::before { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: var(--target-min); block-size: var(--target-min); }
 /* A reading beside the greeting is named on one line: a longer name is cut, and the panel its press opens has it whole. */
 .facts-band.is-glance .fact-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A row's title takes two lines at most: the page it opens has it whole, or its row does. */
-.data-table > tbody > tr:not(.is-expanded) :is(a[data-notification-title], [data-held-narrow] :where(.row-line > :first-child)) {
-  --lines: 2;
-  display: -webkit-inline-box; vertical-align: top; max-inline-size: 100%;
-  -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); line-clamp: var(--lines); max-block-size: calc(var(--lines) * 1lh); overflow: hidden;
-}
 /* Where a search found a record (`quoted.Found`): two lines at most, its match part of the word it is found in, in the ink of what it names. WebKit lays a value's parts out past its clamp, so the box holds two lines too. */
-.found { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; max-block-size: 2lh; overflow: hidden; }
+.found { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-block-size: 2lh; overflow: hidden; }
 .found > mark { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--ink); border-radius: var(--radius-sm); font-weight: 600; }
 
 /* The calendar: a day's events on one line each, inside the day. */

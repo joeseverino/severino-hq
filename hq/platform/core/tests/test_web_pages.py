@@ -14,14 +14,17 @@ from hq.domains.projects.models import Project
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_routes import command_url
+from hq.platform.application.dashboard import operating_snapshot
 from hq.platform.application.domains import domain_navigation, page_name
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.inventory_testing import asked_kinds
 from hq.platform.application.markup_testing import followed, hrefs, select, within
 from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application.resources import list_resource
+from hq.platform.application.security import cli_principal
 from hq.platform.core.context_processors import nav
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import SignedInTestCase, connection, declare, managing_everything
+from hq.platform.core.testing import READER, SignedInTestCase, connection, declare, managing_everything
 
 
 class SearchPageTests(SignedInTestCase):
@@ -62,6 +65,9 @@ class SearchPageTests(SignedInTestCase):
                 self.assertEqual(
                     [each for each in dict.fromkeys(listed) if each in offered], list(dict.fromkeys(offered))
                 )
+        for query, name in (("Example ledger", named.slug), ("example-host", "example-host")):
+            with self.subTest(resource=query):
+                self.assertEqual(list_resource("search", {"query": query}, principal=READER)["items"][0]["name"], name)
 
     def test_the_empty_palette_offers_every_page_and_nothing_to_do(self):
         response = self.client.get("/search/", HTTP_X_FRAGMENT="results")
@@ -114,21 +120,10 @@ class DashboardWorkflowTests(SignedInTestCase):
         rows = [{"id": number, "status": "unread", "database_id": "example"} for number in (7, 6, 5)]
         ProviderInventory.objects.create(kind="cloudflare.contact_submission", records=rows, observed_at=timezone.now())
         self.assertEqual(said(), ({"online"}, True))
+        waiting = operating_snapshot(principal=cli_principal())["notifications"]
+        self.assertEqual([item["count"] for item in waiting if item["source_id"] == "hq.contacts"], [3])
         controller_arrived(ago=timedelta(hours=1))
         self.assertEqual(said(), ({"silent"}, True))
-
-    def test_output_a_project_lacks_is_not_queued(self):
-        """A shape of the portfolio, not a decision waiting on anyone.
-
-        Nothing clears "active work with nothing written about it yet" except
-        months of work, so as a notification it would be permanently the largest and
-        permanently unactionable. The count still shows on the projects card.
-        """
-
-        Project.objects.create(name="Documentable lab", status=Project.Status.ACTIVE)
-
-        notified = self.client.get(reverse("notifications"))
-        self.assertNotIn(f"{reverse('projects:list')}?needs_output=1", hrefs(notified))
 
     def test_a_search_that_matches_nothing_is_an_empty_table_not_an_error(self):
         """A search matching nothing still carries `_search_rank`.

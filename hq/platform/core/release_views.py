@@ -196,7 +196,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
         return (
             Section("Release", Band(band)),
             Section("Measures", release_trend.figures_table(record) if record["figures"] else unread),
-            *_charts(release_trend.charts(record["history"], testbeds, record["commit"])),
+            *_charts(release_trend.charts(releases.history(record["commit"]), testbeds, record["commit"])),
             Section(
                 "Pages",
                 pages if record["pages"] else Cell(capfirst(record["pages_unread"])),

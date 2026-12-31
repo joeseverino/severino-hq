@@ -327,6 +327,9 @@ def _init_worker_on_file_databases(counter, *args, **kwargs):
     lazily()
     DatabaseCreation.setup_worker_connection = use_the_file_clone
     stall_watch.workers = counter
+    # Before the worker's system check, which would read the sections: in a run with no database every
+    # worker opens the one file at once, and the one locked out leaks its connection.
+    switched_on.hold(switched_on.EVERY)
     started = _init_worker(counter, *args, **kwargs)
     prepare_this_process()
     return started
@@ -408,7 +411,7 @@ def stop_a_heavy_run(suite: unittest.TestSuite) -> None:
     tests = [*tests_in(suite)]
     if found := sorted(test.id() for test in tests if is_heavy(test)):
         named = ", ".join(found[:3]) + (f" and {len(found) - 3} more" if len(found) > 3 else "")
-        heavy.refuse(f"heavy tests, {len(found)} of the {len(tests)} loaded ({named})")
+        heavy.refuse(f"{len(found)} of these tests ({named}; --yes runs them here)")
 
 
 def browser_failures() -> Path:
@@ -484,7 +487,7 @@ class SeverinoTestRunner(DiscoverRunner):
         parser.add_argument(
             "--yes",
             action="store_true",
-            help="Run heavy tests here, which a run outside CI otherwise leaves to GitHub.",
+            help="Run heavy tests here, even where HQ_HEAVY leaves them to GitHub.",
         )
 
     def setup_test_environment(self, **kwargs):

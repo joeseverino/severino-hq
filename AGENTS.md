@@ -15,10 +15,10 @@ mise prints the tasks live, so this file does not list them:
 
 | To see | Run |
 | --- | --- |
-| the verbs to start from, each with when to reach for it | `mise tasks` |
+| the tasks to start from | `mise tasks` |
 | the steps they run, each runnable by the name a gate's output gives it | `mise tasks --hidden` |
 | what a task takes, without running it | `mise tasks info <task>` |
-| the examples a task carries (`dev:look`'s) | `mise run <task> --help` |
+| when to reach for a task, and its examples | `mise run <task> --help` |
 
 What the listing does not say:
 
@@ -26,10 +26,11 @@ What the listing does not say:
   it edits, and for each changed module the one named for it in the same
   package's tests (`test_foo.py` for `foo.py`). It infers nothing more, so GitHub's
   run on the pushed branch proves a change and `fast` passing does not. A
-  test it does not name is run by label. A check that can be handed files is
-  an hk step with a glob and a `-whole` twin (`hk.pkl`).
-- In a worktree of your own, try a change on `dev:scratch`, a throwaway
-  server, never on `dev`, the main checkout's server on real data.
+  test it does not name is run by label.
+- A check that reads one file at a time is a step of `lint:files` (`hk.pkl`):
+  `hk check -S ruff` runs that one on the files you changed, `--all` on every one.
+- In a worktree of your own, try a change on `dev`, a throwaway
+  server, never on `dev:live`, the main checkout's server on real data.
 - Before changing how the estate's findings are derived, or what their read
   sets declare, profile them with `mise run audit:findings`: the stress
   estate, or with `--path` a copy of a real database, which it never writes.
@@ -43,19 +44,21 @@ A CI job is named for the task it runs (`lint`, `test`, `browser`, `build`,
 (`mise-tasks/lint.toml` for `lint:*`), never in a workflow.
 
 The composed suite (`mise run test --composed`) runs the host and its
-extensions together, as the image runs them. CI runs it once per release, in
-a pull request's Composition job, on the composed image its merge then
+extensions together, as the image runs them. CI runs it in
+each pull request's Production image job, on the composed image its merge then
 promotes ([Deployment](docs/Deployment.md#checked-once)). Run here, it loads
 [the extension set](docs/Development.md#the-extension-set): which set a
 worktree composes, how one made by hand gets it, and how to compose an
 extension worktree instead.
 
 A test that reads the repository's files carries `@tag("source")`, since no
-image ships those files. It runs only in `lint:source` (`mise run lint:source
-<labels>` for some). The
-suite runs in parallel on WAL SQLite through
-`hq/platform/core/file_clones.py`: read it before changing the test database. Adding a host domain: [New Domain](docs/New-Domain.md). How agents
-build and operate HQ: [AI and HQ](docs/AI.md).
+image ships those files. It runs only in `lint:source`
+(`mise run lint:source <labels>` for some). The suite runs in parallel on WAL
+SQLite through `hq/platform/core/file_clones.py`: read it before changing the
+test database.
+
+Adding a host domain: [New Domain](docs/New-Domain.md). How agents build and
+operate HQ: [AI and HQ](docs/AI.md).
 
 ## Tests
 
@@ -239,7 +242,7 @@ than styling a page.
 - A Ruff rule is switched off only in `pyproject.toml`, with the reason beside
   it; a line-level `# noqa` names its code and says why.
 - A `# type: ignore[code]` is for a wrong stub, with the reason.
-- A new `lint:ast-grep` rule is a file of its own, with its reason, in
+- A new ast-grep rule is a file of its own, with its reason, in
   `tools/lint/ast-grep/rules`, with its scope in its own `files:` and
   `ignores:` (`sgconfig.yml` there names the scopes), and its cases in
   `rule-tests/`.
@@ -299,17 +302,16 @@ shows also needs `mise run dev:look` on each page its templates draw.
 The whole-tree runs belong to CI and `check`. A shared sheet or part reaches
 pages the change never named, so the browser suite on the pushed branch judges
 every page in both engines; no whole-tree run is repeated on the Mac. The
-Browser changes job lists, in its summary, every catalog entry and page drawn
+Visual changes job lists, in its summary, every catalog entry and page drawn
 differently from the base, with both shots: a change to what a page shows is
 done once each one listed is read and none got worse
 ([Looking at a page](docs/Development.md#looking-at-a-page)).
 
-That branch is ready when `mise run check --release` exits 0, or
-`mise run check --release --remote` for a pushed commit: every CI gate (the
-pull request's composition among them, read with `--remote`) and read-only
-checks of the deploy host (`hq-host check`, [Deployment](docs/Deployment.md)). `--skip-host`
-exits 2, never 0, and so does a host whose release nothing verified; the check
-says how to verify it.
+That branch is ready when `mise run check:release` exits 0 on its pushed
+commit: every check GitHub ran on the pull request (its composition among
+them), the day's advisories, and read-only checks of the deploy host
+(`hq-host check`, [Deployment](docs/Deployment.md)). It exits 3, never 0, for a
+host whose release nothing verified; the check says how to verify it.
 
 - Each promise the change makes is held where [Tests](#tests) says: what it
   accepts, what it refuses, and the class of the defect it fixes.

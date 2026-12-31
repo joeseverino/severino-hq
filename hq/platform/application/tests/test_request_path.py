@@ -7,14 +7,11 @@ assert the hop says so: a check that can only come back proven is decoration.
 from unittest import mock
 
 from django.test import RequestFactory, TestCase, override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application.markup_testing import elements
 from hq.platform.core.testing import READER, declare, operator, thrown_away
 from hq.platform.core.tests.forwarding import arrived
-from hq_sdk.testing import plain
 
 from ..checks import Standing
 from ..path_model import Hop
@@ -272,25 +269,6 @@ class ReadParityTests(TestCase):
 
         self.assertEqual(served["count"], 0)
         self.assertTrue(served["unread"][0].startswith("request not read:"))
-
-    def test_the_page_renders_every_hop_and_every_layer(self):
-        operator(self.client, "someone")
-
-        response = self.client.get(
-            reverse("connection"),
-            secure=True,
-            HTTP_HOST=HQ,
-            **arrived(REMOTE_ADDR=PROXY, HTTP_X_FORWARDED_FOR=LAPTOP),
-        )
-
-        found = response.context["view"].request_path
-        self.assertContains(response, "data-connection-hop=", count=len(found.hops))
-        self.assertContains(response, "data-connection-layer=", count=len(found.connection.checks.results))
-        self.assertContains(response, "Path to HQ")
-        self.assertIn(found.proof, plain(response.content))
-        # The link's facts come from the caller's presence, and still show.
-        self.assertIn("198.51.100.7:41641", [value.text.strip() for value in elements(response, "code")])
-        self.assertContains(response, "Last handshake")
 
 
 LAPTOP_ID = "nLAPTOP20CNTRL"

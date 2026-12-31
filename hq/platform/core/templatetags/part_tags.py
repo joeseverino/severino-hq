@@ -46,74 +46,28 @@ def _section() -> Part:
         purpose=Purpose.FRAME,
         name="section",
         rules="""
-        `{% section "Agents" counts=agents lede="..." %}body{% aside %}a line, a link, a control{% empty %}No
-        agent has connected yet.{% foot %}How to read the body.{% endsection %}` is a titled part of a
-        page: a `<section>` labeled by its heading. Its head stands on the page: the heading with its count
-        standing in it, the lede under it and the aside beside it. Its body follows in the frame. After
-        the body comes its foot, drawn only with one: the line that says how to read it (what a figure
-        means, where the numbers come from), quieter than the body. The heading's line is one control
-        tall, so a control beside it adds no height and heads in one row are one height. The aside is one
-        box at the row's end, its words and then its controls, so its parts (a count, a dot, a link) wrap
-        as one line of text, and it keeps to one line while the row has room for it. A long heading shares
-        its row with the aside while it keeps 20rem there, its words wrapping beside it, so the aside takes
-        a line of its own only when the two cannot share one. On a screen 640px wide or narrower, a
-        phone's, the head is laid out as Primer's PageHeader lays out a narrow one: the heading at the
-        row's start, a control in the aside (a button, a form's, an ask, a calendar's arrows) at that row's
-        end, and the aside's words after the controls, on that row while they fit there and otherwise on
-        the next from its start, filling it; words with no control are one box, from the row's start when
-        they take a row of their own. A fold's head is the same head, its mark in
-        a column of its own beside the heading's first line, so no heading is too wide to share the line
-        with it. The aside draws its words in the count's quiet voice, a link in it set at the size of its link to the rest, so a page writes the words alone. What draws its own edges, cells or fill fills the frame
-        with no inset and no second border, as a card's flush list group does in Bootstrap. That is a
-        table's region, a band of facts, a row of metrics, a month's grid, or a list whose rows carry
-        their own padding. Prose, facts and the empty line sit in the frame's padding. With no body it
-        draws its empty part as the empty state's line, and with neither it draws nothing.
-        When it counts nothing, its heading stands without a 0 over the line that says none, so that line
-        is read under the name of what is missing; a closed fold keeps its 0.
+        `{% section "Agents" counts=agents lede="..." %}body{% aside %}a line, a link, a control{% empty
+        %}No agent has connected yet.{% foot %}How to read the body.{% endsection %}` is a titled part of a
+        page. The part draws the heading, its count, the frame and the spacing, so a page states only the
+        content.
 
-        Its count is of what it holds: `counts` takes the rows themselves (a list, a table's `things`), never
-        their number, so the heading cannot say more or fewer than the body shows.
-
-        `more_label` and `more_url` end the aside with the quiet link to the whole of what the section
-        shows part of ("All records", "All runs"), after a dot when the aside says something too, never a
-        foot under the list. With no address the link is left out, so a page passes the one it has. A
-        line that dates or sources a section goes beside its heading, not loose under it. A section whose
-        rows are the latest of more names the rest as its `more_label` and `more_url`.
-
-        `figure=True` draws the section as a `<figure>`, its head the `<figcaption>`, for a drawing (a
-        chart, a calendar) whose title, line under it and legend are a section's head like any other. A
-        section inside a section heads itself a level down inside the outer frame, and so does one inside
-        any other frame (a card, a form, a band's cell). The frame's `--surface-inset` is 0 there, so its
-        head draws no rule and its body adds no frame or inset of its own, and its heading is a quiet
-        subheading as tall as its words, close over what it heads. A part that draws its own title
-        (a dialog, an insight card) wraps what it holds in `{% headed %}…{% endheaded %}`, so a section
-        inside heads itself a level under that title. A dialog is the frame of everything its body
-        holds: a section, a form or a card there draws no frame of its own. A `<pre>` in a section's body
-        wraps and scrolls only in height. Two of one heading name their own ids, and `id` is the section's
-        own (a link to it, a region refreshed in place).
-
-        `fold=True` draws it closed with its head as its toggle (`open`, any truthy value such as a form's
-        errors, starts it open), its count beside it; never a separate "Show all". With `line=True` it is
-        a fold under another part's line (a step's checks): the disclosure mark alone, ending the line that
-        already says its heading, its body under it, with no heading element and no frame. What it holds sits on
-        a panel like its neighbors: a fold of one table has the table's region, and any other fold is a
-        folded section, its body in the section's frame. `css` and `data_*` are the section's, on a
-        landmark that never pads itself, whatever `css` names: the frame holds the padding.
-
-        A section draws its head inside its frame, over a rule, and a table in its body reaches the
-        frame's sides.
-
-        `tracks=True` lays a section in the tracks of the grid it stands in: it spans them, its head
-        across them and its body's members in them, so sections one over another (the map's lanes) line
-        their members up through one declaration of tracks, the grid's, and none declares its own.
-
-        A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
-        it, and a template meets that only as it renders. A heading that names a moment gives it as
-        `moment`, in the `when` form `|when` takes, and the part draws the `<time>`: after the heading's
-        words, quieter than them (`{% section day.name moment=day.day when="day" %}`), or as the whole
-        heading when it has none (`{% section moment=month when="month" %}`). The part is the head, the
-        frame and the spacing between, so a page states the content and never the spacing, the frame or
-        the count's look.
+        - `counts` takes the rows themselves, never their number, so the count matches the body.
+        - The aside holds a line that dates or sources the section, then its controls. Its words are quiet
+          already.
+        - `foot` says what a figure means, or where the numbers come from.
+        - With no body the section draws its `empty` part, and with neither it draws nothing.
+        - `more_label` and `more_url` link to the whole of what the section shows part of ("All records").
+        - `figure=True` draws it as a `<figure>`, for a drawing with a title.
+        - `fold=True` draws it closed with its head as the toggle, never a separate "Show all". `open`
+          starts it open for any truthy value, such as a form's errors. With `line=True` it folds under
+          another part's line, as a step's checks do, with no heading or frame.
+        - A section inside a section, a card, a form or a dialog heads itself a level down and draws no
+          frame.
+        - A heading is plain words, and the part refuses markup in it. One that names a moment gives it as
+          `moment`, in the form `when`: `{% section day.name moment=day.day when="day" %}`, or with no words
+          where the moment is the whole heading.
+        - `id` is the section's own. Two sections of one heading each name one.
+        - `tracks=True` lays the section in the tracks of the grid it stands in, as the map's lanes are.
         """,
         classes=("section-fold", "section-line", "section-tracks"),
         pieces=("partials/_section_head.html",),
@@ -284,10 +238,9 @@ compile_headed.__wrapped__ = Part(  # type: ignore[attr-defined]  # a function's
     name="headed",
     about="Wraps a body that already has a heading, so headings inside it start one level lower.",
     rules="""
-    A part that draws its own title (a dialog's, an insight's) wraps what it holds in `{% headed %}`, so
-    a section in it heads itself a level under the one a section where the part stands would take.
-    `{% headed top %}` is a body under a title at the top level wherever the part stands (a dialog's),
-    so a dialog opened from inside a section still heads its own sections a level under its title.
+    A part that draws its own title (a dialog, an insight card) wraps what it holds in `{% headed %}`,
+    so a section inside heads itself a level under that title. `{% headed top %}` starts from the top
+    level wherever the part stands, as a dialog does.
     """,
     # A title a part draws itself, as a dialog does, and a section under it.
     example=(

@@ -1,7 +1,7 @@
 """``hq_call``: what it refuses to read, and ``--agent``, a development server's
 agent door: there only with DEBUG on a server loopback alone reaches, holding
 the grant named and no more, and meeting the admission, brakes, authorization
-and approval an agent meets over /mcp/."""
+and approval an agent meets over /api/mcp/."""
 
 import json
 from contextlib import nullcontext

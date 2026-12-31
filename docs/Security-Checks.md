@@ -1,20 +1,14 @@
 # Security checks
 
-Every HQ enforces the checks in the first table below. The second table is
-the checks an install chooses to meet: shown on the connection panel, each
-with what it stops. Written by `manage.py security_checks_reference` from
-each check's declaration, a `standards.Check`; a test fails when this file
-falls behind.
+What HQ checks of its own install: what [every HQ](#every-hq) enforces, and
+[the checks you choose](#the-checks-you-choose) to meet, each with what it
+stops. Written by `mise run fix` from each check's declaration.
 
-**Advanced security checks** lists each unmet check in Notifications, with the
-step that meets it. The panel then heads the checks **Advanced security
-checks** and says **Enabled**.
-
-## Enabling it
+## Advanced security checks
 
 Set `"SEVERINO_POSTURE": "advanced"` under `settings` in `host.json`
-([Deployment](Deployment.md#configuration)). HQ will not start on any other
-value.
+([Settings](Settings.md#yours-to-set)), and each unmet check is listed in
+Notifications with the step that meets it. HQ will not start on any other value.
 
 ## Which checks apply
 
@@ -26,17 +20,15 @@ host answers for it, stopped or not.
 | --- | --- |
 | does not have the tool | Nothing: it is not a check of this install, and no count includes it. |
 | has the tool, and the reading is missing or failed | Not confirmed, whatever the setting. |
-| has the tool and does not meet the check, `SEVERINO_POSTURE` unset | A plain fact, in no fault color and in no count of failures, for a check of the second table or one only a tailnet makes possible. |
+| has the tool and does not meet the check, `SEVERINO_POSTURE` unset | A plain fact, in no fault color and in no count of failures, for a check you choose or one only a tailnet makes possible. |
 | sets `SEVERINO_POSTURE=advanced` | Every check, whatever the install runs, each unmet check a fault. |
 
-A connection a report leaves out still counts as here until a person stops tracking
-it, so a check never disappears because a read went wrong. This decides what
-HQ says and never who it lets in.
+A connection a report leaves out still counts until a person stops tracking it.
+This decides what HQ says and never who it lets in.
 
 ## Every HQ
 
-Every request is measured against these, at HQ's own step of its path
-(`REQUEST_STANDARD`, `hq/platform/application/request/standard.py`):
+Every request is measured against these, at HQ's own step of its path:
 
 | Check | Stops | Enforced by |
 | --- | --- | --- |
@@ -52,14 +44,13 @@ The deploy and the host enforce the rest, which no request can show:
 | Sign-in is required | an anonymous visitor | HQ's access rules |
 | HQ trusts only the proxies it lists | a forged client address | the trusted-proxy list |
 | HQ never holds a credential | a compromised web process leaking keys | the renderer and controller split |
-| Secrets are read from a loopback Connect server | a stolen Connect token used from anywhere | `hq-host` refuses any other address in `host.json` |
+| Where HQ reads a 1Password vault, its Connect server answers on loopback alone | a stolen Connect token used from anywhere | `hq-host` refuses any other address in `host.json` |
 | Images are signed and pinned by digest | running a tampered build | the deploy's signature check |
 | No extension is dropped by a release | a release silently removing a domain | the deploy refuses an undeclared drop |
 
 ## The checks you choose
 
-Declared in `STANDARD` (`hq/platform/application/security_checks.py`). The Your
-connection panel, the findings and the connections API read it.
+The connection panel shows each one, met or not.
 
 | Check | Stops | Enforced by |
 | --- | --- | --- |
@@ -72,13 +63,9 @@ connection panel, the findings and the connections API read it.
 | Deploys wait for your approval | a merge reaching production before you see it | The production environment's reviewers, read by the GitHub App |
 
 A check with no reading yet is shown as not read, never as met. A login, such
-as AdGuard Home's, has no scoped form, so it meets the token check
+as AdGuard Home's, has no narrower form, so it meets the credentials check
 with its full account access named.
 
-The proxy and firewall checks are drawn on the connection panel too, from
-the same reading. Two checks are shown only on the connection panel, because
-they describe one visit: whether the device's owner is the person signed in,
-and whether HQ's own machine measured the link.
-
-Single sign-on is one of these, since not every homelab runs an
-identity provider.
+Two more checks are shown on the connection panel alone, because they describe
+one visit: whether the device's owner is the person signed in, and whether HQ's
+own machine measured the link.

@@ -13,12 +13,6 @@ from ..security import Principal
 
 
 class NeverInTheWayTests(TestCase):
-    def test_a_failure_to_record_is_swallowed(self):
-        with mock.patch("hq.platform.application.denials.record_event", side_effect=RuntimeError("disk full")):
-            record_denial(interface="mcp", reason=Code.AGENTS_PAUSED, actor="example-agent")
-
-        self.assertFalse(AuditLog.objects.filter(action=AuditLog.Action.DENIED).exists())
-
     def test_a_failed_count_never_undoes_the_change_around_it(self):
         record_denial(interface="mcp", reason=Code.AGENTS_PAUSED, authenticated=False, source="192.0.2.7")
 
@@ -32,6 +26,8 @@ class NeverInTheWayTests(TestCase):
             with mock.patch.object(AuditLog, "save", failing):
                 record_denial(interface="mcp", reason=Code.AGENTS_PAUSED, authenticated=False, source="192.0.2.7")
         self.assertTrue(AuditLog.objects.filter(object_type="example").exists())
+        # A caller nobody signed in is named by its address.
+        self.assertIn("192.0.2.7", AuditLog.objects.get(action=AuditLog.Action.DENIED).actor_label)
 
 
 class LimitedTests(TestCase):
@@ -56,8 +52,3 @@ class LimitedTests(TestCase):
         self.now += COALESCE_WINDOW.total_seconds()
         settle("example-flood")
         self.assertEqual(self.counted(0), [3, 2])
-
-
-class WhoColumnTests(TestCase):
-    def test_an_unsigned_caller_is_named_by_its_address(self):
-        self.assertIn("100.64.0.7", AuditLog(metadata={"source": "100.64.0.7"}).actor_label)

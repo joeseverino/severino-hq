@@ -6,7 +6,7 @@ from typing import TypedDict
 from unittest import mock
 
 from django.test import TestCase
-from pydantic import ConfigDict, with_config
+from pydantic import BaseModel, ConfigDict, Field, with_config
 
 from hq.domains.projects.models import Project
 from hq.platform.application.projection import page_of
@@ -15,6 +15,7 @@ from ..capabilities import CapabilitySpec
 from ..command_target import Target
 from ..compiled_graph import compiled
 from ..connections.reachable import ConnectionAbility, ConnectionSpec, describe_connections
+from ..contracts import Closed
 from ..integration_specs import ListRead
 from ..integration_testing import override_integration_graph
 from ..integrations import (
@@ -23,7 +24,7 @@ from ..integrations import (
     held_graph,
 )
 from ..record_errors import RecordNotFound
-from ..resources import ResourceSpec
+from ..resources import EmptyQuery, ResourceSpec
 from ..search_contracts import SearchDefinition
 from ..security import Capability
 
@@ -71,6 +72,35 @@ def gateway(*abilities, **declared):
     )
 
 
+class NamesFields(Closed):
+    fields: str = ""
+
+
+class AliasesFields(Closed):
+    keys: str = Field("", alias="fields")
+
+
+class OpenToAnyFilter(BaseModel):
+    status: str = ""
+
+
+def listed(name, *, query=EmptyQuery, item=SyntheticRecord, fields=()):
+    """A kind whose list is declared so."""
+
+    read = ListRead(lambda **_asked: page_of([]), query, item, fields=fields)
+    return ResourceSpec(f"example.{name}", "Records", "Example.", Capability.READ, listing=read)
+
+
+MISLISTED = {
+    "repeats a field": listed("repeated", fields=("name", "name")),
+    "names a part of one": listed("dotted", fields=("parts.name",)),
+    "names no field": listed("blank", fields=("",)),
+    "names one its item has not got": listed("undeclared", fields=("body",)),
+    "says no type of item": listed("untyped", item=dict),
+    "takes the selection's name": listed("named", query=NamesFields),
+    "takes it by an alias": listed("aliased", query=AliasesFields),
+    "drops a filter it does not declare": listed("open", query=OpenToAnyFilter),
+}
 LISTED = kind(listing=ListRead(lambda **_asked: page_of([]), item=SyntheticRecord))
 SEARCHED = SearchDefinition("example.records", Project, "slug", ("name",))
 ALIKE = tuple(command(f"example.{name}.read", label=f"Look up {name}", verb="Look up") for name in ("name", "address"))
@@ -136,6 +166,18 @@ REFUSED = {
         {"resources": (kind(search="not a definition"),), "search": (object(),)},
         ("invalid.resource", "search.invalid_definition"),
         ("invalid search definition", "standalone contribution 0 returned object"),
+    ),
+    "a list whose fields, item or filters could not be answered": (
+        {"resources": tuple(MISLISTED.values())},
+        ("invalid.resource",) * len(MISLISTED),
+        (
+            *(each.name for each in MISLISTED.values()),
+            "must be the unique top-level names",
+            "['body'] are not keys of its item",
+            "must type its list read with a TypedDict",
+            "may not declare 'fields'",
+            "must refuse a filter it does not declare",
+        ),
     ),
     "a governed kind that is no kind": (
         {"connections": (gateway({"governs_kinds": ("not a dotted kind",)}),)},
@@ -204,8 +246,8 @@ class IntegrationGraphTests(TestCase):
                 build("maybe_writes")
             self.assertIs(build("destructive").effect, Effect.DESTRUCTIVE)
 
-    def test_a_command_whose_base_keeps_a_config_is_refused_as_it_is_declared(self):
-        """Pydantic takes a base's config over the one that closes a command, so
+    def test_a_command_that_keeps_a_config_or_whose_base_does_is_refused_as_it_is_declared(self):
+        """Pydantic takes such a config over the one that closes a command, so
         such a command would accept a member it does not declare."""
 
         class OpenBase(TypedDict):
@@ -229,7 +271,15 @@ class IntegrationGraphTests(TestCase):
         def declared(command):
             return CapabilitySpec("example.read", "Example.", "read", Capability.READ, command, execute_synthetic)
 
-        for command in (Mapped, Record):
+        class Model(BaseModel):
+            pass
+
+        # Closed today, and one edit of its config from open.
+        @with_config(ConfigDict(extra="forbid"))
+        class Closing(TypedDict):
+            pass
+
+        for command in (Mapped, Record, Model, Closing):
             with self.subTest(command.__name__), self.assertRaisesRegex(TypeError, "config of its own"):
                 declared(command)
         self.assertIs(declared(SyntheticRecord).command_type, SyntheticRecord)

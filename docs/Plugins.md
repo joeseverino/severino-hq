@@ -1,28 +1,27 @@
 # Extensions
 
-HQ exposes a versioned extension contract for trusted, installable Django
-packages. An extension declares its integration once; HQ derives app installation,
-routing, navigation, dashboard projections, global search, authorization and
-every adapter's view of its capabilities from that manifest.
+An extension is a trusted, installable Django package that adds a domain to HQ. It
+declares its integration once, and HQ derives the rest from that manifest: app
+installation, routing, navigation, dashboard, search, authorization and what every
+adapter shows of its capabilities.
 
-Extensions are off by default. `SEVERINO_HQ_PLUGINS` allowlists each trusted entry
-point as a comma-separated `package.module:attribute` list; importable code is
-never discovered and run on its own.
+Extensions are off by default. `SEVERINO_HQ_PLUGINS` allowlists each one as a
+comma-separated `package.module:attribute` list.
 
 ```python
 from hq_sdk.plugin import NavigationGroup, NavigationItem, PluginIntegration, PluginManifest
 
 
 def integration():
+    # Imported here, since the manifest is built before Django's apps load.
+    from . import calendars, capabilities, findings, outbound, resources
+
     return PluginIntegration(
-        capabilities=capability_specs,
-        resources=resource_specs,
-        connections=connection_specs,
-        dashboard=dashboard_cards,
-        overview=domain_overview,
-        findings=lambda: RULES,
-        calendars=calendar_sources,
-        outbound=outbound_work,
+        capabilities=capabilities.specs,
+        resources=resources.specs,
+        findings=lambda: findings.RULES,
+        calendars=calendars.sources,
+        outbound=outbound.work,
     )
 
 
@@ -32,7 +31,7 @@ plugin = PluginManifest(
     version="1.0.0",
     distribution="example-notes",
     source_repository="example/example-notes",
-    api_version=...,  # the host's PLUGIN_API_VERSION, written as a number
+    api_version=63,  # The host's PLUGIN_API_VERSION, written as a number.
     integration_provider="example_notes.plugin:integration",
     django_apps=("example_notes",),
     url_prefix="notes/",
@@ -45,213 +44,120 @@ plugin = PluginManifest(
 )
 ```
 
-`description` says what the domain holds and each `NavigationGroup` what a
-group the extension's items add is for, as a host section and the host's own
-groups (`NAVIGATION_GROUPS` in `hq/platform/application/section_declarations.py`) say
-theirs. The API document reads both under each tag.
+To run it locally, set `SEVERINO_HQ_PLUGINS=example_notes.plugin:plugin`, install the
+package and run its migrations. `python manage.py plugins` prints what is installed as
+JSON. In production the list comes from the signed lock ([Composition](#composition)).
 
-Locally, set `SEVERINO_HQ_PLUGINS=example_notes.plugin:plugin`, install the
-package and run its migrations. In production the list is derived from the
-signed lock ([Composition](#composition)). `python manage.py plugins` prints the
-effective inventory as JSON and validates compatibility.
+A manifest is checked as it is built. One `DeclarationRefused` names the extension and
+every field it gets wrong (`MANIFEST_CHECKS` in `hq/platform/application/plugins.py`):
 
-A manifest is checked where it is built, at the extension's import. One
-`DeclarationRefused` (an `ImproperlyConfigured`) names the extension by its id and
-lists every field it gets wrong, read from `MANIFEST_CHECKS` in
-`hq/platform/application/plugins.py`. A `NavigationItem` and a
-`NavigationGroup` are each checked the same way when built. Nothing pydantic
-loads for them, since every process builds the manifests at start.
-
-A manifest must pass these checks:
-
-- Every field is declared by the class, and every value has its declared type,
-  which mypy over the extension holds. Nothing is converted.
-- `id`, `distribution`, `source_repository`, `integration_provider`
-  (`module:attribute`), each Django app and each capability name match their patterns in `hq/platform/application/plugins.py`.
-  `name` and `version` are not blank.
+- `id`, `distribution`, `source_repository`, `integration_provider`, each Django app and
+  each capability match their patterns there. `name` and `version` are not blank.
 - `api_version` is the host's `PLUGIN_API_VERSION`.
-- `url_prefix` (`segment/`, never `/segment`) and `urlconf` are both set or
-  both empty.
-- Each navigation item has a route.
-- Each navigation group has a name and a description, and is one the
-  manifest's own items are in, said once.
-- No capability appears twice in one list, and each MCP read capability is also
-  an operator capability.
+- `url_prefix` (`segment/`, never `/segment`) and `urlconf` are both set or both empty.
+- A navigation group has a name and a description, is said once, and holds one of the
+  manifest's own items.
+- No capability appears twice in one list, and each MCP read capability is also an
+  operator capability.
 
-Three checks need the running host, so they run at startup. An extension's
-capabilities are its own: naming one of the host's fails there. The installed
-set is checked whole. Two extensions may not share an id, a distribution, a
-Django app or a URL prefix, and one prefix may not nest inside another. A
-navigation group says what it is for once, in the host or one manifest. Every
-page has its place: it is a navigation item, or names the page it opens from in
-its `page_trail`, or draws one record of a resource whose `web_route` lists it
-(`hq.E120`).
+At startup HQ checks the installed set:
 
-A navigation item gives a page its place, and the page gives its own name: the
-static `page_title` of the first route the item's name matches. A listed page
-without one fails at startup (`hq.E121`).
+- No two extensions share an id, a distribution, a Django app or a URL prefix, no prefix
+  nests inside another, a navigation group is described once, and no extension names a
+  capability of the host's.
+- Every page has its place (`hq.E120`): it is a navigation item, names the page it opens
+  from in `page_trail`, or draws one record of a resource whose `web_route` lists it.
+- Every navigation item's page has a static `page_title`, which names it (`hq.E121`).
 
-Every extension view needs a session wherever it is mounted. A native or machine
-client uses the versioned [API](API.md), derived from the same command and query
-services as the web and MCP. Identifiers, idempotency keys, pagination and
-scoped authorization belong to that transport, not to templates or extension
-registration.
+Every extension view needs a session. A program uses the [API](API.md), derived from the
+same commands and reads.
 
 ## The golden path
 
-An extension imports host behavior only through `hq_sdk`. Its repository owns the
-domain; the SDK owns integration mechanics, one module to a job (the manifest,
-findings, capabilities, pages, tables, outbound work, tests and the rest), and
-each module's docstring says which: `head -n 1 hq_sdk/*.py` lists them.
+An extension imports host behavior only through `hq_sdk`, one module to a job:
+`head -n 1 hq_sdk/*.py` lists them. `examples/extension` is a small whole one.
 
-A form that takes files names each field `hq_sdk.forms.FileField` (or
-`MultipleFileField`) with the largest file it takes, and its view names the
-form as `form_class`. The page refuses a larger file before sending it, the
-field refuses one sent anyway. A command field that takes a file in JSON, or a
-list's items that each are one, carries `hq_sdk.capabilities.Upload` with the
-largest file it takes, and a list says how many with `Field(max_length=...)`:
-every door refuses a larger file as sent, and a call's body is held to the
-files it may carry.
+**What it writes**
 
-Imports from `application`, `core` or another host app are unsupported: they
-tie an extension to the host's implementation details. The extension check
-holds the boundary with Ruff's `banned-api` over the package's source
-(`tools/pipeline/extension-imports.toml`), which also refuses
-`django.core.cache`: a cache the host cannot see serves a stale answer, so a
-derived read is kept with `hq_sdk.reads.derivation` ([Derived
-reads](#derived-reads)). The check refuses two habits, the first by the host's
-`absent-text-read-from-the-text` rule (`tools/lint/ast-grep/rules`) and the
-second by the host's source check (`hq.platform.core.plugin_validation`):
+- A command is a frozen dataclass or a TypedDict, which HQ closes at every depth. A
+  `BaseModel`, or a type under `with_config`, is refused.
+- A view names the capability it reads under in `required_capability`, one of the
+  extension's own `operator_capabilities`. HQ asks for it beside the host's `read`
+  before the view runs. A `RecordPageMixin` names none: it opens to whoever its
+  resource's read answers.
+- A view that takes a POST declares the commands it `runs`, and names a capability one
+  of them requires. One that only reads drops `post` from its `http_method_names`.
+- A write from a command line runs its capability through `execute_capability` with
+  `cli_principal()`.
+- A field that takes files is `hq_sdk.forms.FileField` or `MultipleFileField` with the
+  largest file it takes. A command field that takes one in JSON carries
+  `hq_sdk.capabilities.Upload`.
+- A dataclass `hq_sdk` exports is filled by position only as far as its `_: KW_ONLY`.
+
+**What the audit log records.** The runner that ran the work says who acted and in which
+operation, so an extension binds neither, and a row written with nothing bound is
+refused.
+
+| To record | Call, from `hq_sdk.audit` |
+| --- | --- |
+| Every change to a model's rows | `register_audit`. With `required=True` a change is refused when its row cannot be written |
+| The sentence one change says | `say_on_save(row, sentence)` or `say_on_delete`, before the save |
+| One act over many rows | `record_operation`, once |
+| An act that changes no row, such as an export | `record_event` |
+
+- A model whose rows are about another record passes `subject=`, a function that answers
+  that record's `hq_sdk.references.reference_to`. The record's page then tells its whole
+  story.
+- A field the code derives for itself (a digest, a counter) is `editable=False`, and
+  what moves in it is not logged.
+
+### The extension check
+
+`mise run plugin:check -- --plugin-root PATH` from the host checkout, or
+`../severino-hq/tools/pipeline/check-plugin.sh` from the package's, runs everything the
+host's CI asks of a package. An extension's repository needs no workflow for it. The
+check:
+
+- reads the extension's identity from `pyproject.toml` and `src/<package>/plugin.py`,
+  and fails where the two disagree;
+- refuses a package with no `[tool.mypy]`, and type checks it against `hq_sdk`;
+- syncs its lock, and runs Ruff, a spelling check and Django's checks, missing
+  migrations included;
+- refuses an import from the host outside `hq_sdk`, and `django.core.cache`, whose
+  answers HQ cannot tell are stale (`tools/pipeline/extension-imports.toml`);
+- holds each file to the host's own rules (`hq/platform/application/file_rules.py`),
+  each of whose messages names the one way to write it. A `templates` directory is
+  refused;
+- runs the package's tests, and walks each of its pages, each provider and the host's
+  pages with it installed;
+- installs the wheel with `--no-deps` beside the host's dependencies, as production
+  does.
+
+Three habits it refuses are easy to fall into:
 
 | Refused | Why | Instead |
 | --- | --- | --- |
-| A test whose `assertNotContains` or `assertNotIn` over a response's markup says a short word (one to seven letters, digits, `_` or `-`) is absent | a CSRF token, nonce or retry key on the page can hold it by chance | `assertNotContains(response, word, html=True)`, which reads the text between the tags |
-| A page sentence that closes on a value with a period written by hand (`f"Renews through {registrar}."`) | a value HQ did not write can end in its own period | say it through `hq_sdk.ui.say(t"Renews through {Quoted(registrar)}.")`, which says the stop once, each value typed (`Code`, `Quoted`, `Phrase`, a figure, a moment) so its case is its own |
+| A test that asserts a short word is absent from a page's markup | a CSRF token or nonce can hold it by chance | `assertNotContains(response, word, html=True)` |
+| A page sentence that ends on a value and a period written by hand (`f"Renews through {registrar}."`) | the value can end in a period of its own | `hq_sdk.ui.say(t"Renews through {Quoted(registrar)}.")` |
+| A query added to an address by hand | it breaks an address that has one | `hq_sdk.web.with_query` |
 
-The host's own code is held to the same rule.
+### The SDK's version
 
-The same source check holds each of the package's files to the rules the
-host's own keep one at a time (`hq.platform.application.file_rules`, the
-host's `lint:file-rules`), among them that a package ships no `templates`
-directory. Each rule's message names the one way to write it.
+`lint:sdk-breaking` compares the SDK with the change's base and fails a change that
+breaks a caller, unless `PLUGIN_API_VERSION` moves with it. A branch moves it once, to
+main's next. An addition needs no move. What an extension must not be able to write is a
+case in `tests/sdk_consumer/consumer.py`, which mypy holds.
 
-The shape of that surface is what the modules declare: each one's `__all__`
-and the signatures, fields, enum members and public methods behind it. An
-extension's binding to a renamed field or a new required parameter is a change
-this repository's suite cannot otherwise see, so `lint:sdk-breaking` reads the
-SDK at the change's base and here with Griffe and fails on each change that
-breaks a caller, named by file and line, unless `PLUGIN_API_VERSION` is past
-the one main's tip speaks, which released extensions are built against. A branch
-moves it once, to main's next, so a release asks each extension to move once
-whatever it breaks, and a second move fails the gate. An addition passes with nothing to regenerate. Types, a
-pydantic field turning required, a class attribute's default type and a name
-dropped from `__all__` while still importable are not held by it; the
-composed suite runs every extension against the host.
-
-A dataclass `hq_sdk` exports is filled by position only as far as its
-`_: KW_ONLY`, and each field past it is given by name. A new field goes past
-that marker, wherever it reads best, so it moves no position a call holds.
-
-What an export accepts and returns is held by `lint:sdk-breaking` and by mypy
-over the extensions that call it. What an extension must not be able to write
-is held by `tests/sdk_consumer/consumer.py`, which mypy checks: each such call
-carries the `# type: ignore[code]` mypy must report for it, and
-`warn_unused_ignores` fails the day one stops being an error. A new refusal
-the types promise gets a case there.
-
-A capability's command is a frozen dataclass or a TypedDict, which HQ closes
-at every depth, so an unknown JSON key fails at the boundary instead of being
-dropped. `CapabilitySpec` refuses a command that carries a Pydantic config
-of its own (a `BaseModel`, or a type under `with_config`), which would hold
-over HQ's.
-A view inherits
-`CapabilityRequiredMixin` and declares `required_capability`, which names the
-capability the page reads under beside the host's `read`. The host's page gate refuses a person who
-does not hold both, and records the refusal, before the view runs. It also refuses to serve a mixin view that names none. Each route
-an extension mounts names one of its own `operator_capabilities`, and a view
-that `runs` a command names one the command requires
-(`PageReadCapabilityTests`, over every installed extension). A class view
-that takes a POST, the host's or an extension's, declares the commands it
-`runs`; one that only reads drops `post` from its `http_method_names`. Bulk work
-records one summary with `record_operation`. Who acted and which operation a
-row belongs to are the door's: the capability runner names every row a
-handler writes by its capability and its caller, and the job runner every row
-a job writes by its job and its requester. An extension binds neither, and
-`hq_sdk.audit` exports no binding. A write a command
-line makes runs its capability through `execute_capability` with
-`cli_principal()`, so it is authorized, named and recorded as any door's is.
-A handler leaves its authority to the runner, which checks what the spec
-requires before it calls the handler. A row written with nothing bound is
-refused, as `record_event` is, so a row nobody bound is a door's defect and
-fails where it runs. A model whose rows are about another record (an operation on a
-declaration, a decision on one) passes `register_audit(..., subject=about)`:
-`about` returns the reference to that thing (`hq_sdk.references.reference_to`), its
-kind the `entity_links` kind whose page it opens, so one indexed read of the
-log's `subject` is the thing's whole story. A `referable` model's own rows are
-about the row itself unless it passes another. In demo mode the log says of an
-extension's record what was done, its kind and which fields moved, never its
-name, message or values. A change to a row is written by its model's
-registration alone: the code saving it calls `say_on_save(row, sentence)`
-(`say_on_delete` before a delete, both from `hq_sdk.audit`) for the sentence its row says, and
-`register_audit(..., required=True)` fails the save when its row cannot be
-written. A field the code derives for its own use (a digest, a counter, a lease)
-is declared `editable=False`, and what moves in it is no change the log records.
-`record_event` is for an act that changes no row: a sign-in, an
-export, a refusal. It takes no created, updated or deleted, which `record_operation`
-records for many rows at once, and no end of work, which the runner records.
-
-An extension's repository needs no workflow for the host: the host's pull
-request that pins its commit checks, builds and composes it
-([Composition](#composition)).
-
-The extension's identity is declared once, by the package:
-`tools/pipeline/plugin_identity.py` reads the distribution from `pyproject.toml` and
-the extension id and Django app from the `plugin = PluginManifest(...)` in
-`src/<package>/plugin.py`, where `<package>` is the distribution with
-underscores. It fails when the two disagree, before anything is built.
-
-The same checks run from an extension's checkout with nothing to pass:
-`../severino-hq/tools/pipeline/check-plugin.sh`, or `mise run plugin:check -- --plugin-root PATH`
-from the host checkout. The host runs it on `examples/extension`, a synthetic
-package of its own, in its own CI (`mise run test:plugin-check` by hand).
-
-The check:
-
-- refuses a test that asserts a short word absent from a page's markup, where
-  a random token can hold it, by the host's `absent-text-read-from-the-text`
-  rule (`tools/lint/ast-grep/rules`);
-- refuses a query added to an address by hand, by the host's
-  `query-added-by-with-query` rule;
-- syncs the package against its lock and lints it;
-- enforces SDK-only imports;
-- type checks it;
-- runs Django checks, migration drift checks and the extension's tests;
-- holds every page of the extension, and every host page that takes no
-  argument, to the rules each page keeps, and refuses a GET of its routes
-  that answer only POST;
-- then installs the package (built as a wheel) with `--no-deps` into a clean
-  host environment.
-
-That last step reproduces production's dependency boundary, and catches a
-missing host pin before composition.
-
-Every package declares `[tool.mypy]` in its `pyproject.toml`, and the check
-refuses one that does not. Its own mypy (from its dev group) runs against the
-host's typed `hq_sdk`, with django-stubs pointed at
-`hq.config.settings_typecheck`, the host's settings with that package
-installed.
-
-In CI, Compose's Extensions job runs it on every package at the pinned commit
-and on the example (`tools/pipeline/check-extensions.sh`), against the pull
-request's own host.
+`hq_sdk` exports only what an extension imports. `mise run audit:sdk-unused` lists each
+export nothing uses.
 
 ### Renaming a capability
 
-A capability's name follows the API's pattern ([API](API.md#names)). HQ keeps
-rows under it: an operator's standing rule, and a change held for a person.
-A rule left under an old name matches nothing, so the call would run at its
-default, and a held change could no longer be approved. A rename therefore
-lands with a migration of the extension's own that moves them:
+A capability's name follows the API's pattern ([API](API.md#names)). HQ keeps rows under
+it: an operator's standing rule, and a change held for a person. A rule left under an
+old name matches nothing, so the call would run at its default, and a held change could
+no longer be approved. A rename therefore lands with a migration of the extension's own
+that moves them:
 
 ```python
 from django.db import migrations
@@ -264,204 +170,137 @@ class Migration(migrations.Migration):
     operations = [RenameCapabilities({"example.entries": "example.entry.list"})]
 ```
 
-`CAPABILITY_ROWS` is the host migration whose rows the operation reads, so
-the migration names no host app. A settled decision and the audit log keep
-the name they were written under.
+`CAPABILITY_ROWS` is the host migration whose rows the operation reads, so the migration
+names no host app. A settled decision and the audit log keep the name they were written
+under.
 
 ### The extensions' repository
 
-One repository holds every extension a deployment composes, each its own
-package (its own `pyproject.toml`, `uv.lock` and `src/<package>/`): the
-repository itself when its root holds a `pyproject.toml`, and each
-`packages/<name>/` that holds one. The packages at the pinned commit are the
-set, with no list beside them. So whoever merges the host's pull request, whose
-pin carries a package, and approves its deploy is who adds it to production.
+One repository holds every extension a deployment composes, each its own package (its
+own `pyproject.toml`, `uv.lock` and `src/<package>/`): the repository itself when its
+root holds a `pyproject.toml`, and each `packages/<name>/` that holds one. The packages
+at the pinned commit are the set, with no list beside them. So whoever merges the host's
+pull request, whose pin carries a package, and approves its deploy is who adds it to
+production.
 
-`retired.json` at its root, a JSON list, names the ids of extensions taken out
-on purpose ([Composition](#composition)).
+`retired.json` at its root, a JSON list, names the ids of extensions taken out on
+purpose ([Composition](#composition)).
 
 ## Admission
 
-Production loading fails closed. With extensions enabled and `DJANGO_DEBUG` off,
-HQ requires `SEVERINO_HQ_PLUGIN_LOCK`, the lock the composition wrote inside the
-image. Its inventory must equal the enabled manifests exactly, and every entry
-binds the extension's id, distribution, installed version, host API version,
-repository, commit and wheel SHA-256. `SEVERINO_HQ_PLUGINS` is derived from the
-same packages, so the enabled and locked sets cannot drift apart. The host image
-carries a lock that admits none, which a composition replaces.
-
-The lock says what the image carries. Who made it is the image's signature,
-which root verifies before it runs one
+With `DJANGO_DEBUG` off, HQ loads an extension only as `SEVERINO_HQ_PLUGIN_LOCK` admits
+it: the lock the composition wrote into the image. Its inventory must equal the enabled
+manifests exactly, and each entry binds the extension's id, distribution, installed
+version, host API version, repository, commit and wheel SHA-256
+(`hq/platform/application/plugin_admission.py`). The lock says what the image carries.
+Who made it is the image's signature, which root verifies before it runs one
 ([Deployment](Deployment.md#a-deploy)).
 
 ## Composition
 
-![How the host and its extensions become one application: extensions import only hq_sdk; the host's tree pins their repository's commit, and Compose builds each from it onto the scanned host image](diagrams/host-and-extensions.png)
+![How the host and its extensions become one application: extensions import only hq_sdk; the host's tree pins their repository's commit, and CI builds each from it onto the scanned host image](diagrams/host-and-extensions.png)
 
 <sup>Source: [`docs/diagrams/host-and-extensions.mmd`](diagrams/host-and-extensions.mmd), pre-rendered with [`diagram`](https://github.com/joeseverino/tools/tree/main/lib/diagram).</sup>
 
-Production runs one image carrying every extension, so deploying one never
-replaces the others. The host's tree pins them all, by one commit of their
-repository in `composition/extensions.json`: its full 40-character hash, or an
-empty one for the host alone. Which repository it is, and the read-only deploy
-key that reads it, are the secrets `EXTENSIONS_REPOSITORY` and
-`EXTENSIONS_DEPLOY_KEY`, since this repository is public and the extensions are
-not.
+Production runs one image carrying every extension. The host's tree pins them all by one
+commit of their repository in `composition/extensions.json`: its full 40-character hash,
+or an empty one for the host alone. The secrets `EXTENSIONS_REPOSITORY` and
+`EXTENSIONS_DEPLOY_KEY` name that repository and the read-only key that reads it.
 
-A change ships by the host's pull request that moves the pin, whether or not
-the host changes with it. That pull request opens in one of two ways.
+A change ships by the host's pull request that moves the pin, whether or not the host
+changes with it:
 
-- **A merge to the extensions' `main` opens it by itself**, the next time
-  Renovate runs here: every six hours, or at once with
-  `gh workflow run renovate.yml`. It moves the pin's one line, and moves again
-  in place when that `main` does.
-  `tools/pipeline/pinned_extensions.py newer` reads `main` and gives Renovate
-  its commit only when it holds the one pinned now, so a pin of a branch not
-  merged yet is never turned back. The pull request says the commit and
-  nothing else of the extensions.
-- **A change that the host changes with**, or one to prove before it merges, is
-  pinned by hand from its branch, as step 1 says.
+- **A merge to the extensions' `main` opens it by itself**, the next time Renovate runs
+  here: every six hours, or at once with `gh workflow run renovate.yml`. Renovate never
+  moves the pin to a `main` that lacks the commit pinned now.
+- **A change that the host changes with**, or one to prove before it merges, is pinned
+  by hand. Push the extensions' branch, and run `mise run extensions:pin <checkout>` in
+  the host's. It pins the checkout's HEAD, once a remote branch holds it and it holds
+  both their `main` and the commit pinned before.
 
-1. For a pin by hand, push the extensions' branch, and run
-   `mise run extensions:pin <checkout>` on the host's. It pins the checkout's
-   HEAD, once a remote branch holds it and it holds both their `main`, fetched
-   then, and the commit pinned before, whose changes it would otherwise take
-   back.
-2. The host's pull request proves that commit against that host:
+The host's pull request then proves that commit against that host:
 
-   | Compose's job | Does |
-   | --- | --- |
-   | Extensions | fetches the commit (`tools/pipeline/pinned_extensions.py`), runs `check-plugin.sh` on each package, scans its whole history for secrets, and audits each lock where the pin moved |
-   | Build HQ | builds each wheel from it in a container without credentials, writes the lock, installs the wheels by their digests onto the host image, then runs Django's checks and the whole suite in the assembled image, boots it and scans it |
-   | Sign | once both passed, signs the composition, and the host and worker images it is built on, as this pull request's. It alone holds the signing identity, and it runs no extension code |
+| CI's job | Does |
+| --- | --- |
+| Check extensions | runs [the extension check](#the-extension-check) on each package, leaving its tests to the next job, scans the commit's whole history for secrets, and audits each lock where the pin moved |
+| Production image | builds the wheels, writes the lock, installs both onto the host image, runs the extensions' tests and the host's that read an installed registry, boots it and scans it |
+| Sign | signs the composition once both passed. It alone holds the signing identity, and runs no extension code |
 
-3. Merge it. The merge promotes the image it verified
-   ([Checked once](Deployment.md#checked-once)), and its deploy waits for
-   approval.
-4. For a pin by hand, merge the extensions' branch, before or after, with a
-   merge commit, so the pinned commit stays on its `main`. A squash or a rebase
-   leaves it off, and Renovate then keeps the pin and says so in its run.
+1. Merge it. The merge promotes the image it verified
+   ([Checked once](Deployment.md#checked-once)), and its deploy waits for approval.
+2. For a pin by hand, merge the extensions' branch too, before or after, with a merge
+   commit, so the pinned commit stays on its `main`. A squash or a rebase leaves it off,
+   and Renovate then keeps the pin.
 
-A `PLUGIN_API_VERSION` bump is the same pull request: it raises the version and
-pins the commit that targets it. Another open pull request keeps its own pin
-and still composes. To go back to an earlier set, revert the commit that moved
-the pin.
+A `PLUGIN_API_VERSION` bump is the same pull request: it raises the version and pins the
+commit that targets it. To go back to an earlier set, revert the commit that moved the
+pin. A fork's pull request is not composed, so its Test job checks `examples/extension`
+alone.
 
-An extension's checks prove it on its own; the composed suite proves the set is
-one application. Duplicate routes or capabilities, missing host-owned runtime
-dependencies, migration conflicts and tests that assume no sibling exists fail
-before publication. The Extensions job also runs the check on
-`examples/extension`, a synthetic package of the host's own, whose output the
-public log shows. A fork's pull request is not composed, so its Test job runs
-that one check (`test:plugin-check`).
+**To take an extension out,** delete its package, name its id in `retired.json` and pin
+that commit. `hq-host deploy` refuses an image that drops an extension the running
+release carries unless that list names it. Once production runs without it, the entry
+may go.
 
-What keeps the extensions private and the pipeline whole:
+**What keeps the extensions private:**
 
-- Git names every object by its hash, so the commit fetched is the commit
-  pinned, and the wheels, the lock and the composition are functions of the
-  tree.
-- Extension code runs only in containers, with none of the job's credentials,
-  in jobs that hold no identity token.
-- Every name an extension goes by is masked in each job that fetches them,
-  before anything else prints, and what a check, build or suite prints is
-  age-sealed for the operator ([Deployment](Deployment.md#when-a-run-fails)).
-- A repository secret is any branch's to read, so the two secrets grant no more
-  than reading the extensions.
+- Their code runs only in containers, without the job's credentials, in jobs that hold
+  no identity token.
+- Each name an extension goes by is masked in the public log, and what a check, build or
+  suite prints is sealed for the operator
+  ([Deployment](Deployment.md#when-a-run-fails)).
 
-An extension leaves production only by being named. `hq-host deploy` reads the
-lock in the running image and in the one being deployed, both covered by the
-signature over their digests. It refuses an image that drops an extension the
-running release carries, unless `retired.json` at the pinned commit lists its
-id (shipped in the image as `/opt/severino/plugin-retired.json`). So to take one
-out, delete its package, name its id there and pin that commit. Once production
-runs without it, the entry may go.
-
-HQ reads its own image's lock against the commit `main` pins, and reports each
-stage on the extensions' commit as the check **Severino HQ · Production**, with
-one comment on the pull request that merged it once it is live
-(`controller/providers/github_delivery.go`).
+HQ reports each stage on the extensions' commit as the check **Severino HQ ·
+Production**.
 
 ## Contract boundary
 
-The extension API is for trusted code that ships with a deployment. External or
-untrusted systems integrate through the authenticated API or MCP, not through
-runtime code loading. Providers contain projection logic only; domain rules
-stay in the extension's application services, so pages, commands, search and MCP
-cannot diverge.
+The extension API is for trusted code that ships with a deployment. Anything else
+integrates through the API or MCP. A provider holds projection logic only; domain rules
+stay in the extension's own services, so its pages, commands and search cannot disagree.
+`api_version` is written as a number, never the host's constant, so a host loading an
+older wheel says the version is wrong. An extension's id is stable and never reused.
 
-`api_version` is required and authored as a literal by the extension, never
-defaulted to the host's constant. So a host loading an older wheel reports the
-incompatible epoch, instead of relabeling the wheel or failing with an
-unexplained constructor error.
+## The integration
 
-Additive manifest fields stay compatible within
-a version; removals and semantic changes need the next version. Extension IDs are
-stable reverse-DNS names and are never reused.
-
-### The host and its domains
-
-HQ publishes the generic SDK and composition mechanism. Each extension's own
-repository owns its domain language, models, migrations, fixtures and business
-rules. The host never imports an extension by name or commits the production
-inventory. It learns the admitted set only from composition metadata the
-deployment supplies, and checks it against its signed lock. The host's tests
-use synthetic extensions; the composed image runs the real suites together.
-
-Code moves into HQ only when it is host policy or a reusable primitive:
-authorization, capability execution, audit attribution, table behavior, UI
-vocabulary, composition, testing infrastructure. Domain-specific calculations
-stay in their package even when the host would be their only consumer.
-
-### The integration
-
-An integration provider returns one frozen `PluginIntegration` of lazy, typed
-callables for every runtime contribution, each a field of the class in
-`hq/platform/application/plugins.py`: capabilities, dashboard cards, finding
-rules, [read cadences](#how-old-a-reading-may-get), [demo data](#demo-data)
-and the rest. HQ calls only the one a surface needs. The manifest carries
-static install, routing, navigation and authority metadata plus exactly one
-executable entry point; an extension never registers a surface on its own. How
-the host compiles these into one graph is in
+The integration provider returns one frozen `PluginIntegration` of lazy, typed
+callables, each a field of the class in `hq/platform/application/plugins.py`. HQ calls
+only the ones a surface needs. Beside those below, `search` declares a search projection
+that belongs to no resource, and `sequences` the extension's workflows. How the host
+compiles them into one graph:
 [Architecture](Architecture.md#emit-once-derive-everywhere).
 
-**Dashboard.** A card and its destination page describe the same
-reporting window. Put the actual window or data cutoff in the card's `detail`
-when it differs from today or coverage is incomplete, since a render time does
-not establish freshness. The host never infers dates from a card label or
-recalculates an extension's totals. An overview's head says its `period`
-alone: imported data changes only when an import writes, so how old it is
-belongs on the extension's own pages, and an import that is due is a
-finding. A card that counts things gives a
-`hq_sdk.ui.Counted` as its label and no `value` (`"label": Counted(3, "Draft")`),
-and the host words it to agree with its count ("1 Draft", "3 Drafts"), as a
-`Fact` given one does; a count given as a value, an int or text, is refused.
-A card's `value` or `detail` that carries a tone is a `hq_sdk.ui.Phrase`
-(`"detail": Phrase("2 overdue", Tone.ATTENTION)`), each drawn in its own
-tone. A section leads the dashboard in its top row unless its integration
-gives `dashboard_place=DashboardPlace.BOTTOM` (`hq_sdk.plugin`), which draws
-it at the foot of the page, above the links, for figures that change too
-rarely to lead.
+### Dashboard
 
-**Findings.** A problem is raised the way the host raises its own: a
-`FindingRule` (`hq_sdk.findings`) declared in `PluginIntegration.findings`,
-each with its `name`, `title`, `detect`, its `remedy` and each `Level` its
-findings stand at. HQ raises each rule under the extension, so its
-findings reach the findings page, `get_findings`, `/api/v2/findings/`,
-Notifications and every page that counts findings, each with its rule's name, and are
-told only to a reader of what the extension declares. A finding about one of
-its records names it in `about`, the row's reference
-(`hq_sdk.references.reference_to(row)`, for a model that declares
-`referable`), and leaves `subject` empty; `subject` is a node of the map. HQ
-links the finding's title to the record's page, which draws it
-(`hq_sdk.pages.RecordPageMixin`), and leads its line elsewhere with the record's name.
-It tells the finding only to a reader the record is named to: one without the
-`requires` of its `Referable` is told nothing of it, and Notifications holds it to
-that capability too. `part` tells apart several findings of one rule about one
-record.
+`dashboard` answers cards, and `overview` one `DomainOverview`.
+
+- A card's `detail` says its reporting window where that is not today, or where the data
+  is incomplete. HQ never infers a date from a label.
+- A card that counts things gives a `Counted` as its label and no `value`
+  (`"label": Counted(3, "Draft")`), and HQ words it: "1 Draft", "3 Drafts". A count
+  given as a value is refused.
+- A `value` or `detail` with a tone is a `Phrase`
+  (`Phrase("2 overdue", Tone.ATTENTION)`). All three are from `hq_sdk.ui`.
+- `dashboard_place=DashboardPlace.BOTTOM` draws the section at the foot of the page, for
+  figures that change rarely.
+- An overview's head says its `period` alone. An import that is due is a finding.
+
+A provider that raises, or answers what HQ refuses, costs only its own place: one card
+reading "Unreadable" stands in for the cards, an overview is left out, and the failure
+is kept on Errors.
+
+### Findings
+
+A problem is a `FindingRule`, declared once and raised by its `detect`. HQ shows its
+findings on the findings page, in Notifications, on the record's own page, and to the
+API and MCP.
 
 ```python
-from hq_sdk.findings import Do, Finding, FindingRule, Level, Runs, Yours, opens
+from hq_sdk.findings import Do, Finding, FindingRule, Level, Yours, opens
 from hq_sdk.references import reference_to
+from hq_sdk.ui import Tone
+
+from .models import Note
 
 
 def _overdue(_estate):
@@ -486,667 +325,355 @@ RULES = (
 )
 ```
 
-What every finding of a rule shares is its rule's: `title`, `claim` (its line
-about a subject, the title where it has none), each `Level` it stands at with
-the bar that puts it there, `clears` and `remedy`. A detector returns which
-subjects and with what values, and names a level (`crossed`) only where its
-rule has several.
+What every finding of a rule shares is the rule's:
 
-A rule's `remedy` that HQ runs is `Runs(<capability>)`: the row presses that
-command, in the words its declaration gives. A finding that runs a command on
-its own record carries it in `steps` as `Press(<capability>, target=<identity>)`,
-or the fields its route takes as a mapping for a command about no one record,
-pressed for a reader who may run it, in the command's words or its `intent`,
-and drawn with the command's own refusal while it would refuse
-(`needs`); the rule's remedy for it becomes that command. `Press`
-refuses a command HQ does not have and one that is destructive. A rule emits `serious` or
-`attention` only for a decision that needs the operator, and `neutral` or
-`good` for observations. A finding whose only remedy does not exist yet (an
-advisory no release fixes) sets `awaiting_fix=True`, read from the source's
-own field, and Notifications leaves it out while its own page still shows it. The
-title states what is wrong, with its count where it stands for several; the
-gist says what was read. Notifications groups items by what each asks of its
-reader, never by domain. A page of its own draws
-the rows of its reader's notifications, less what they dismissed in Notifications, that
-`plugin_notifications(reader=request.user)` answers, its own alone as
-`plugin_notifications(plugin.id, reader=request.user)`:
-`{% include "partials/_notifications.html" with items=rows only %}`.
-A test reads what its rules raise, as every door reads it, with
-`hq_sdk.testing.raised_by(plugin.id)`.
-
-A finding's rule, what it is `about` and its `part` are what Notifications knows
-it by: its row and its dismissal. Two findings of one rule about one record
-under one part are one item: HQ keeps the more urgent.
-
-A finding that is the consequence of another says so on its own rule, and
-nowhere else: `follows=(Follows(<the cause's rule>, <how the two are joined>),)`.
-The join is `Joined.SAME_RECORD` (both are about one record and part),
-`Joined.ITS_KIND` (the cause's `scope` is the kind of the record) or a function
-of the finding and what rules read that answers the causes' keys, each built with
-`matter_key`. While the cause stands, the finding is beneath it and has no row
-of its own, HQ repairs nothing about it unattended, and the cause stands at the
-worst severity of the two. The cause's panel gives it a line, unless
-`quiet=True` says it only repeats its cause for one record. Where the cause
-leaves Notifications (held back, dismissed, or not its reader's to read), it stands
-by itself again, but a quiet one no more severe than the cause goes with a
-dismissal. A cause no rule is, or rules that follow each other, are refused
-where the rules are composed.
-
-A rule whose detector raises, or answers anything but findings,
-costs only its own findings: in their place one finding of
-`check-could-not-run` names the rule and opens Errors, where HQ keeps the
-traceback.
-
-A dashboard or overview provider that raises costs only its own place. So
-does one that answers what the host refuses, such as an unknown card key, two
-of its cards with one id or an overview of another type. HQ logs the failure
-with its traceback and keeps it on Errors. In place of the cards it shows one
-valued "Unreadable", with the error's words to a reader of the host's
-dashboard who holds `read_audit_log`, and it leaves the overview out. HQ asks
-again on the next read, since nothing that holds a stand-in is stored.
-`plugin_dashboard_sections` and `plugin_overviews` read a failing sibling the
-same way (`read_source` in `hq/platform/application/plugins.py`), and
-the plugin check, which asks each provider over the records the extension's
-`demo_seed` plants, fails on each refused answer.
-
-Supply the help the shared card shows (`partials/_notifications.html` in
-[Shared UI](Shared-UI.md#each-parts-rules)):
-
-| Field | For |
+| `FindingRule` | Says |
 | --- | --- |
-| `Finding.gist` | what was read of this one, in a short sentence that answers its title: its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4 is out."). Never why it matters (its level's bar says that), a restatement of its claim or how HQ works; empty where the title says it all |
-| `Finding.steps` | what to do about it, in order: a `Press` names an HQ command, which HQ offers to a reader who may run it and says in words, as an operator's, to one who may not, and a `Do` says a step in words |
-| `Finding.primary` | the page the work is done on, as `opens(label, url)` |
-| `Finding.read_now` | the read its check rests on, which Notifications' one Refresh asks for (derivation sets it) |
-| `Finding.since` | the moment it began, when that is known |
-| `Level.bar` | what makes it this urgent, a clause the panel says as a sentence after the gist and the Finding rules page after "urgent once". It says what the gist leaves unsaid, never its rating |
-| `FindingRule.clears` | what clears a finding a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the API and MCP answer it with the item. A `Level` one thing clears and its rule's others another says its own `clears` |
+| `title`, `claim` | what is wrong, and the line about one subject, the title where it has none |
+| `levels` | each `Level(tone, bar)` its findings stand at. `bar` is what makes it that urgent, as a clause. `serious` and `attention` are for what needs the operator; `neutral` and `good` for observations |
+| `remedy` | `Runs(<capability>)` for one HQ runs, `Yours(Do(text, label=))` for a person's |
+| `clears` | what clears a finding a threshold raises, as a clause after "Clears once" |
+| `follows` | the rules whose findings cause it |
 
-An item Notifications shows with none of a fix, a step, a remedy, a page or a
-held request's decision is refused when its source is read
-(`judged_notifications` in `hq/platform/application/plugins.py`), so the source
-reads as unreadable.
+What one finding says is its own:
 
-**Capabilities.** HQ validates every `CapabilitySpec` before describing or
-invoking the registry: name, required permissions, target,
-command JSON Schema, duplicates and the handler's signature. MCP grants
-must be a subset of the extension's operator grants. A typo fails the composition's
-checks instead of becoming a production-only failure or an authority gap.
+| `Finding` | Says |
+| --- | --- |
+| `about` | the extension's record it is about, as `reference_to(row)` of a [referable](#references) model. It is told only to a reader who holds that model's `requires`. `subject` is for a node of the map |
+| `part` | which of several findings of one rule about one record this is |
+| `crossed` | its level, where the rule has several |
+| `gist` | what was read of this one: its numbers, versions, dates, the error it got. Never why it matters. Empty where the title says it all |
+| `steps` | what to do, in order: a `Press(<capability>, target=...)` (`hq_sdk.workflows`) a reader who may run it is offered, or a `Do` in words. A destructive command is refused here |
+| `primary` | the page the work is done on, `opens(label, url)` |
+| `since` | the moment it began, where that is known |
+| `awaiting_fix=True` | that its only remedy does not exist yet, so Notifications leaves it out |
 
-What running a command does is a `hq_sdk.capabilities.Effect` member
-(`Effect.READ`, `REMOTE_WRITE`, `INFRASTRUCTURE_CHANGE`, `DESTRUCTIVE`), which
-`CapabilitySpec`, `ConnectionAbility` and `OutboundWork` take as `effect`. A
-spec given the value's string holds the member, and a value no member has is
-refused where the spec is written.
+- A finding's rule, `about` and `part` are what Notifications knows it by. Two that
+  share all three are one item, the more urgent.
+- A finding with none of a step, a remedy or a `primary` is left out of Notifications
+  and logged, and the plugin check fails on it.
+- A rule whose detector raises costs only its own findings: one finding of
+  `check-could-not-run` stands in their place and opens Errors.
 
-What a command acts on is its `target`, a `Target` declared once beside the
-kind of record and shared by every command on it:
+**A finding caused by another** says so on its rule:
+`follows=(Follows(<the cause's rule>, <how they are joined>),)`. While the cause stands,
+the finding is a line beneath it, and the cause stands at the worse severity of the two.
+`quiet=True` leaves the line out. The join is one of:
+
+- `Joined.SAME_RECORD`, both about one `subject` of the map;
+- `Joined.ITS_KIND`, the cause's `scope` is the kind of the record;
+- a function of the finding and what rules read that answers the causes' keys, each from
+  `matter_key`. Findings joined by `about` use this one.
+
+`hq_sdk.testing.raised_by(plugin.id)` reads what the rules raise, as every door does.
+
+A page of the extension's own draws its notifications, less what the reader dismissed,
+with `queued(plugin_notifications(plugin.id, reader=self.request.user))` in its `body`
+(`hq_sdk.pages`, `hq_sdk.plugin`).
+
+### Capabilities
+
+A command, the record it acts on, what that record must hold and the handler are
+declared together:
 
 ```python
+from dataclasses import dataclass
+from typing import Annotated
+
+from hq_sdk.capabilities import CapabilitySpec, Choices, Describe, Effect, Names, Need, Target, stored
+
+from .models import Note
+
 NOTE = Target(noun="note", find=stored(Note, "slug"), sent_as="slug", resource="notes")
-```
-
-`find` answers the record a caller's name names, or None, which HQ refuses as
-not found; `stored(Model, "field")` finds a row, and a press drawn for each of
-a page's rows finds its own in one read of them all. A `find` of another shape
-that queries for each name declares `shared`, the same answer from one read.
-`sent_as` is how a call names
-one, a key of `TARGET_KINDS`, and `named_by` its words where the key's own do
-not fit. HQ derives the form's label and help from it. `resource` is the
-`ResourceSpec` that lists those records, narrowed by `query`, which HQ checks
-against that resource's strict query and offers as a choice; `names` lists
-them where no resource does.
-
-A handler is called as `handler(command, *, current)`, `current` being that
-record, read inside the call's transaction; one shared with a create takes
-`current=None`. It is handed `principal` only where it declares it. HQ compares
-a call's `expected_updated_at` with that record's `updated_at` before the
-handler runs, and refuses the call where they differ. An outbound work's `run`
-likewise receives `subject` and `principal` only where it names them.
-
-What that record must hold for the command to run is the command's `needs`,
-each a `Need`:
-
-```python
 UNPINNED = Need("unpinned", lambda note: not note.pinned, "A pinned note stays")
-```
 
-HQ asks them as a press of the command is drawn, before a call is held, as
-Approve is drawn and pressed, and as the command runs, and refuses in the one
-sentence each time, so the handler holds no check of its own. A `Need` answers
-with a `Reading` where a refusal says what it read, and one it could not read
-(`Reading.unavailable`) is refused like one unmet. A
-`CommandExample` in the extension's tests names a record that keeps them and
-what breaks each, and `hq_sdk.testing.walked(self, EXAMPLES, under="example.")`
-holds every one of those places to it, for each command under that name.
-Commands that share a need, a change or an address share its example. Under
-test, a handler that refuses its record for what the command does not declare
-fails the call (`UndeclaredRefusal`), whichever test makes it. One whose field
-names nothing HQ has raises `RecordNotFound`, answered as 404.
 
-A command whose person confirms with their passkey first declares `passkey`,
-from its command and the record it acts on:
-
-```python
-passkey = lambda command, current: command.public and not current.public
-```
-
-HQ asks at the identity provider after the press, keeps the press meanwhile and
-runs it once. The handler checks nothing, and the command takes no file. An
-agent's call waits for a person, who is asked as they approve it. What it
-defends, and where HQ asks nothing, is in [Security](Security.md#passkey).
-
-A handler refuses with one of the host's error codes, the ones the API
-reference lists on each operation (`Code` in
-`hq/platform/application/refusal_codes.py`); any other code is answered as
-`operation_failed`.
-
-Fields that shape the command's form in Search:
-
-- `subject_resource` names the `ResourceSpec` the operation acts on, which
-  joins it to its domain in machine discovery and the operator UI. It is the
-  target's `resource` unless said.
-- `target_initial_fields` names command fields HQ fills from the selected
-  record's detail, with one authorized local read that also carries
-  `updated_at` into the concurrency check; it never contacts the provider.
-  Where that detail lacks them, the target's `holds` says them of its record.
-  A command that could clear a field without showing it is refused as it registers.
-- `execution_notes` describe the registered read, queue and provider boundary
-  in the zero-network preview.
-- `reached_from` is the route of the page a person starts the command from,
-  for one that needs a value only that page hands out (a held change's id, a
-  token HQ gave a live record). Search links there instead of to the form,
-  and the form says where to start.
-- `home` is the route of the page a command belongs to when its records are
-  no `ResourceSpec` of its own. Its page's trail and Cancel lead there,
-  called what the navigation calls that page, instead of to Search.
-
-A command's fields say what they are through markers in their `Annotated`
-type, the ones the host's commands use, all from `hq_sdk.capabilities`:
-
-```python
 @dataclass(frozen=True, slots=True)
-class NoteCommand:
-    note: Annotated[str, Describe("What to write down.")]
-    project: Annotated[str, Names("example.projects"), Describe(api="The project's slug.")]
+class FileNote:
+    text: Annotated[str, Describe("What to write down.")]
+    project: Annotated[str, Names("projects"), Describe(api="The project's slug.")]
     tone: Annotated[str, Choices(Note.Tone.choices)]
+
+
+def file_note(command, *, current):
+    current.text, current.project, current.tone = command.text, command.project, command.tone
+    current.save()
+    return {"ok": True, "message": f"Filed {current}."}
+
+
+def specs():
+    return (
+        CapabilitySpec(
+            "notes.note.update",
+            "Write a note again, and file it under a project.",
+            Effect.REMOTE_WRITE,
+            "notes.write",
+            FileNote,
+            file_note,
+            target=NOTE,
+            needs=(UNPINNED,),
+            label="File a note",
+            verb="File",
+        ),
+    )
 ```
 
-- `Describe(text, api="")` is the field's help on the form (`text`) and its
-  description in the machine contract (`text`, then `api`). A `text` says
-  what the field's label does not; a field its label already names takes
-  `api` alone, the words a client needs.
-- `Names(resource, key="")` makes the field one of that resource's records
-  (several, for a list), offered as a choice from what the caller may list;
-  `key` names the item field the value is, where that is not the identifier.
-- `Choices(options)` offers a fixed set of `(value, words)` pairs. The form
-  offers only these, and the command refuses any other value as it is
-  validated, before a person is asked to approve it or the handler runs.
-- `Checked(check, Reason(kind, words))` holds the field to a rule of its own:
-  `check` returns the value or raises `ValueError`, and the refusal says the
-  reason's `words` after the field's name (`must be a host name`), never what
-  was sent. A model's own validator, beneath `model_validator`, is `@checked`
-  and raises a reason's `refused()`. Any other validator, a bare
-  `AfterValidator` or `field_validator` included, fails the command as HQ
-  builds it, since its words could repeat a caller's input.
+HQ validates every spec at startup: its name, permissions, target, command schema and
+the handler's signature. It checks a caller's authority before the handler runs, so the
+handler checks none.
 
-A marker writes itself into the field's schema through pydantic's
-`__get_pydantic_json_schema__`, so the schema every adapter reads carries it.
-A field several commands declare alike is a named type alias,
-`type Notes = Annotated[str, Describe(api="Anything else worth keeping.")]`, used
-as `notes: Notes = ""`: the schema holds its definition once, under the
-alias's name in `$defs`, and each use is a `$ref` to it beside that use's
-default. A meaning several extensions share is the host's alias, so the
-composed document says it once: a record's one-line summary is
-`hq_sdk.capabilities.Summary`.
+- **`effect`** is `Effect.READ`, `REMOTE_WRITE`, `INFRASTRUCTURE_CHANGE` or
+  `DESTRUCTIVE`.
+- **`target`** is one `Target` shared by every command on that kind of record. `find`
+  answers the record a name names, or None, which HQ refuses as not found. `sent_as` is
+  a key of `TARGET_KINDS`. `resource` lists the records, narrowed by `query`, to offer
+  as a choice; `names` lists them where no resource does.
+- **The handler** is called as `handler(command, *, current)`, `current` being the
+  record, read in the call's transaction. One that a create shares takes `current=None`.
+  It is handed `principal` only where it declares it. HQ has already refused a call
+  whose `expected_updated_at` is not the record's.
+- **`needs`** are what the record must hold. HQ asks them where a press is drawn, before
+  a call is held, as it is approved and as it runs, and refuses in the one sentence each
+  time. A `Need` may answer a `Reading`, which says what was read.
+- **`passkey=lambda command, current: ...`** says whether the person confirms with their
+  passkey first. HQ asks, and an agent's call waits for a person
+  ([Security](Security.md#passkey)).
+- **A refusal of its own** is `InputError(sentence)`, which the person reads. It never
+  repeats what the caller sent. A field that names nothing raises `RecordNotFound`. Any
+  other exception's text stays in the log.
+- **The retry key** is HQ's ([API](API.md#safe-retries)). A command that declares
+  `idempotency_key` is refused.
 
-A command's words are declared on it once:
+**An update keeps what it is not sent.** Its handler takes `sent`, and its spec sets
+`keeps=Kept(partial(as_sent, command=Command))`, whose target names its `resource`. HQ
+lays what was sent over the record before it builds the command, and the handler sets
+only `written(command, sent)`. A single-row record's command takes no target, and its
+`read` answers nothing while no row is stored.
+
+**A field's type says what it is:**
+
+| Marker | Makes the field |
+| --- | --- |
+| `Describe(text, api="")` | helped by `text` on the form, and by both in the schema. Where the label says it already, give `api` alone |
+| `Names(resource, key="")` | one of that resource's records, offered as a choice |
+| `Choices(options)` | one of a fixed set of `(value, words)` pairs |
+| `RequiredText`, `NonEmpty()` | hold something. `min_length=1` is not used |
+| `Checked(check, Reason(kind, words))` | held to a rule of its own. `check` raises `ValueError`, and the refusal says `words` after the field's name. A model's own validator is `@checked`, and any other validator is refused |
+
+A field several commands declare alike is a named type alias
+(`type Notes = Annotated[str, Describe(api="Anything else worth keeping.")]`), so the
+schema says it once. A record's one-line summary is the host's `Summary`.
+
+**A command's words are said once**, and every button, link and toast reads them:
 
 | Field | Its words | Example |
 | --- | --- | --- |
 | `label` | its name | `Remove a note` |
 | `verb` | what its button says, where that is shorter | `Remove` |
-| `variants` | the words for a mode one button cannot say | `variants=(("all", "Refresh all"),)` |
+| `variants` | the words for a mode one button cannot say | `(("all", "Refresh all"),)` |
+| `wants` | what an agent's held request says, where the label does not read well after "wants to" | `keep the live version of {target}` |
 
-Every button, link, remedy and toast for the command reads them
-(`spec.words(variant)`; a press answers with `spec.requested(subject)`). So a
-call site never writes them, and a control built for a command takes no
-`label`. A variant nothing declares fails the host's checks instead of the press.
+A command whose one field is a yes or no, with variants `on` and `off`, is a switch: it
+offers only the word that changes the record.
 
-The commands one connection's abilities run share its row, so no two of them
-may say the same words. A composition where they do fails at startup
-(`connection.repeated_words`).
+**Where a person finds it:**
 
-A command whose one field is a yes or no is a switch. Declaring its `on` and
-`off` variants, `variants=(("on", "Enable updates"), ("off", "Disable
-updates"))`, presses it as those two words. A page opened for one record says
-where it stands and offers only the word that changes it. Without both, it is
-a checkbox pressed by its name.
+- `target_initial_fields` names the fields its form fills from the record. The target's
+  `holds` says those the record's read lacks.
+- `reached_from` is the page a person starts it from, for a command that needs a value
+  only that page hands out. Search links there.
+- `home` is the page it belongs to, where its records are no `ResourceSpec`.
+- `execution_notes` say in its preview what running it reads, queues or reaches.
 
-When an agent asks for a command a person must approve, the card, the bell
-and the audit say it as one sentence: "example-agent wants to delete the note
-example-note". It is read from the same declaration (`spec.wanted()`):
+A test holds the commands with `CommandExample`s, each naming a record that meets every
+need and what breaks each: `hq_sdk.testing.walked(self, EXAMPLES, under="notes.")`.
 
-| Command | Reads as |
-| --- | --- |
-| Any | the command's `label` mid-sentence with the record after it, its "a" read as "the" ("Delete a note" says "delete the note example-note") |
-| A switch | the variant it sets ("disable updates for example-project") |
-| A change of one short value | that change ("change the status of example-note from draft to done") |
+### Resources
 
-Where a name does not read that way, `wants` says it, with `{target}` where the
-record goes: `wants="keep the live version of {target}"`. It names `{target}`
-exactly when the command takes one.
+A `ResourceSpec` serves a list, a record, search, or any of them, at the API, MCP and
+search alike.
 
-HQ gives every capability that writes an `idempotency_key`
-([API](API.md#safe-retries)); a command type declares the field only when its
-handler keeps the key itself.
+- **A kind the package stores** is a `ListRead` of a `StoredRead`: its rows, the
+  function that says one row (annotated with the TypedDict it answers) and the unique
+  field that names a record. The record's read comes from it, so the spec declares no
+  `detail` or `identifier`. `record=` is a fuller function for one record, `example=` a
+  key for the API document, and `read=` what reads the rows where they depend on who
+  asks.
+- **A kind it derives** is a function. The `ListRead` names its `item` TypedDict, and a
+  `BoundedQuery` subclass where it takes fields of its own. The spec's `detail` is a
+  `DetailRead`, with its `identifier`.
+- `fields` on the `ListRead` are what a list keeps when the caller names none.
+- `sorts`, `filters` and `toggles` (`ListSort`, `ListFilter`, `ListToggle`) are the only
+  way a list is ordered or narrowed.
+- `search` is a `SearchDefinition`: the record's title (`title_field`), what finds it
+  and is never shown (`identifiers`), and what a snippet is cut from (`fields`).
+- `pass_principal=True` hands the readers `principal=`, for an answer that depends on
+  the caller.
+- `web_route` is the page the resource is read on. It reverses without arguments.
+- A row's numeric id is typed `hq_sdk.capabilities.RecordId`.
 
-A command that changes the record it targets, with the command a create also
-takes, keeps every field it is not sent. Its handler takes `sent` and is
-its spec says `keeps=Kept(partial(as_sent, command=Command))`, which reads the
-record as a caller sends it, and its target names the `resource` that lists
-those records, without which the spec does not construct; HQ lays what was
-sent over that before it builds the command. The handler sets only
-`written(command, sent)` on the record, locked, so a field changed since the
-caller's read and not sent stands. Its input schema says a field left out
-keeps its value, so its summary does not. All four
-come from `hq_sdk.capabilities`, and the host's composed suite refuses an
-update that would reset a field it was not sent. A single-row record's
-command takes no target, and its `read` takes nothing and answers nothing
-while no row is stored.
+An extension reads another domain through the authorized `list_resource` and
+`get_resource`.
 
-**Resources.** A `ResourceSpec` may expose a list read, a detail handler with
-one stable identifier, a `SearchDefinition`, or any combination. Its list read
-is one `hq_sdk.resources.ListRead`: its reader, and the `fields` a list keeps
-when the caller names none, every key of the item where it names none.
+### Connections
 
-The reader of a kind the package stores is a `StoredRead`: its rows (a model or
-a queryset), the function that says one row, annotated with the TypedDict it
-answers, and the unique field that names a record. The list and the read of one
-record both come from it, with the identifier, its type and the refusal of a
-name nothing has, so the spec declares no `detail` or `identifier`. `record=`
-is the function a read of one answers with where it says more than its row,
-`example=` a key for the API document, and `read=` what reads the rows at each
-read, for a caller, where they depend on who asks or on something stored (a
-setting): `rows` itself is made once, when the package loads.
+Declare a `ConnectionSpec` (`hq_sdk.connections`) for every external API, token, consent
+or keyless gateway the package uses: its family, its abilities, the capability needed to
+inspect it, and a provider of cached `ConnectionInstance`s. The Connections page,
+search, the API and the topology come from it. The provider reads local state and never
+the network.
 
-A list or a record the package derives is a function of its own: the `ListRead`
-then names the TypedDict of an `item`, and a `BoundedQuery` subclass where the
-function takes fields of its own. A list
-answers only its item's keys, and the API document types each item by it. HQ validates names, permissions, a query
-that refuses any field it does not declare, query and handler compatibility, identifier contracts, and duplicate resources and
-search scopes at startup. The API, MCP and global search derive from the spec.
-A row's numeric id, as an `identifier_type` or a command's field, is
-`hq_sdk.capabilities.RecordId`, the bounds the database holds.
-A search projection that belongs to no resource comes from
-`PluginIntegration.search`. A `SearchDefinition` names a record's title
-(`title_field`), what finds it and never shows under it (`identifiers`: a
-slug, a path, an account's digits) and the words a result's snippet is cut
-from (`fields`), each its own column of the index. A list's query subclasses
-`hq_sdk.resources.BoundedQuery` rather than declaring `limit` and `page`
-itself, so its schema carries the deployment's maximum and a larger ask is
-refused. A kind that declares its `search` is searched by its list's `query`,
-which HQ adds. Its sorts, filters and toggles are the `ListRead`'s
-declarations, each a query field the API document says.
+- An instance carries its status, safe endpoint text, the scopes granted or refused, its
+  targets and small facts. It never carries a token, a header or a secret. HQ refuses an
+  address with userinfo, a query or a fragment.
+- `observed_at` is a `datetime`. An instance that leaves it and `status` unsaid is dated
+  by the readings that came through its `kind`.
+- An instance's `controller_id` names the controller that observed it, only where that
+  is a distinct one.
 
-| Field | Set it |
-| --- | --- |
-| `listing` | to its `ListRead`, whose handler is annotated with `ResourceCollection`, or with a TypedDict extending it where the list answers keys of its own; a list that answers a key its type does not name fails when it is read |
-| `detail` | for a record the package derives, to its `DetailRead`: the handler that reads one, annotated with the TypedDict it answers, and, for the API document, an `example` identifier |
-| `pass_principal=True` | when the answer depends on what the caller may see; both handlers then also receive `principal=` |
-| `web_route` | to the page the resource is read on, which must reverse without arguments; Search finds that page by the resource's words |
-
-Extensions read through the authorized `list_resource` and `get_resource`; the raw
-registry and handlers are not exported.
-
-**Connections.** Emit a `ConnectionSpec` for every external API, token, consent
-or keyless gateway the package uses, and map each useful operation to its
-registered capability or resource. Import the contracts from
-`hq_sdk.connections`.
-
-Each spec names a family, its abilities and provider scopes, the capability
-needed to inspect it, and a zero-argument provider of cached
-`ConnectionInstance` observations. HQ derives the Connections workspace,
-Search entry, API catalog, MCP tools and topology from it. The provider
-runs under a principal its spec permits, or in HQ's own derivation, whose
-results each reader sees only as far as `readable_by` allows. It reads local
-state, and never makes a network request because someone opened discovery.
-
-An instance may carry status, safe endpoint text, the scope names its service
-granted or refused, targets, dependencies and small facts. It never carries
-tokens, credentials, authorization headers, secret values or private URL parts. URL userinfo, query
-strings and fragments are rejected outright, rather than filtered by a list of
-secret parameter names.
-
-`observed_at` is a `datetime` and serializes as ISO 8601. HQ says an
-instance's state in its lifecycle's one word on every page, derived from its
-`status`, `observed_at` and the evidence behind its abilities. An instance that leaves `status` and `observed_at` unsaid is
-dated by the readings HQ declares came through its `kind` where any do. Links are local paths
-or explicit HTTP(S) URLs. Emit a truthful reduced mode when the gateway works
-anonymously, rather than hiding it.
-
-Say how authority is proven, not only what it permits. Each ability declares
-its `grant`, a required keyword:
+**Each ability says how its authority is proven**, in the required `grant`:
 
 | `grant` | When |
 | --- | --- |
-| `scoped` | the provider issues narrow permissions, and the ability lists its needs in `required_scopes`, or says `asks_no_scope=True` where the provider asks for none |
+| `scoped` | the provider issues narrow permissions. The ability lists them in `required_scopes`, or says `asks_no_scope=True` |
 | `coarse` | the credential is the whole account and nothing narrower exists |
 | `none` | the call is keyless |
 
-An ability that leaves it out, or a `scoped` one that says neither, is refused
-as it is made: one with no scope named would be satisfied by any credential.
+Each instance says its `credential_model`, one of the same words or `unknown`. One that
+holds a credential belongs to a spec that names its `secret_store`. An ability whose
+scope is missing is closed, and one whose evidence is `unknown` is left undecided.
 
-Each instance says its `credential_model`, a required keyword: one of the same
-words, or `unknown` for one whose kind cannot be told. An instance that leaves it out, or says anything
-else, is refused as it is made. One that holds a credential (any model but
-`none`) belongs to a spec that names its `secret_store`, and the Connections
-page says "Secrets in" that store or "No key needed".
-HQ derives one evidence state per ability and instance:
-
-| Evidence | The ability |
-| --- | --- |
-| `verified`, `coarse` (whole account), `not_applicable` (keyless) | stays open |
-| `unknown` | is left undecided |
-| `missing` | is closed; only this closes it |
-
-The same derivation gives each connection's lifecycle (configured, reachable,
-ready, unauthorized, stale, revoked), stale by the cadence of the instance's
-`kind` ([How old a reading may get](#how-old-a-reading-may-get)).
-
-An ability may set `subject_resource` to the resource it governs and list its
-provider kinds in `governs_kinds`. An ability that runs one command sets
-`capability` to that `CapabilitySpec`'s name, and Search shows the
-command running through it. Search finds a command by its own words, never by
-an ability's. Composition refuses unknown resource and capability references.
-
-The ability is the only connection-to-capability edge. Scope coverage decides
-only whether the connection can perform it; no command is fabricated from
-token text. Command discovery stays declaration-driven, so a missing or stale
-observation does not hide a supported workflow.
-
-In the topology:
-
-| Declared | Becomes |
-| --- | --- |
-| An ability's `governs_kinds` | edges to managed resources |
-| `targets` | observed destinations |
-| Dependencies with a `resource_key` | declared-use relationships |
-
-Set `controller_id` only when the instance is an observation emitted by a
-distinct controller. It is observer identity, not credential identity, and
-never holds secret material. An extension needs no topology route, callback
-or host edit.
+An ability that runs a command names it in `capability`; one that governs records names
+their `subject_resource` and `governs_kinds`, which become edges on the map. An
+instance's `targets` become destinations there. An unknown name is refused at
+composition, and two commands of one connection may not say the same words.
 
 ## Shared UI contract
 
-An extension renders HQ's design system and ships no template, stylesheet or
-script of its own. A page returns what it shows as the parts of its `body`
-(`hq_sdk.pages`): the host draws them, and the head the view declares. Their
-types say what a page may hold, which the package's mypy holds in
-`plugin:check`, and one file rule refuses a `templates` directory.
+An extension ships no template, stylesheet or script. A page's `body` returns the parts
+it shows (`hq_sdk.pages`), and the host draws them.
+[Shared UI](Shared-UI.md#each-parts-rules) holds each part's rules, and
+[Design](Design.md) those across parts. A part an extension needs and `hq_sdk.pages`
+lacks belongs in HQ first.
 
-Every view model `hq_sdk.ui` hands an extension says its values in words. It
-raises `ValueError` where it is built on a date-time
-stamp, a dumped record or list, a bare `True` or `False`, markup, a flag or
-`None` where text belongs, or a field's snake_case name as a label. A moment
-goes in its typed field (`Cell.moment`) or through
-`hq_sdk.ui.when`.
+Every value is words. A date-time stamp, a dumped record, a bare `True`, markup or a
+snake_case name raises where it is built. A moment goes in its typed field
+(`Cell(moment=...)`) or through `hq_sdk.ui.when`, an amount through
+`hq_sdk.money.money`, and a figure with its unit through `hq_sdk.ui.measured`.
 
-A head action that opens a dialog declares that as well,
-`PageAction("Import", url, modal=PageDialog("import", "Import records", (Form(...),)))`,
-which `page.html` draws once. A head action may also be
-the control `hq_sdk.outbound.ask` returns, so `get_page_actions` returns
-`PageAction`s and those controls. A command's button is a press the page
-names and HQ offers, `PageAction.of(Press("example.review", key))`, with
-`Press` from `hq_sdk.workflows`: its words, address and refusal are the
-command's, and it is None for a reader who may not run it. `modal=` opens the
-command's form in a dialog. What a press posts it names in `sends`
-(`sends={"status": "read"}`). One that sends more than one value is a form of
-its own, never drawn inside another.
+### A page
 
-A page's `printed` is the date and provenance its printed copy needs. The page frame shows it only on paper.
-
-Where the page sits is declared too. `page_trail` is every crumb above it, from
-the top, as (label, url) pairs, `(("Notes", reverse_lazy("notes:list")),)`; a
-`RecordPageMixin` page needs none, since it hangs from its resource's `web_route`. A
-record's page adds its own crumb after them by naming it in
-`trail_label(record)`, never a `get_page_trail` that returns a fixed trail.
-One crumb written bare is refused where the view is
-declared. `page_trail` holds the trail's crumbs.
-
-A data table is declared whole in the view, as an `hq_sdk.tables.DataTable`
-of `Field`s and `Row`s of `Cell`s, a part of the page's body as it is, so its
-shape is in the HTML on first paint.
-
-```python
-def _row(note: Note) -> Row:
-    filed = Cell(f"filed as {note.slug}", shows="more")
-    return Row((Cell.of(record_link(note)), Cell(moment=note.written_on, form="day", parts=Listed(filed))))
-
-
-notes = DataTable("Notes", (Field("Note"), Field("Written")), tuple(map(_row, Note.objects.all())))
-```
-
-The table derives the width each column leaves at, by rank, from what it
-holds (`Field(kind=)`: `prose`, `identifier`, `numeric`, `status` or
-`control`), unless one says `drop=`; the column that names the row and a
-`key-col` never leave. A cell says what it holds (a link, an entity, a
-moment, an amount, a state), what follows it on its line (`parts`, a
-`hq_sdk.tables.Listed` run its value leads, joined by dots or, with
-`join="spaced"`, by spaces, a run of the other join one item of it) and its
-lines beneath (`lines`); `shows="more"` keeps a
-part for the row's open line. A muted note beneath a value is
-`hq_sdk.tables.quiet(text)`, which is no cell at all where the text is empty.
-Where a row holds anything back, the table
-draws its toggle. `region` says what it draws with no rows (`empty`) and the
-box it fits; a table's `rows` or its `groups` of rows stand under its headings.
-
-A row edited on the page declares its editor on the row
-(`Row(cells, editor=RowEditor(form, row.pk, label="Correct distance", action=url,
-verb="Save distance", initial={"distance_miles": row.miles}))`), which a list
-page gives in `table_row`. It draws a press in the row's controls, to the page
-with that row's editor open (`?edit=<key>`). On that page the
-table moves the form into the line beneath the row and opens the row, with
-script or without. `form` is the one form the view declares for the table. It
-is drawn for the open row alone, with the values given by field name, or as
-it was sent when it is bound, and its ids carry the row's key. With script
-the press, the form and its Cancel are answered in the table's region. The
-form posts `next`, the page with the editor closed, for the view to return to.
-
-A state is `Cell.toned(words, tone)`, a pill said in sentence case, its tone
-the one the words lead with: a `Phrase` or a `Toned` member carries its own.
-The browser sizes every column. A row's control is a press or a link to
-another page.
-
-A field that must hold something says so through `hq_sdk.capabilities`'
-`NonEmpty` or `RequiredText`, never `min_length=1`, and its schema says
-`minLength` (`minItems`). One command is `command_spec(name)`, and
-`Principal.require` takes any number of capabilities, by position. An address
-gets a query only through `hq_sdk.web.with_query`: `hq plugin check` refuses a
-query added by hand.
-
-A `Finding`'s `under_way` is the `Standing` of the work under way on it, or
-None: its row says where that work stands and links to its page. A finding
-offers no Compose deployment of its own. A `NotRead` value says when its first
-read comes in `due`, where that is known. A `CadenceWeek`'s `state` is
-`"hit"`, `"miss"` or `"no-data"`. A chart of events whose order is the
-question passes `line_chart`, which returns a `hq_sdk.ui.LineChart`, its `steps`, each event's name by the instant its
-readings are dated by, and draws each one step after the one before. A read
-takes the one clock its derivation is made at, which a test holds with
-`derivation_testing.frozen`; an age is worded where it is drawn
-(`hq_sdk.ui.when`), and a threshold is asked of `reached`.
-
-`hq_sdk` exports only what an extension imports: `mise run audit:sdk-unused`
-lists each export that no composed extension, nor the host's example, imports,
-and the trim that follows deletes them.
-
-A list page declares the same through `Field(kind=)`, its
-ranks derived from the columns unless one says `drop=`.
-
-A list page is `hq_sdk.tables.ListPageMixin` over a `TemplateView`. It names
-its `resource` and its `table_columns`, and draws one page of that resource's
-list read, as `list_resource` answers the API and MCP, so a page and an
-agent read the same rows. Which rows is the `ListRead`'s alone
-(`hq_sdk.resources`): its `sorts` (`ListSort`, a column's two with
-`ListSort.both`), `filters` (`ListFilter`, offered as boxes to tick, or `typed` for values
-that grow with the records) and `toggles` (`ListToggle`, each
-with the example that shows what it keeps), and the spec's `search`
-(`hq_sdk.search.SearchDefinition`) for the page's `q`. HQ searches, narrows, orders and cuts the page. A column that sorts names a sort
-the read declares both ways. A page adds what only it says of a row by
-overriding `row(item)`, or draws each row from its record (a form, a field the
-item leaves out) through `records(queryset)`, which reads the page's records
-in one query, in the list's order; one that draws every row so sets
-`draws_records`, and its list read answers each item's identifier alone. It
-reads within some values of a filter through `scope()`.
-
-A form is `hq_sdk.pages.Form(form, verb)`, drawn with its write token, its
-errors, its fields and its closing row; `cancel` is the way back. Each field is
-drawn with the help text and errors the control's `aria-describedby` names. A
-form whose fields stand one to a row of a table `holds` that table, each
-row's cell given its field (`Cell(field=form["name"])`). A reader who may run
-none of the commands the page `runs` finds its verb refused, and why.
-
-The write token is the CSRF field and a retry key drawn for that drawing of
-the form. A view runs its write one way, through `hq_sdk.writes`: a page that
-posts its form is `CapabilityCommandMixin` with Django's `FormView`, naming
-the command it `submits`, a record's create or edit page is
-`CommandFormPage`, and a control's press on a route with no page of its own is
-`CommandPress`, which takes a POST alone, names the page it goes back to
-(`success_url_name`) and answers as its `answers` says. A press with no more
-to say than those two is its route, with no class of its own:
-`CommandPress.as_view(submits=..., success_url_name=...)`. The plugin check refuses any other routed view
-that takes a POST, naming each by its route and class
-(`test_architecture_pages`, as it holds the host's). Each acts as the signed-in person
-under that key, so the form sent twice acts once; HQ refuses a change from the
-browser that posts no key. What a write that ran says is its answer's
-`message`, which the handler words once and every door carries: the view puts
-it on the next page's messages and says nothing of its own
-A refused answer is drawn on the form again, each detail
-beside its field, at the refusal's status, and a form sent with what it
-refuses answers 400.
-A field left blank clears the value its form was drawn holding. One drawn
-blank is left out of the call, so an update keeps what the record holds.
-A service refuses in words the person reads by raising
-`hq_sdk.capabilities.InputError(sentence)`, a sentence the extension wrote
-that never names what the caller sent. A record that is not there is its
-command's `target` to refuse. Any
-other exception's text stays in the log, and the person reads that the
-capability could not be executed.
-A form that posts beside another on its page takes its fields from its
-command, `hq_sdk.forms.command_fields(Command, *names)`, so each label, help
-and limit is said once, on the command.
-A test that posts a form without opening its page first sends
-`hq_sdk.testing.form_keyed(data)`.
-
-A record's create and edit page is `hq_sdk.writes.CommandFormPage`, as the
-host's own are, over a `CreateView` and an `UpdateView`. Its form is derived
-from the command its create sends (`creates`), so each field says what that
-command says of it at every door, and an edit opens on what the update
-(`updates`) keeps of the record. It names no `form_class`: the class refuses
-one as it is made. The view names `result_key` and `identity_attr`, how the
-answer nests the record and the field its commands target it by,
-`listed_route`, where Cancel leads from a new one, and `field_order` where
-the command's order is not a person's. It closes with the create's words, or
-Save changes. A single-row record, whose update takes no
-target, is one `UpdateView` naming the one command as both: it opens on the
-row, or as the set-up while none is stored, and returns to the row's
-`get_absolute_url`.
-
-A rule one row must keep on its own is a `hq_sdk.rules.Rule` in the model's
-`Meta.constraints`, never a refusal written in its service: the database
-refuses a row that breaks it, whoever wrote the row, and `full_clean` and the
-command that writes its field say its `violation_error_message` beside that
-field. `has_text(field, name, message)` holds a text to a character besides
-spaces, and `one_of(field, choices, name)` a column to the values its
-`models.Choices` declares. What no two rows may share is a
-`hq_sdk.rules.UniqueRule`, which takes what Django's `UniqueConstraint` does and
-says its message about the row as a whole; one with no words for a person (a
-sync's key) is a plain `UniqueConstraint`. A migration names each rule by its
-`hq_sdk.rules` home.
-
-A model whose records a call may change is a `hq_sdk.timestamps.UpdatedModel`,
-or a `TimestampedModel` where it also says when a record was made. Its
-`updated_at` moves with a save of any field a person sets, and stays on a save
-that names only fields declared `editable=False`. So a field only a sync, a
-check or an import writes is declared `editable=False` and saved by name
-(`update_fields`), and no save names `updated_at`.
-
-| A form field may set | To |
+| On the view | Is |
 | --- | --- |
-| `wide = True` | take the whole row |
-| `change_effect` | the sentence saying what changing it causes |
-| `confirms = True` | close the form as the callout a submission is confirmed in |
+| `page_title`, `page_lede` | its name, and what it is for |
+| `page_trail` | every crumb above it, from the top, as (label, url) pairs: `(("Notes", reverse_lazy("notes:list")),)` |
+| `trail_label(record)` | a record's own crumb after them |
+| `get_page_actions()` | its head's controls: a `PageAction` link, `PageAction.of(Press("notes.note.update", key))` for a command, or `hq_sdk.outbound.ask` |
+| `printed` | the date and provenance its printed copy needs |
 
-An extension supplies domain content; HQ owns layout, tokens, responsive
-rules, accessibility states and visual change. A part an extension needs and
-`hq_sdk.pages` lacks belongs in HQ first. The rules each part follows are in
-[Shared UI](Shared-UI.md#each-parts-rules), and those across parts in [Design](Design.md).
+- `PageAction.of` is None for a reader who may not run the command. `modal=` opens its
+  form in a dialog, and `sends` on the `Press` names what it posts.
+- A page of one record is a `RecordPageMixin`: it names the `resource` whose read opens
+  it and the `model` of its row, and hangs from the resource's `web_route`. It draws
+  what is open about the record, and its `body` ends with `*self.closing()`: what names
+  the record, then its latest changes.
+- An overview adds the project it is built from with `built_from(plugin.id)`, in its
+  context as `built_from`.
 
-An extension's test asserts what it composed from them
-(`f"Due in {span(days)}"`), or reads a page through `hq_sdk.testing.plain`,
-which reads the host's no-break spaces as spaces. It never writes the host's
-words or markup out itself: what a page says and links to is read through the
-host's markup reader in `hq_sdk.testing` (`text`, `texts`, `links`, `hrefs`,
-`elements`, `select` and `within`), which
-reads a page as a browser does.
+### A table
 
-An amount is written by `hq_sdk.money.money`:
+A `DataTable(label, fields, rows)` is a part of the body, of `Field`s and `Row`s of
+`Cell`s. `examples/extension/src/example_extension/views.py` draws one.
 
-| Form | Written |
-| --- | --- |
-| Default | "$1,234.50", a true minus sign before the dollar |
-| `cents=False` | a figure that is scanned |
-| `plus=True` | a change signed either way |
+- `Field(kind=)` says what a column holds: `prose`, `identifier`, `numeric`, `status` or
+  `control`. The width each column leaves at comes from it, unless one says `drop=`.
+- A cell's `parts` follow its value on the line, its `lines` stand beneath, and
+  `shows="more"` keeps a part for the row's open line. `quiet(text)` is a muted note.
+- A state is `Cell.toned(words, tone)`.
+- `region={"empty": ...}` is what it says with no rows.
+- A row edited in place gives `editor=RowEditor(form, key, label=, action=, verb=)`,
+  with its values in `initial`. The form posts `next`, for the view to return to.
 
-A debt is a negative value. No extension writes a sign of its own, since the
-host holds the sign to its figure so a line never ends between them.
-
-A figure with its unit is written by `hq_sdk.ui.measured(miles, "mi", 2)`:
-"4.25 mi", "1,250 ft", "12%". The last count is how many decimals, rounded
-half away from zero; a negative count gives them only to a figure that is not
-whole. Left out, the figure is written as it came. Zero is a figure, and only
-None and the empty string are the missing mark. The sign is the host's, so
-`plus=True` signs a change and a figure that rounds to zero is never negative.
-
-An overview says what it is built from by putting
-`hq_sdk.pages.built_from(plugin.id)`, a link to the project that names the
-extension's repository, in its context as `built_from`; `page.html` draws the
-line after the page.
-
-A list declares its empty state on the view:
+**A list page** is `hq_sdk.tables.ListPageMixin` over a `TemplateView`. It names its
+`resource` and `table_columns` and draws one page of that resource's list, so a page and
+an agent read the same rows. The order, filters and search are the `ListRead`'s.
 
 | On the view | Says |
 | --- | --- |
-| `table_empty` | what an empty list means ("No vehicles yet.") |
-| `table_empty_why` | a sentence beside it |
-| `get_table_empty_remedy()` | returns an `hq_sdk.tables.Remedy`, where the page's lead action is not what fills it |
+| `row(item)` | what only the page adds of a row |
+| `records(queryset)` | the page's records in one query, for rows drawn from their record. A page that draws every row so sets `draws_records` |
+| `scope()` | the values of a filter it reads within |
+| `table_empty`, `table_empty_why` | what an empty list means |
+| `get_table_empty_remedy()` | a `Remedy`, where the page's lead action is not what fills it |
 
-HQ draws the one empty state, and the "nothing matches" state of a filtered
-list, from those.
+### A form and its write
 
-A table keeps its headings visible through long result sets with sticky
-cells, and stays the one semantic and interactive source.
+Every write from a page goes through `hq_sdk.writes`, as the signed-in person and under
+the form's retry key, so a form sent twice acts once:
+
+| Page | Use |
+| --- | --- |
+| Posts a form | `CapabilityCommandMixin` with Django's `FormView`, naming the command it `submits` |
+| Creates or edits a record | `CommandFormPage` over a `CreateView` or an `UpdateView` |
+| A control with no page of its own | the route `CommandPress.as_view(submits=..., success_url_name=...)` |
+
+- A `CommandFormPage` derives its form from the command it `creates` or `updates`, so it
+  names no `form_class`. It names `result_key` and `identity_attr` (how the answer nests
+  the record, and the field its commands target it by), `listed_route` for Cancel, and
+  `field_order`. A single-row record is one `UpdateView` naming one command as both.
+- A form is drawn with `hq_sdk.pages.Form(form, verb)`. `cancel` is the way back.
+- What a write did is its answer's `message`, which HQ shows on the next page. A refusal
+  is drawn on the form, each detail beside its field.
+- A field left blank clears what the form was drawn holding. One drawn blank is left out
+  of the call.
+- A form beside another on its page takes its fields from its command:
+  `hq_sdk.forms.command_fields(Command, *names)`.
+- A form field may set `wide = True` for a row of its own, `change_effect` for what
+  changing it causes, and `confirms = True` for the callout a submission is confirmed
+  in.
+
+### Row rules
+
+A rule one row must keep on its own is a `hq_sdk.rules.Rule` in the model's
+`Meta.constraints`, never a refusal in its service. The database refuses a row that
+breaks it, whoever wrote it, and forms and commands say its `violation_error_message`
+beside its field.
+
+- `has_text(field, name, message)` holds a text to a character besides spaces, and
+  `one_of(field, choices, name)` a column to its `models.Choices`.
+- What no two rows may share is a `UniqueRule`, or a plain `UniqueConstraint` where no
+  person reads its refusal.
+- A model whose records a call may change is a `hq_sdk.timestamps.UpdatedModel`, or a
+  `TimestampedModel` where it also says when it was made. `updated_at` moves with any
+  field a person sets, so a field only a sync writes is `editable=False` and saved by
+  name (`update_fields`).
+
+### Testing a page
+
+A test reads a page through the markup reader in `hq_sdk.testing` (`text`, `links`,
+`select`, `within` and the rest), and compares with the words it composed
+(`f"Due in {span(days)}"`) through `plain`, which reads the host's no-break spaces as
+spaces. It never writes the host's words or markup out. A post without its page opened
+first sends `form_keyed(data)`.
 
 ## Outbound work
 
-A request never waits on anything outside the process. While one is served, HQ
-refuses every connection, name lookup, subprocess and sleep, whichever library
-makes it. So a view or capability handler that calls a provider raises
-`OutboundInRequest` before the call leaves
-([Architecture](Architecture.md#what-a-request-waits-on)). Work that holds the
-write lock is refused the same way, a job included: ask first, then open the
-transaction.
-
-An extension does not start threads or poll to get round that. It declares the work, and HQ runs it:
+A request never waits on anything outside the process: a view or handler that calls a
+provider raises `OutboundInRequest` before the call leaves, and so does work that holds
+the write lock ([Architecture](Architecture.md#what-a-request-waits-on)). An extension
+declares the work, and HQ runs it on a job:
 
 ```python
-from hq_sdk.outbound import Failed, OutboundWork, ask
+from hq_sdk.outbound import Failed, OutboundWork
+
+from . import registry
+from .capabilities import NOTE
+from .models import Note
 
 
 def look_up(progress, *, subject, principal):
     progress("Asking the registry.")
-    listed = registry.read(subject)  # the network call
+    listed = registry.read(subject)  # The network call.
     if listed is None:
         raise Failed("The registry lists nothing for this note.")
     Note.objects.filter(slug=subject).update(listed=listed)
@@ -1154,10 +681,10 @@ def look_up(progress, *, subject, principal):
     return {"seen": len(listed)}
 
 
-def outbound_work():
+def work():
     return (
         OutboundWork(
-            "notes.lookup",
+            "notes.lookup.run",
             "Look up a note",
             "Ask the registry what it lists for one note.",
             "notes.write",
@@ -1168,194 +695,112 @@ def outbound_work():
     )
 ```
 
-`"Look up a note"` is the work's `label`, what its job, audit entry and
-command are called; `verb` is what its button and toasts say, and defaults to
-the label. `ask()` takes no words of its own.
-
-`PluginIntegration(outbound=outbound_work)` is the one declaration. HQ derives
-the rest:
+HQ derives the rest from that one declaration:
 
 | Derived | What it is |
 | --- | --- |
-| The job | `run` is called on a job's own thread, where reaching out is allowed. One job of a name is live at a time, held by the database, so a second press or caller starts nothing. |
-| The capability | `notes.lookup`, with the subject as its target. The API, MCP, the command center and `hq_call` ask through it with the same authorization, approval policy and denial record as any command, and are answered at once with the job's id. `hq_call` then waits for the work and says how it ended, because nothing there outlives the command. |
-| The route | The control posts to `jobs:ask`, and while the job is live its page asks for it again as jobs change. The extension has no URL, view or script for either. |
-| The control | `ask("notes.lookup", note.slug)` is the shared Ask (`partials/_ask.html`), in the work's own words, standing as the stored job does: live work is followed, failed work says why until asked for again. It may stand among a page's actions. One query. |
-| The audit entries | Who asked, how it ended, how long it took, and the `seen`, `created`, `updated` and `skipped` counts the work returns. |
+| The job | `run` on a thread of its own, where reaching out is allowed. One job of a name is live at a time, so a second press starts nothing |
+| The capability | `notes.lookup.run`, authorized, held and audited as any command, and answered at once with the job's id |
+| The control | `ask("notes.lookup.run", note.slug, refresh="#note-listing")` (`hq_sdk.outbound`), in the work's own words. It stands in `get_page_actions` or a `Section`'s `presses`, follows live work, and says why failed work failed. `refresh` names the part of the page the result shows in |
+| The audit entries | who asked, how it ended, and the `seen`, `created`, `updated` and `skipped` counts the work returns |
 
-The page shows what is stored and puts the control beside it:
+**On a cadence.** Work about no one record may say `every=timedelta(days=1)`. HQ starts
+it once that long has passed since it last succeeded, and an hour after a failure. Its
+button says Refresh, so it declares no `verb`. Work only HQ starts says `offered=False`
+beside its `every`: no capability or control offers it. An extension starts no thread
+and ships no systemd unit.
 
-```python
-context["lookup"] = ask("notes.lookup", note.slug, refresh="#note-listing")
-```
+**What the work keeps to:**
 
-```django
-{% include "partials/_ask.html" with ask=lookup %}
-```
+- **Store, then say.** It writes its result where the page reads it, and ends with a
+  sentence (`progress(..., force=True)`). A failure the operator can act on is
+  `Failed("...")`, shown where the work was asked for. Any other exception is a fault,
+  and its traceback is in HQ's log.
+- **Refuse from what HQ holds.** `needs` are the work's `Need`s, asked where a control
+  is drawn and before a job is recorded. They read the database and nothing else.
+- **One at a time is the duplicate guard.** Work that costs money relies on it. Two
+  things that may run together are two names.
+- **Another service's JSON** is read with `OutsideService(name, error).ask(url)`. No
+  answer, one past its limit or one that is not JSON raises that error.
 
-`refresh` names the part of the page the result shows in, fetched again when
-the work ends; without one the page loads again.
-
-Work that is not about one record can run on a cadence. Declared with
-`every=timedelta(days=1)`, it is done by the host once that long has passed
-since it last succeeded: HQ starts each piece as its cadence comes round, as
-its own job, recorded against HQ's scheduler. A failed attempt is not a
-success, so it is started again an hour after it ended. Such work keeps a
-reading current, so its button says Refresh, as every read again does, and it
-declares no `verb`.
-
-Work only HQ starts is declared with `offered=False`: no capability,
-control or route offers it, so its `effect` and `required_capability` go
-unread, and it is refused unless it says what starts it: an `every`, the
-readings it `reads` or `due_at_start`. The host declares its own background work this way, and only that
-work is what a host unit may ask for by name.
-
-An extension ships no systemd unit for this, and the host removes any
-`severino-hq-*` unit it did not ship.
-
-Three rules keep the work honest:
-
-- **Store, then say.** The work writes its result where the page reads it and
-  ends with a sentence (`progress(..., force=True)`), which the control shows
-  when done. A failure the operator can act on is `Failed("...")`: the sentence
-  is shown where the work was asked for and nothing stored is touched. Any
-  other exception is a fault: the job says its kind, and its traceback is in
-  HQ's log alone.
-- **Refuse from what HQ holds.** `refuse(subject)` returns why the work cannot
-  be asked for now, or `""`. Every control for the work is drawn unusable with
-  that reason: its `ask`, and any link HQ offers to its command (a connection's
-  row, a topology node, a remedy). So a page draws nothing of its own for it.
-  An ask is refused with that reason before a job is recorded. `refuse` runs
-  inside requests, once per subject in each, so it reads the database and
-  nothing else.
-- **One at a time is the duplicate guard.** Work that costs money or is not
-  idempotent at the provider relies on the one-live-job rule, not a check of
-  its own. A name is the unit: declare two names for two things that may run
-  together.
-
-A management command a timer runs calls `run_now("notes.lookup",
-principal=...)`: the same job row, rule and audit entry, run to its end on the
-calling thread. It is refused inside a request.
-
-The work reads another service's JSON by asking an `OutsideService`, built from
-the service's name and the error the work raises. An answer that never came,
-runs past the `limit` or is not JSON is that error, in the same words for every
-service, and the status is the work's own to judge.
-
-The SDK exports nothing that enters one of HQ's declared outbound exceptions or
-leaves the request, and a test holds that. A credential the work uses is still
-read by the web process; a job changes when the call is made, not who holds the
-credential.
-
-In an extension's tests, two helpers hold the rule. `example_hq_plugin` and
-`hq/platform/application/tests/test_outbound_work.py` show both.
-
-| Helper | What it does |
-| --- | --- |
-| `hq_sdk.testing.held_jobs` | records each job a request starts, and holds its work until the test calls `run()` |
-| `hq_sdk.testing.reaches_out()` | called from a network double, makes the double subject to the rule, so a test that drives a view proves the view answered without reaching out |
+A management command runs the work to its end with
+`run_now("notes.lookup.run", note.slug, principal=cli_principal())`. In a test,
+`hq_sdk.testing.held_jobs` holds each job a request starts until the test runs it, and
+`reaches_out()`, called from a network double, makes the double keep the rule.
 
 ## Derived reads
 
-What an extension contributes to a page many domains share is derived once per
-change, by the host. HQ asks `dashboard`, `overview` and each calendar
-source's `events` through a derivation of its own,
-`extension.<plugin id>.<provider>`, and its finding rules through
-`findings.<plugin id>`, for each set of capabilities a reader holds
-([Architecture](Architecture.md#derived-once-per-change)).
+HQ keeps what `dashboard`, `overview` and each calendar source answer until a table the
+provider read is written, and derives it again after. Finding rules are kept the same
+way, once for every reader who holds the same
+([Architecture](Architecture.md#derived-once-per-change)). An extension invalidates
+nothing, and keeps three rules so what is stored is true:
 
-The answer is kept until a table the provider was seen to read is written.
-Every request in between is answered from what is stored. After a write, the
-answer is derived again before the next request asks.
+- **Answer from rows, the clock and the demo switch.** HQ counts every write to a table.
+  It cannot see a module-level cache, a file, the environment or the signed-in person.
+- **Return a value that pickles and compares equal.** Dataclasses, dicts, tuples, dates
+  and decimals do. A lambda, a generator or a lazy queryset does not, and such an answer
+  is derived on every request.
+- **Read the clock through `hq_sdk.reads`.** `today()` holds the answer until local
+  midnight, and `reached(moment)` until that moment. An age is drawn through
+  `hq_sdk.ui.when`, worded afresh each time. HQ cannot see `timezone.now()` or
+  `date.today()`, whose answer stands until a write.
 
-An extension does nothing to be kept, and keeps three rules so what is stored
-is true:
+The plugin check holds each provider to them over the records its [demo](#demo-data)
+plants.
 
-- **Answer from rows, the clock and the demo switch.** HQ sees the tables a
-  provider reads and counts every write to them. It cannot see a module-level
-  cache, a file, the environment or the signed-in person, so an answer that
-  depends on one of those is served to a request it is wrong for.
-- **Return a value that pickles and compares equal.** Dataclasses, dicts,
-  tuples, dates and decimals do; a lambda, a generator held in the value, an
-  open file or a lazy queryset does not. An answer that cannot be kept is
-  derived on every request, and the log says so.
-- **Read the clock through `hq_sdk.reads`.** `today()` is the local day and
-  holds the answer until local midnight; `reached(moment)` says whether a
-  moment has come and holds the answer until it. An age is drawn through
-  `hq_sdk.ui.when` or `when_day`, worded afresh each time the answer is read
-  back. A window of days is `today()` and `day_span`. HQ cannot see Django's
-  clock read directly (`timezone.now()`, `localdate()`) or `date.today()`, whose
-  answer stands until a write.
-
-The plugin check holds an extension to them, over the records its `demo_seed`
-plants, so the demo holds a record behind each provider: it names every
-provider not answered from what is stored, or derived again within a minute
-because it words an age as text. It asks each calendar source for the year
-around today, whose event ids are its own and whose rows are read together,
-never one statement for each. The package's own suite repeats none of it.
-
-`hq_sdk.reads` is for an extension's own pages. `read_once` shares one read
-among the functions assembling a page. `derivation` keeps a fact of the
-extension's own across requests, by the same rules:
+A fact of the extension's own is kept across requests by the same rules, and `read_once`
+shares a read within one page:
 
 ```python
 from hq_sdk.reads import derivation, today
 
+from .models import Note
 
-@derivation("example.overview", reads=("example.Session", "example.Goal"))
-def overview():
-    return _summarize(as_of=today())
+
+@derivation("notes.due", reads=("example_notes.Note",))
+def due():
+    return Note.objects.filter(review_on__lte=today()).count()
 ```
 
-HQ counts writes to every model table in the writing transaction, an
-extension's included, so nothing is invalidated by hand and nothing is served
-older than its rows. Asking `today` or `reached`
-also derives the answer again when one of them would change. An extension keeps
-no process-level cache, `cache.set` or timestamp table beside this; the
-extension check refuses `django.core.cache` in its source.
-
-A test of an answer that turns on the day holds the clock those reads ask with
-`with hq_sdk.testing.frozen(moment) as clock:`, which holds the derived
-cache's expiry too, and moves only when `clock.shift(by)` says that much time
-passed. Patching `timezone.now` misses it.
+A test of an answer that turns on the day holds the clock with
+`with hq_sdk.testing.frozen(moment) as clock:`, and moves it with `clock.shift(by)`.
+Patching `timezone.now` misses it.
 
 ### How old a reading may get
 
-A kind of reading has one `ReadCadence`: how often it is read (`every`) and
-how old it may get before it is out of date (`stale_after`). The host declares
-its own kinds; an extension declares its kinds in `PluginIntegration.cadences`,
-each kind with the function that answers its cadence, and keeps no staleness
-constant of its own. Every surface judges a
-reading with `hq_sdk.reads.freshness(kind, observed_at)`: current, due once
-`every` has passed, stale once `stale_after` has, or never read. A connection
-instance's `kind` is judged the same way on the Connections page.
+A kind of reading has one `ReadCadence`: how often it is read (`every`) and how old it
+may get (`stale_after`). An extension declares its kinds in
+`PluginIntegration.cadences`, each with the function that answers its cadence:
 
 ```python
-def readings() -> ReadCadence:
+from datetime import timedelta
+
+from hq_sdk.reads import ReadCadence
+
+
+def readings():
     return ReadCadence(timedelta(days=1), timedelta(days=4))
 
 
 def cadences():
     return {"example.readings": readings}
-
-
-reading = freshness("example.readings", latest)
 ```
 
-A kind's function is called only as that kind is judged, so a cadence may
-follow a setting a person changes, and no other kind's judgment reads it.
-Composition refuses a kind the host declares, a kind two extensions declare,
-and an answer that is not a `ReadCadence`.
+`hq_sdk.reads.freshness(kind, observed_at)` answers current, due once `every` has
+passed, stale once `stale_after` has, or never read. A connection instance's `kind` is
+judged the same way. Composition refuses a kind the host or another extension declares.
 
 ## References
 
-A record names a thing in HQ one way, whoever owns either end. A reference is
-the text `kind:identity`: `machine:lab-1`, `zone:example.com`, `asset:<slug>`,
-`project:<slug>`, `expense:<id>`, a certificate by its registry kind and key, or
-a row of a model by that model's label and key. `hq_sdk.references` is the
-whole surface:
+A record names a thing in HQ one way, whoever owns either end: the text `kind:identity`,
+such as `machine:lab-1`, `zone:example.com`, `asset:<slug>` or `project:<slug>`, or a
+row of a model by that model's label and key.
 
 ```python
+from django.db import models
+from django.urls import reverse
+
 from hq_sdk.references import CERTIFICATE, Referable, ReferenceField
 
 
@@ -1363,136 +808,87 @@ class Note(models.Model):
     title = models.CharField(max_length=200)
     review_on = models.DateField()
     # What the note is about, and what it was called when this was saved.
-    about = ReferenceField(
-        kinds=("asset", "zone", CERTIFICATE),
-        heading="Notes",
-        shows=("title", "review_on"),
-        note="review_note",
-    )
+    about = ReferenceField(kinds=("asset", "zone", CERTIFICATE), heading="Notes", shows=("title", "review_on"))
     about_name = models.CharField(max_length=200, blank=True, default="")
 
     # Other records may refer to a note.
     referable = Referable(shows=("title",), requires="notes.read")
+
+    def __str__(self):
+        return self.title
+
+    def get_absolute_url(self):
+        return reverse("notes:detail", args=[self.pk])
 ```
 
-- **A reference is two columns.** The `ReferenceField` and a text column of the
-  same name ending `_name`. A migration sees two plain text columns. The system
-  check fails a field without its name column or its `heading`.
-- **What it may name.** `kinds` lists them; `role` takes any model that
-  declares that role; neither takes anything HQ names, less the kinds in `but`.
-- **Being referred to.** A model with `referable = Referable(...)` and a
-  `get_absolute_url` is a kind of its own, named by its model label. `requires`
-  is the capability a viewer needs before a row is named to them: without it
-  the picker does not offer the kind and a page shows nothing for the
-  reference. `role` lets a host field take the model without naming it. `note`
-  names an attribute that tells two rows of one name apart, said beside the
-  name in a form's choices only where another row shares it.
-- **Showing one.** `reference_of(note, "about", principal=reader)` is a fact's
-  value. A reference that names nothing is its stored name as plain text,
-  never an error.
-- **Both ends.** The note's page (`RecordPageMixin.closing`) lists every row
-  of every installed model that names it, each under its field's `heading`, in
-  one statement. `shows` are the columns a line is built from: its link is
-  `str(row)` to `row.get_absolute_url()`, and `note` an attribute that says a
-  few words beside it.
-- **Writing one.** A save through `full_clean` stores the name and
-  refuses a new reference that names nothing. A sync that copies records in
-  stores what `as_stored(text)` answers, which keeps one that names nothing.
-- **Naming a row in Python.** `reference_to(row)` is the reference to a row
-  of a model that declares `referable`, what a finding is `about`.
-- **Events about a row.** `Referable(in_feeds=...)` reads each event of a
-  subscribed calendar and answers the identity of the row it is about, or ""
-  ([Subscribed calendars](#subscribed-calendars)).
-- **Reporting one that names nothing.** Declare
-  `links_to_nothing("notes-link-to-nothing", Note)` among the domain's finding
-  rules: one finding per row, told to its reader, and about the row where its
-  model declares `referable`, so the row's page draws it.
-
-A record's page is `hq_sdk.pages.RecordPageMixin`, as the host's are: it
-names the `resource` whose read opens it and the `model` its row is stored as.
-It draws what is open about the record (found by the page's own address), and
-its `body` ends with `*self.closing()`: what names it, then its latest
-changes, read from the audit log for a model `hq_sdk.audit.register_audit`
-audits.
+- **A reference is two columns:** the `ReferenceField`, and a text column of the same
+  name ending `_name`. The system check fails a field without its name column or its
+  `heading`.
+- **What it may name** is `kinds`, or any model that declares a `role`, or, with
+  neither, anything HQ names, less the kinds in `but`.
+- **Being referred to** takes `referable` and a `get_absolute_url`. `requires` is the
+  capability a viewer needs before a row is named to them. `note` names an attribute
+  that tells two rows of one name apart.
+- **Showing one:** `reference_of(note, "about", principal=reader)` is a fact's value. A
+  reference that names nothing is its stored name as plain text.
+- **Both ends:** the page of the thing named lists every row that names it, under the
+  field's `heading`, in one query. `shows` are the columns each line is built from.
+- **Writing one:** a save through `full_clean` stores the name and refuses a new
+  reference that names nothing. A sync stores what `as_stored(text)` answers, which
+  keeps one that names nothing.
+- **Reporting one that names nothing:** put
+  `links_to_nothing("notes-link-to-nothing", Note)` among the finding rules.
 
 ## Calendar sources
 
-Every domain can put what it holds on HQ's calendar. `calendars` returns
-`hq_sdk.calendar.CalendarSource` values; each names a stream of dated things the
-domain already holds and answers `events(first, last)` with every
-`CalendarEvent` touching those days. The calendar composes every domain's
-sources, stores none of them, and lists each in the operator's calendars,
-checked or unchecked by their own choice.
+`calendars` answers `CalendarSource`s. Each names a stream of dated things the domain
+already holds, and HQ's calendar draws them all and stores none:
 
 ```python
 from hq_sdk.calendar import CalendarEvent, CalendarSource
 
-
-def calendar_sources():
-    return (
-        CalendarSource(
-            id="notes.reviews",
-            label="Note reviews",
-            events=reviews_between,
-        ),
-    )
+from .models import Note
 
 
 def reviews_between(first, last):
     for note in Note.objects.filter(review_on__range=(first, last)):
         yield CalendarEvent(f"note:{note.pk}", f"Review {note.title}", note.review_on, url=note.get_absolute_url())
+
+
+def sources():
+    return (CalendarSource(id="notes.reviews", label="Note reviews", events=reviews_between),)
 ```
 
-A source keeps four rules:
+- **Derive, never copy.** An event links to the record it came from.
+- **One pass per window.** `events` is called once per view, so it never queries per
+  day.
+- **Say only what is true.** An event's `state` (`done`, `planned`, `missed`) is a
+  claim. A day the domain cannot speak for emits nothing.
+- **Mind the noise.** History starts unchecked (`shown=False`). A dot (`mark=True`) is
+  for what is many a day and read by color.
+- `ends` is exclusive, as in iCalendar: an all-day event over the 3rd to the 5th ends on
+  the 6th. A timed event's `starts` is an aware datetime.
 
-- **Derive, never copy.** Read what the domain holds; the calendar is a view,
-  not a store. An event links to the record it came from.
-- **One pass per window.** `events` is called once per view; a query per day is
-  a bug. Hold it with a query-count test over a short and a long window.
-- **Say only what is true.** An event's `state` (`done`, `planned`, `missed`)
-  is a claim; a day the domain cannot speak for emits nothing.
-- **Mind the noise.** History (what happened, rather than what is coming)
-  starts unchecked (`shown=False`), as does any source an operator would not
-  want on the month until asked, such as a course's sessions; a dot
-  (`mark=True`) is for what is many a day and read by color.
-
-`ends` is exclusive, as in iCalendar: an all-day event over the 3rd to the 5th
-ends on the 6th. A timed event's `starts` is an aware datetime. An event with
-no title is named by its `detail`, else "Untitled"; one whose range or state
-the calendar cannot draw raises where it is built under strict printing, and on
-a served page is logged and drawn at its start. `slot` keeps a
-color the domain's charts already use; otherwise the calendar deals one.
-
-The calendar page is the host's. An extension may place a host page in its own
-navigation group by naming its route, `NavigationItem("calendar:month", 11,
-"Notes")`; where none does, the host lists it in its own place.
+An extension may place the calendar page in its own navigation group:
+`NavigationItem("calendar:month", 11, "Notes")`.
 
 ### Subscribed calendars
 
-An operator subscribes HQ to any iCalendar feed (a school's, a work calendar,
-a team's schedule) by its address. The host fetches, parses, stores and links
-the events; an extension never does, and reads them as it reads any other
-source.
+An operator subscribes HQ to an iCalendar feed (a school's, a team's schedule) by its
+address. The controller fetches and parses it every hour, HQ stores its events as
+`FeedEvent` rows, and each subscription is one more source on the calendar. An extension
+never fetches one.
 
-| Piece | Where |
-| --- | --- |
-| The subscription: a name, its address sealed | a `calendar.subscription` record (`provider_adapters/calendar.py`), its one `SealedSecret` slot `calendar:address` |
-| Its commands | `calendar.subscription.create`, `.update` (the name), `.refresh`, `.delete` (`hq/domains/calendars/feeds.py`) |
-| The read | the `calendar.feed` reading (`observations/calendar.py`), taken by the controller (`controller/providers/calendar_feeds.go`) on its clock (`every`, an hour) or on Refresh |
-| What the controller is told | `calendar_feeds` in the plan its pass begins with: each subscription's key and its address still sealed (`feeds.plan`) |
-| The events | `FeedEvent` rows, written from each stored reading (`feeds.swept`, the calendar section's `swept`) |
-| On the calendar | one source per subscription, `calendar.<key>`, on My Calendar and the agenda (the `calendar` resource's list, which takes `source` to read one, and names each event's `id`) |
-| Its page | `calendar:feed`: when the feed was last read, why the last read failed, the events ahead, and Refresh, Rename and Remove |
-| What an event is about | `FeedEvent.about`, a reference a referable kind's `in_feeds` names, listed on that row's page under "On the calendar" |
-| A demo's calendar | `plant_calendar(name, events)`, a subscription with no address and its events |
-
-**Linking an event to a record.** A referable kind declares `in_feeds`, a
-function from a `hq_sdk.calendar.SubscribedEvent` (the calendar's name and the
-event's title, location, link and UID, all the feed's own text) to the
-identity of the row it is about, or "":
+**Linking an event to a record.** A referable kind declares `in_feeds`, a function from
+a `SubscribedEvent` (the calendar's name and the event's title, location, link and UID)
+to the identity of the row it is about, or "":
 
 ```python
-from hq_sdk.calendar import SubscribedEvent, events_about
+import re
+
+from django.db import models
+
+from hq_sdk.calendar import SubscribedEvent
 from hq_sdk.references import Referable
 
 CODE = re.compile(r"\[([A-Z]+-\d+)\]")
@@ -1508,89 +904,39 @@ class Course(models.Model):
     referable = Referable(key="slug", in_feeds=course_of)
 ```
 
-Each read stores, on each event, the reference to the row the first kind (in
-the order of their kinds) names that exists, with its name; an identity no
-row has links nothing, and the next read links it once the row exists. The
-function runs on text a stranger wrote, so it only reads it: it answers an
-identity, and the host checks that against the kind's rows. The course's
-page (`closing`) then lists its events under "On the calendar", each to its
-day. `events_about(courses)` reads the events of
-many rows in one query, so a page or finding over every course costs the same
-as one: it answers each row with its events from today on as `CalendarEvent`s,
-nearest first, every row a key. An extension that draws those events as a
-source of its own declares it `shown=False`, so they are on the month only
-once the operator checks it.
+- The function runs on text a stranger wrote, so it only reads it. HQ checks the
+  identity against the kind's rows; one no row has links nothing until the row exists.
+- The record's page lists its events under "On the calendar".
+- `events_about(courses)` answers the events of many rows from today on, in one query.
+  An extension that draws them as a source of its own declares it `shown=False`.
+- A demo plants a calendar with `plant_calendar(name, events)`, inside `seeded_by_hand`.
+  It has no address, so nothing is fetched.
 
-**A demo's calendar.** An extension's demo plants a subscribed calendar with
-`plant_calendar(name, events)`, inside `seeded_by_hand` as its other records
-are: a `calendar.subscription` record, and each `CalendarEvent` stored as a
-read stores it (its `id` the UID, its `detail` the location), linked by every
-kind's `in_feeds`. It seals no address, so the controller is told of no feed
-to fetch. Its events are synthetic, from invented codes and titles.
+**Security:**
 
-**Parsing** runs on the side that fetches, in the controller, with
-[emersion/go-ical](https://github.com/emersion/go-ical), the parser go-webdav's
-CalDAV client uses, and its recurrence sets (teambition/rrule-go): a repeating
-event is expanded to its occurrences, less its `EXDATE`s, with each
-`RECURRENCE-ID` replacing the occurrence it moves. A zoned time is sent in
-UTC, a floating one with no zone (HQ reads it in its own), and a day as a
-day. A cancelled event, one with no UID and one with no start are left out.
-Each record carries the subscription's key, the UID and, for an occurrence,
-when it starts, which together key a `FeedEvent`.
-
-**Security.**
-
-- **Who adds one.** A principal holding `write_calendar` and
-  `manage_infrastructure`, since adding one makes the controller reach out;
-  renaming takes `write_calendar`, removing `delete_calendar`, and Refresh
-  `read_calendar` and `manage_infrastructure`, as every Refresh does. An agent
-  acting for a person holds no more than that person.
-- **Where the address lives.** A feed's address carries its token in its
-  query, which a declared connection refuses, so it is a secret: sealed to the
-  controller as it arrives (`set_secret`), never stored in the clear, never
-  shown again, and kept out of every answer and audit row. HQ refuses the
-  command without the controller's sealing key. Only the controller opens it,
-  and the mask strikes it from every log and report; a refusal names what
-  failed, never the address. The generic resource writer cannot make a
-  subscription (`withheld`), so none exists without its address.
-- **What a feed can reach.** The controller fetches an https address alone
-  (`webcal` is taken as the https it stands for), follows at most three
-  redirects, each https, and dials only public addresses: the check is on the
-  address dialed, after the name resolves, so neither a name pointing inward
-  nor a redirect reaches the host, the LAN or the tailnet.
-- **What a hostile feed can do.** Fill its own calendar, within bounds: a feed
-  past 8 MB is refused, a repeating event yields at most 400 occurrences, one
-  read keeps at most 1,000 events of a feed (the nearest first,
-  `CalendarFeedEvents`), and each field is cut to its record's length. HQ
-  holds 20 subscriptions at most. Nothing in a feed runs: an event is a title,
-  times, a location and a link, and a link that is not http(s) is dropped, in
-  the controller and again through `web_url`. A feed that fails, or answers
-  with no calendar, is refused on its own; the others are read, and its last
-  events stand.
-- **Retention.** A read writes a feed's events as it lists them. An event it
-  no longer lists goes, unless it has ended, which stays 400 days past its
-  end, so a feed that lists only a recent window (an LMS keeps 30 days back)
-  leaves its past on the calendar. Removing a subscription removes its
-  address and its events with it.
-
-**Trying one before production.** No server but production runs the
-controller ([Development](Development.md)). The controller's half is proven
-by its tests against a fixture feed (`testdata/calendar/feed.ics`), its fetch
-by a test that a loopback address and every private range are refused. A
-scratch server started with `SEVERINO_SEAL_PUBLIC_KEY_FILE` set to the test
-key in `controller/runtime/testdata/seal/` and `--runner`, which serves the
-bridge, seals a subscription to that key; the controller's reader, run against
-that bridge with the test seed and the fixture feed in place of the network,
-takes the plan, opens the address and sends its reading back as a sweep,
-which the scratch server stores as events.
+- Adding one takes `write_calendar` and `manage_infrastructure`, since it makes the
+  controller reach out.
+- A feed's address carries its token, so it is a secret: sealed to the controller as it
+  arrives, never stored in the clear and never shown again. A refusal names what failed,
+  never the address.
+- The controller fetches https alone, follows at most three redirects, and dials only
+  public addresses, checked after the name resolves. No feed reaches the host, the LAN
+  or the tailnet.
+- A hostile feed can only fill its own calendar, within bounds: 8 MB, 400 occurrences of
+  one repeating event, 1,000 events, and 20 subscriptions. A link that is not http(s) is
+  dropped.
+- An event the feed no longer lists goes, unless it has ended, which stays 400 days.
+  Removing a subscription removes its address and its events.
 
 ## Private fields
 
-A field that holds what a stranger must not read (an amount, a name, an
-address, someone's own words) says so where the model declares it, with the
-kind of stand-in it takes:
+A field that holds what a stranger must not read (an amount, a name, an address,
+someone's own words) says so where the model declares it, with the kind of stand-in it
+takes:
 
 ```python
+from django.db import models
+
 from hq_sdk.demo import AMOUNT, IDENTIFIER, NAME, private, scaled
 
 
@@ -1601,88 +947,40 @@ class Account(models.Model):
     limit = private(models.DecimalField(max_digits=16, decimal_places=2), scaled("balance"))
 ```
 
-Nothing else is written. In a browser whose Demo data switch is on, the
-attribute itself is the stand-in, the same one each time for that record, so
-every page, table, finding and chart that reads `account.name` shows it. The
-API, an agent and every other browser read the stored value. `scaled` keeps an
-amount in proportion to another, on the record or on one it belongs to
-(`scaled("account.balance")` on a daily reading), so a chart ends at the
-figure beside it. An empty value stays empty. The field of a declared shape
-says it the same way (`private(Field(default=""), NAME)`), and the function
-that loads its records passes them through `as_shown`.
+In a browser whose Demo data switch is on, the attribute is the stand-in, the same each
+time for that record, on every page. The API, an agent and every other browser read the
+stored value. `scaled` keeps an amount in proportion to another, on the record or on one
+it belongs to (`scaled("account.balance")`). Whether something is connected, overdue or
+failing is a fact, and so is a date: neither is private.
 
-Whether something is connected, overdue or failing is a fact, never private,
-and so is a date: beside a stand-in's name it gives nothing away, and a moved
-one would contradict the countdown next to it. A fact worked out from a private
-field is asked within `stored_values`, which also wraps a function.
-
-- **A stand-in is never stored.** A command runs on the stored values, and an
-  edit of a record that holds a private one is refused while demo data is on,
-  since its form would show the real value or send the stand-in back. HQ's
-  database refuses any other write while stand-ins are shown; work that writes
-  outside a command runs in `stored_values`.
-- **Read it off the record.** `values_list("name")`, `Sum("balance")` and any
-  other query that answers with a private column alone has no record to stand
-  in for, so it raises `RawPrivateRead` in a demo. Add amounts up in Python.
-- **What is derived from one varies by itself.** `derivation` keeps a demo's
-  answer apart from the real one.
-- **The audit log reads the same declaration.** A record's history keeps its
-  real words outside a demo, and in one hides only the private fields.
-- **One walk holds it.** A test plants a value in every private field of every
-  installed model and reads each page of the example homelab in a demo, so an
-  extension's demo data is all its pages need
-  (`hq/platform/application/tests/test_private_fields.py`).
+- **A stand-in is never stored.** An edit of a record that holds a private field is
+  refused while demo data is on, and so is any other write. Work that writes outside a
+  command runs in `stored_values`, as does a fact worked out from a private field.
+- **Read it off the record.** `values_list("name")` or `Sum("balance")` raises
+  `RawPrivateRead` in a demo. Add amounts up in Python.
+- **A declared shape** says it the same way (`private(Field(default=""), NAME)`), and
+  the function that loads its records passes them through `as_shown`.
+- **One walk holds it** (`hq/platform/application/tests/test_private_fields.py`): it
+  plants a value in every private field and reads every page, over the extension's demo
+  data.
 
 ## Demo data
 
-An extension's pages are worth looking at only with records in them, so it
-ships a demo the host's showcase and standard data sets write beside the
-example homelab (`hq/platform/core/seeds.py`). A composed `mise run dev:scratch
---seed showcase`, `mise run dev:look --composed` and the layout gate then draw
-its pages with data, its record pages included.
+An extension ships a demo, which HQ's example data sets write beside the example
+homelab. A composed `mise run dev`, `mise run dev:look --composed` and the layout gate
+then draw its pages with records in them. `examples/extension` declares a small one.
 
-```python
-from hq_sdk.plugin import PluginIntegration
+`demo_seed(owner)` writes the records, owned by the operator the set signs up.
+`demo_pages()` answers the address of a record's page of each kind it writes, which the
+page walk and `dev:look all` then read. A demo is code, never a Django fixture:
 
+- **Dates sit relative to today,** so a page that reads the last weeks still shows them.
+- **Keys are fixed,** a slug or a `uuid5`, since each gate writes the set into a
+  database of its own and must meet the same pages.
+- **It writes through the domain's own models.**
+- **An audited record is written inside `hq_sdk.audit.seeded_by_hand(path, at=...)`,**
+  so its event reads as the owner's, at that page and moment.
 
-def integration():
-    from . import demo
-
-    return PluginIntegration(demo_seed=demo.plant, demo_pages=demo.pages)
-```
-
-`demo_seed(owner)` writes the records, owned by the operator the set signs
-up. `demo_pages()` names, by address, a record's page of each kind it writes:
-the layout gate and dev:look's `all` read them beside the host's own, and the
-host's page walk, which an extension's CI runs over its pages
-(`installed_pages`), holds each to answering. They are declared because which records stand for a
-kind (two kinds of record may share one page) is the domain's to say.
-`examples/extension` is a small one.
-
-A demo is code, not a Django fixture (`loaddata` and an app's `fixtures/`):
-
-- **Dates sit relative to today.** A fixture's dates are fixed and go stale,
-  and a page that reads the last weeks shows nothing a month later.
-- **Keys are fixed.** The gate and dev:look each write the set into a
-  database of their own and must meet the same pages. So a record a page names
-  is keyed by a constant (a slug, a `uuid5`), never `uuid4` or an
-  autoincrement.
-- **It writes through the domain's own models,** so a page reads the demo as
-  it reads an import, and a migration that breaks it fails the extension's own
-  suite.
-- **Its events read as use did.** A demo runs outside every door, so a record
-  its extension audits is refused unless it is written inside
-  `hq_sdk.audit.seeded_by_hand(path, at=...)`. The event is then the set's
-  owner's, in the browser, one request for the page at `path`, at the moment
-  `at`, as each of the example homelab's events is. Outside a demo being
-  written it is refused, since writing an event as somebody at a past moment
-  is a seed's power alone.
-
-Two rules keep a demo out of real data, both in `seeds.plant`, which every set
-is written through:
-
-- A set is written only into a database that holds no record of the host's
-  domains, so it never merges into one in use.
-- An extension's demo is written only by a development process (`DEBUG` on) or
-  a test run or gate's own database. A production process refuses it, before
-  anything is written, even on a new database.
+A set is written only into a database that holds no record of the host's domains, and an
+extension's demo only by a development process or a gate's own run, never in production
+(`plant` in `hq/platform/core/seeds.py`).

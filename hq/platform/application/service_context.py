@@ -48,6 +48,7 @@ lazy from .path_model import ANSWERS, CONTAINERS, Hop, Route
 lazy from .reach import network_of
 lazy from .records.timeline import record_timeline, row_timeline
 lazy from .request.path import request_path
+lazy from .resource_context import untold_keys
 lazy from .run_reads import work_item
 lazy from .security import Principal
 lazy from .service_facets import CERTIFICATE_FACET, RUNTIME_FACET
@@ -162,10 +163,12 @@ def change_table(
     runs: Iterable[WorkRun], *beside: tuple[_Cells, _Cells], principal: Principal, evidence: bool = True
 ) -> DataTable:
     """Changes to several records, each led by its record, then the work
-    ``beside`` them that is no run, each its lead and its ``work_cells``.
+    ``beside`` them that is no run, each its lead and its ``work_cells``, less
+    the changes to a record ``principal`` is told of nowhere.
     Without its ``evidence``, a change says it on its run's page alone."""
 
-    leads = (Field("Record", kind="identifier"), "Change")
+    leads, untold = (Field("Record", kind="identifier"), "Change"), untold_keys(principal)
+    runs = [run for run in runs if run.resource not in untold]
     return _work_table(leads, _change_lead, runs, *beside, principal=principal, result_in_state=True, evidence=evidence)
 
 
@@ -427,21 +430,21 @@ def _repository_detail(repo) -> tuple[str | Listed[str], ...]:
     return lines(*parts)
 
 
-def walked(service, route: Route, held: Collection[str] = (), *, here: str = "") -> Route:
+def walked(service, route: Route, held: Collection[str] = (), *, edits: bool = False) -> Route:
     """``route`` as the page about the name draws it: each stop with what it was
     last read doing, by its declaration or the reading that covers it, where
-    that was read, and with ``here`` its edit, which returns there. A record
+    that was read, and with ``edits`` its edit. A record
     whose page this is (``held``, by address) leads nowhere else, and its row holds its presses."""
 
     claims = {claim.url: claim for claim in service.claims}
-    stops = (_stop(route.hops, index, claims, here) for index in range(len(route.hops)))
+    stops = (_stop(route.hops, index, claims, edits) for index in range(len(route.hops)))
     return replace(
         route,
         hops=tuple(replace(hop, link=None, presses=()) if hop.link and hop.link.url in held else hop for hop in stops),
     )
 
 
-def _stop(hops: tuple[Hop, ...], index: int, claims: Mapping[str, Claim], here: str) -> Hop:
+def _stop(hops: tuple[Hop, ...], index: int, claims: Mapping[str, Claim], edits: bool) -> Hop:
     hop = hops[index]
     claim = claims.get(hop.link.url) if hop.link else None
     source = hop.source or _link_source(hops, index)
@@ -458,7 +461,7 @@ def _stop(hops: tuple[Hop, ...], index: int, claims: Mapping[str, Claim], here: 
         else None
     )
     return replace(
-        hop, source=source, states=tuple(filter(None, (found, fault))), presses=_edit(claim, here) if claim else ()
+        hop, source=source, states=tuple(filter(None, (found, fault))), presses=_edit(claim) if claim and edits else ()
     )
 
 
@@ -466,12 +469,12 @@ def _claim_state(claim: Claim) -> Phrase:
     return Phrase(claim.health["label"], ResourceState(claim.health["state"]).tone)
 
 
-def _edit(claim: Claim, here: str) -> tuple[PageAction, ...]:
-    edit = claim.offered.edit_in_row(claim.resource_key, here) if here and claim.offered else None
+def _edit(claim: Claim) -> tuple[PageAction, ...]:
+    edit = claim.offered.edit_in_row(claim.resource_key) if claim.offered else None
     return (edit,) if edit else ()
 
 
-def off_the_path(service, held: Collection[str] = (), *, here: str = "") -> tuple[Fact, ...]:
+def off_the_path(service, held: Collection[str] = (), *, edits: bool = False) -> tuple[Fact, ...]:
     """Each declaration about the name no route of it meets, one ``held`` here without the way to it."""
 
     met = {
@@ -486,7 +489,7 @@ def off_the_path(service, held: Collection[str] = (), *, here: str = "") -> tupl
             kind_label(claim.kind),
             claim.within_service.label if claim.url in held else claim.within_service,
             tuple(filter(None, (claim.reading, _claim_state(claim)))),
-            press=() if claim.url in held else _edit(claim, here),
+            press=_edit(claim) if edits and claim.url not in held else (),
         )
         for claim in service.claims
         if claim.url not in met

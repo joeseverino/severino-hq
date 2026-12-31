@@ -447,7 +447,7 @@ def _listed(
     # Each item holds only what its type declares, whatever its handler built,
     # and by default only its kind's fields of that, derived only for those.
     kept = frozenset(read.fields if fields is None else typed_keys(read.item))
-    if fields is not None and (masked := kept_fields(fields, mask_paths(spec, listed=True))) is not None:
+    if (masked := _masking(spec, fields, listed=True)) is not None:
         kept &= masked
     with paging(scope), answering(read.item, kept):
         result = read.reader(**asked, **_caller(spec, principal))
@@ -502,6 +502,16 @@ def mask_paths(spec: ResourceSpec, *, listed: bool) -> tuple[str, ...]:
     return () if kind is None else field_paths(kind)
 
 
+def _masking(spec: ResourceSpec, fields: Fields | None, *, listed: bool) -> frozenset[str] | None:
+    """The top-level fields ``fields`` keeps of ``spec``'s records, None where it keeps them all: asked before
+    anything is read, so a name their type does not declare is refused by the type's own names, whatever is stored."""
+
+    if fields is None:
+        return None
+    _masked(spec, [], fields, listed=listed)
+    return kept_fields(fields, mask_paths(spec, listed=listed))
+
+
 def _masked(spec: ResourceSpec, records: list[Any], fields: Fields, *, listed: bool) -> list[dict[str, Any]]:
     if any(not isinstance(record, dict) for record in records):
         raise TypeError(f"Resource {spec.name!r} returned a record that is not an object.")
@@ -536,7 +546,7 @@ def get_resource(
         parsed: Any = TypeAdapter(spec.identifier_type).validate_json(to_json(identifier), strict=strict)
     except ValidationError as exc:
         raise InvalidResourceInput.of(name, exc.errors()) from exc
-    kept = None if fields is None else kept_fields(fields, mask_paths(spec, listed=False))
+    kept = _masking(spec, fields, listed=False)
     try:
         with answering(masked_kind(spec, listed=False), kept):
             result = spec.detail.reader(parsed, **_caller(spec, principal))

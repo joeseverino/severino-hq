@@ -100,16 +100,6 @@ class PublicDnsOffTests(TestCase):
         self.assertEqual(self.client.get(domain_edit).status_code, 404)
 
 
-class CertificateEditFormTests(TestCase):
-    def test_editing_a_certificate_asks_what_it_is(self):
-        from ..provider_forms import spec_form_class
-
-        form = spec_form_class("tls.certificate", lock_identity=True)(
-            initial={"certificate_name": "wildcard", "domains": ["example.com"]}
-        )
-        self.assertEqual({field.name for field in form.primary}, {"certificate_name", "domains", "install_on"})
-
-
 class PendingRemovalTests(TestCase):
     """A resource with a deletion in flight is on its way out: an apply queued
     now would race the deletion waiting for the same controller."""

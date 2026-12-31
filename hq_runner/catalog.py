@@ -1,7 +1,6 @@
 """What the worker's repository offers at the tip of its default branch: each
 procedure it declares, read without running any of it. The worker reads; HQ
-judges. What the scan reads and reports: docs/Architecture.md, "Scanning
-the playbooks".
+judges. What the scan reads and reports: docs/Playbooks.md, "Scanning".
 """
 
 import http

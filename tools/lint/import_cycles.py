@@ -4,7 +4,7 @@ import-linter's own contracts refuse any cycle (``acyclic_siblings``) or
 except one import at a time (``ignored_imports``), and the graph HQ starts from
 needs hundreds of exceptions to pass. So this contract, registered through
 import-linter's ``contract_types``, counts the modules in a cycle and holds
-the count to the one ``pyproject.toml`` declares, as ESLint's suppressions and
+the count to the one ``pyproject.toml`` declares, as
 import-linter's unmatched ignores hold theirs: a change that adds a module
 fails, and one that frees a module lowers the declared count with it.
 ``audit:cycle`` prints the same cycles and the imports that break them.

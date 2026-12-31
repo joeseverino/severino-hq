@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Build the production image as CI builds it, from this checkout's working tree as it stands (a base is measured with perf --base), and with --runner-tag the automation worker's image beside it; with IMAGE handing one over, only a daemon for its checks"
+#MISE description="Build the production image as CI builds it, from this checkout's working tree as it stands (a base is measured with perf --base), and with --runner-tag the automation worker's image beside it; with IMAGE set, nothing is built"
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends_post=["image:docker stop"]

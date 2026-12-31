@@ -1,0 +1,59 @@
+#!/bin/sh
+#MISE description="Say whether HEAD may be released"
+#USAGE long_about "On a pushed commit: every check GitHub ran on its pull request passed, no dependency it locks has a known vulnerability, and the deploy host is well, read only. It exits 0 when ready, 3 when nothing verified the release the host runs, and 1 otherwise."
+#MISE hide=true
+set -eu
+
+# The gate names its files to the run inside it, which does the checking.
+if [ -z "${HQ_GATE_DETAIL:-}" ]; then
+    exec uv run python -m tools.gate.verdict check-release mise run check:release
+fi
+
+# say <what>: why it is not ready, on the verdict line.
+say() {
+    echo "$1" | tee "${HQ_GATE_DETAIL}"
+}
+refuse() {
+    say "$1"
+    exit 1
+}
+
+host="${SEVERINO_HQ_DEPLOY_HOST:-}"
+[ -n "${host}" ] || refuse "SEVERINO_HQ_DEPLOY_HOST is not set: it names the deploy host's SSH destination"
+[ -z "$(git status --porcelain)" ] || refuse "uncommitted changes, which are no part of the release"
+
+head="$(gh pr view --json headRefOid --jq .headRefOid)" || refuse "GitHub shows no pull request for this branch"
+[ "${head}" = "$(git rev-parse HEAD)" ] || refuse "the pull request is at ${head}, not at HEAD: push first"
+echo "waiting for GitHub's checks on ${head}"
+# Which failed is asked once it is over, since a watch prints every check at each look.
+if ! gh pr checks --watch --fail-fast >/dev/null; then
+    failed="$(gh pr checks --json name,bucket,link --jq '.[] | select(.bucket | IN("fail", "cancel")) | .name + " " + .link' | paste -sd, -)"
+    refuse "GitHub: ${failed:-its checks could not be read}"
+fi
+# The one a merge needs reports last, so a watch that ended before it did has not seen it.
+gh pr checks --required >/dev/null || refuse "the check a merge needs has not passed"
+# CI reads the advisories only where a change moves a lock.
+mise run lint:audit || refuse "a locked dependency has a known vulnerability"
+
+# The check is built from HEAD, so the release checked is the one that checks. What runs there is handed no
+# SSH agent (-a), whatever the destination's configuration forwards.
+platform="$(ssh -a -o BatchMode=yes "${host}" uname -s -m)" || refuse "the deploy host could not be reached"
+case "${platform}" in
+    "Linux x86_64") architecture=amd64 ;;
+    "Linux aarch64") architecture=arm64 ;;
+    *) refuse "the deploy host runs ${platform}, which hq-host is not built for" ;;
+esac
+program="$(mktemp)"
+trap 'rm -f "${program}"' EXIT HUP INT TERM
+GOOS=linux GOARCH="${architecture}" CGO_ENABLED=0 go build -trimpath -o "${program}" ./controller/cmd/hq-host
+status=0
+# shellcheck disable=SC2016  # expanded there
+ssh -a -o BatchMode=yes "${host}" 'dir="$(mktemp -d)" || exit 1
+if cat >"${dir}/hq-host" && chmod 700 "${dir}/hq-host"; then "${dir}/hq-host" check; status=$?; else status=1; fi
+rm -rf "${dir}"
+exit "${status}"' <"${program}" || status=$?
+case "${status}" in
+    0) echo "ready to release" ;;
+    3) say "HOST NOT VERIFIED: the rest passed, and nothing verified the release the deploy host runs" && exit 3 ;;
+    *) refuse "the deploy host has a fault, or could not be asked (exit ${status})" ;;
+esac

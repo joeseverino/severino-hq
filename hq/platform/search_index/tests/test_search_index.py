@@ -257,6 +257,9 @@ class ResultTests(TestCase):
         self.assertEqual(
             (item["title"], item["badge"], item["url"]), ("Example node", node.kind_label, node.get_absolute_url())
         )
+        # An audit row is titled by the name of what it is about, never its number.
+        (item,) = group("Example node", "audit")["items"]
+        self.assertEqual(item["title"], "Created Example node")
         # A snippet is cut from the record's words, never its title or identifiers.
         for query, matched in (("lighthouse", ""), ("renew", "Renew")):
             with self.subTest(query=query):

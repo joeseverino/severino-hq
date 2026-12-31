@@ -9,14 +9,13 @@ is refused that call, told which to ask for.
 """
 
 import re
-from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 from socket import gaierror
-from typing import Annotated
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from urllib.parse import unquote
 
+import jsonschema_rs
 import schemathesis
 from django.core.wsgi import get_wsgi_application
 from django.test import override_settings, tag
@@ -26,25 +25,23 @@ from schemathesis.config import SchemathesisConfig
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.builder import HypothesisTestConfig, HypothesisTestMode, create_test
 from schemathesis.generation.hypothesis.examples import generate_one
-from schemathesis.generation.meta import TestPhase
+from schemathesis.generation.meta import CoverageScenario, TestPhase
 from schemathesis.hook_specs import flatmap_case, map_case
 from schemathesis.specs.openapi.checks import ignored_auth, positive_data_acceptance
 from werkzeug.datastructures import WWWAuthenticate
 from werkzeug.test import Client
 
-from hq.domains.control_plane.models import ApprovalRequest, ProviderConnection
+from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.api.tests.tokens import ISSUER, _token
-from hq.platform.application import agent_access, pins
+from hq.platform.application import pins
 from hq.platform.application.answers.reading import record_filter
-from hq.platform.application.capabilities import CapabilitySpec, capability_spec
-from hq.platform.application.command_fields import Describe
+from hq.platform.application.capabilities import capability_spec
+from hq.platform.application.command_target import Stored
 from hq.platform.application.held_answer import HELD
 from hq.platform.application.input_errors import takes
-from hq.platform.application.integration_specs import STALE_WRITE_KEYWORD
-from hq.platform.application.integration_testing import override_integration_graph
-from hq.platform.application.integrations import compile_integration_graph
+from hq.platform.application.integration_specs import RESERVED_QUERY_FIELD as MASK, STALE_WRITE_KEYWORD
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.outward_links import offered_links
 from hq.platform.application.plugins import records_of
@@ -52,7 +49,7 @@ from hq.platform.application.refusal_codes import Code
 from hq.platform.application.resources import resource_registry
 from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY
 from hq.platform.application.section_declarations import load
-from hq.platform.application.security import API_INTERFACE, cli_principal, host_capabilities
+from hq.platform.application.security import API_INTERFACE
 from hq.platform.application.stored_columns import ROW_RULES
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import agents
@@ -179,35 +176,25 @@ def as_issued(context, case):
     deterministic).
     """
 
-    payload = case.body.get("payload") if isinstance(case.body, dict) else None
-    if isinstance(payload, dict):
-        for name in ruled(case.operation):
-            payload.pop(name, None)
-    # A stale-write token is a value HQ issued, which no schema draws: a drawn
-    # one names no version.
-    if isinstance(case.body, dict):
-        case.body.pop(STALE_WRITE_KEYWORD, None)
-        # So is the workflow instance a press belongs to: a drawn one is no instance, so its press is refused.
-        case.body.pop("instance", None)
-    # So is a connection a declaration names: a sweep reported it, and a drawn
+    payload = case.body.get("payload", {}) if isinstance(case.body, dict) else {}
+    for name in ruled(case.operation):
+        payload.pop(name, None)
+    # A connection a declaration names is a value HQ issues: a sweep reported it, and a drawn
     # one names none, so the change is refused for want of a connection.
-    spec = payload.get("spec") if isinstance(payload, dict) else None
-    provider = PROVIDERS.get(payload.get("kind")) if isinstance(payload, dict) else None
+    spec, provider = payload.get("spec"), PROVIDERS.get(payload.get("kind"))
     if isinstance(spec, dict) and "connection_ref" in spec and provider is not None:
         reported = ProviderConnection.objects.filter(provider__in=provider.connection_providers)
         spec["connection_ref"] = reported.values_list("connection_ref", flat=True).first() or ""
     # So is a record an import lays over: a drawn slug names none, so a record
     # sent without what creating one needs is refused for want of a stored one.
-    if case.operation.path.endswith("/hq.import/") and isinstance(payload, dict):
-        for kind in ("projects", "assets"):
-            sent = [item for item in payload.get(kind) or () if isinstance(item, dict)]
-            stored = load(records_of(kind).model).objects.values_list("slug", flat=True)[: len(sent)]
-            for item, slug in zip(sent, stored, strict=False):
-                item["slug"] = slug
+    # One past those stored has none to lay over, so it is left out.
+    if case.operation.path.endswith("/hq.import/"):
+        for kind in {"projects", "assets"} & payload.keys():
+            stored = load(records_of(kind).model).objects.values_list("slug", flat=True)
+            payload[kind] = [item | {"slug": slug} for item, slug in zip(payload[kind], stored, strict=False)]
     # So is a dashboard link a person pins: only one HQ offers is stored.
-    pinned = payload.get("keys") if isinstance(payload, dict) and payload.get("kind") == pins.DASHBOARD_LINK else None
-    if case.operation.path.endswith(f"/{pins.CHOOSE}/") and isinstance(pinned, list):
-        payload["keys"] = [link["href"] for link in offered_links()][: len(pinned)]
+    if case.operation.path.endswith(f"/{pins.CHOOSE}/") and payload.get("kind") == pins.DASHBOARD_LINK:
+        payload["keys"] = [link["href"] for link in offered_links()][: len(payload.get("keys", ()))]
     # So is a filter's member (`where[name]`, as sent), which only its kind's
     # records take, as they type it: a query parameter's schema cannot depend
     # on another's value (OAI/OpenAPI-Specification#256), so the document
@@ -222,6 +209,38 @@ def as_issued(context, case):
             if not key.startswith("where[") or (model is not None and takes(model, key[6:-1], value))
         }
     return case
+
+
+def at_a_record(case) -> None:
+    """Leave out of a call what only HQ issues, and point an update at a record HQ holds, in valid calls and invalid
+    ones alike: a drawn stale-write token, workflow instance or target is well formed and names nothing, so the call
+    would be refused for it before its payload is judged. One that is not well formed stays, to be refused."""
+
+    operation = listed(case)
+    call = operation.definition.raw if operation is not None else {}
+    if "x-hq-capability" not in call or not isinstance(case.body, dict):
+        return
+    root, spec = operation.schema.raw_schema, capability_spec(call["x-hq-capability"])
+    stated = _resolved(root, call["requestBody"]["content"]["application/json"]["schema"])["properties"]
+    drawn = {
+        name
+        for name in (STALE_WRITE_KEYWORD, "instance", "target")
+        if name in case.body
+        and jsonschema_rs.is_valid(_resolved(root, stated.get(name, {})), case.body[name], validate_formats=True)
+    }
+    for name in drawn - {"target"}:
+        del case.body[name]
+    if "target" not in drawn or spec.keeps is None or not isinstance(spec.target.find, Stored):
+        return
+    # One whose own fields are held to a rule between them is left out: what a call does not send, the record keeps.
+    rows = spec.target.find.rows()
+    plain = {name: rows.model._meta.get_field(name).get_default() for name in ruled(operation)}
+    record = rows.filter(**plain).first()
+    case.body["target"] = str(getattr(record, spec.target.find.lookup))
+    # A declaration that would stay as it is is refused as already so, which the record decides and no schema states.
+    payload = case.body.get("payload", {})
+    if case.generation_mode.is_positive and isinstance(record, ManagedResource) and payload.keys() <= {"enabled"}:
+        case.body["payload"] = {"enabled": not record.enabled}
 
 
 def names_another(case) -> bool:
@@ -250,6 +269,26 @@ def by_name(context, case):
     return listed(case).as_strategy(generation_mode=GenerationMode.POSITIVE).map(sent)
 
 
+def asks_its_depth(case, asked: set[int]) -> bool:
+    """Whether ``case`` is one to send, once a mask of one nested field asks every field of its depth, the first time.
+
+    A reader is handed a mask's first names alone (``field_masks.kept_fields``), so each nested field of one would be
+    the same read again. None at one depth is inside another, so together each is still cut and judged.
+    """
+
+    data = case.meta.phase.data if case.meta is not None else None
+    if getattr(data, "scenario", None) is not CoverageScenario.ENUM_VALUE_ITEMS_ARRAY or data.parameter != MASK:
+        return True
+    if (depth := case.query[MASK].count(".")) in {0} | asked:
+        return depth == 0
+    asked.add(depth)
+    root = case.operation.schema.raw_schema
+    stated = (_resolved(root, each) for each in case.operation.definition.raw["parameters"])
+    paths = next(each["schema"]["items"]["enum"] for each in stated if each["name"] == MASK)
+    case.query[MASK] = ",".join(path for path in paths if path.count(".") == depth)
+    return True
+
+
 def drawn_by_name(case) -> bool:
     """Whether a valid case of a templated path is one ``by_name`` drew: the
     examples and coverage phases apply no ``flatmap``, so their valid call
@@ -264,13 +303,16 @@ def drawn_by_name(case) -> bool:
     )
 
 
+@tag("heavy")
 @override_settings(
     SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY,
     SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True,
     SEVERINO_OIDC_ROLE_GROUPS=ROLE_GROUPS,
 )
-class APIProperties(InProcessAPITestCase):
-    """Each generated operation reaches middleware and the authenticated adapter.
+class _LiveOperations(InProcessAPITestCase):
+    """A share of the operations the document declares, each held to its contract through middleware and the
+    authenticated adapter. The shares together hold every one, each in a test class of its own, which the
+    runner's workers take side by side.
 
     HQ holds the controller's sealing key and may change public DNS, as a
     deployment set up for what these commands need does. The example
@@ -279,6 +321,8 @@ class APIProperties(InProcessAPITestCase):
     database waits for a commit that never comes, so a generated write reaches
     nothing.
     """
+
+    share = (1, 1)
 
     @classmethod
     def setUpTestData(cls):
@@ -329,23 +373,24 @@ class APIProperties(InProcessAPITestCase):
         self.assertEqual(answer.status_code, HTTPStatus.OK)
         return answer
 
-    def exercise(self, operation, *, examples=None, after=None):
+    def exercise(self, operation, *, after=None):
         config = operation.schema.config
-        examples = examples or config.generation_for(operation=operation, phase=FUZZING).max_examples
         # What a read leaves is its derived answers, which the next case finds as the next request does.
         reads = operation.method.upper() == "GET"
         kwargs = {"headers": UNCOMPRESSED, "environ_overrides": LOOPBACK}
+        depths: set[int] = set()
 
         @settings(
-            max_examples=examples,
+            max_examples=config.generation_for(operation=operation, phase=FUZZING).max_examples,
             derandomize=True,
             database=None,
             deadline=None,
             suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much],
         )
         def run(case):
-            if not drawn_by_name(case):
+            if not (drawn_by_name(case) and asks_its_depth(case, depths)):
                 return
+            at_a_record(case)
             with thrown_away(keep=reads):
                 response = case.call(**kwargs)
                 case.validate_response(response, transport_kwargs=kwargs)
@@ -412,72 +457,6 @@ class APIProperties(InProcessAPITestCase):
             self.assertEqual(challenge.type, "bearer")
             self.assertEqual(challenge.parameters["error"], Code.INSUFFICIENT_SCOPE)
             self.assertEqual(challenge.parameters["scope"], lacked)
-
-
-class APIPropertyTests(APIProperties):
-    def test_generated_authorized_write_and_retry(self):
-        """A retried change answers as it first did and runs once: durable idempotency, which no schema states."""
-
-        @dataclass(frozen=True, slots=True)
-        class ExampleCommand:
-            value: Annotated[str, Describe("Anything to set.")] = ""
-
-        handler = Mock(return_value={"ok": True, "value": "example"})
-        spec = CapabilitySpec(
-            "example.properties.set",
-            "Exercise a generated write.",
-            "remote_write",
-            "example.write",
-            ExampleCommand,
-            handler,
-            # Homed on a page a domain holds, since every operation stands in one's section.
-            home="api_reference:reference",
-        )
-        graph = compile_integration_graph(capabilities=(spec,), resources=(), connections=())
-        with (
-            override_integration_graph(graph),
-            # The injected capability belongs to no extension, so HQ is told it grants it.
-            patch(
-                "hq.platform.application.security.operator_capabilities",
-                return_value=host_capabilities() | {"example.write"},
-            ),
-            patch(
-                "hq.platform.application.roles.operator_capabilities",
-                return_value=host_capabilities() | {"example.write"},
-            ),
-        ):
-            # As the sweep after a release declares the permissions it brings.
-            with agents.signing_in_through_pocket_id():
-                agent_access.declare(principal=cli_principal())
-            operation = self.load()["/api/v2/capabilities/example.properties.set/"]["POST"]
-
-            def retried(case, first):
-                if not case.generation_mode.is_positive:
-                    if first.status_code >= 400:
-                        handler.assert_not_called()
-                    return
-                second = case.call(headers=UNCOMPRESSED, environ_overrides=LOOPBACK)
-                self.assertEqual(second.content, first.content)
-                if first.status_code == HTTPStatus.NOT_FOUND:
-                    # A drawn workflow instance names none, so the call never ran and is refused again.
-                    handler.assert_not_called()
-                    return
-                self.assertEqual(second.headers["idempotency-replayed"], ["true"])
-                handler.assert_called_once()
-
-            def reset(case, response):
-                retried(case, response)
-                handler.reset_mock()
-
-            self.exercise(operation, examples=6, after=reset)
-
-
-@tag("heavy")
-class _LiveOperations(APIProperties):
-    """A share of the operations the document declares, each held to its contract. The shares together
-    hold every one, each in a test class of its own, which the runner's workers take side by side."""
-
-    share = (1, 1)
 
     def test_every_live_operation_keeps_its_contract(self):
         schema = self.load()

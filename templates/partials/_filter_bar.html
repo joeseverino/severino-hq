@@ -6,8 +6,8 @@ summary: shown of total, the one link that shows every one, and the page's facts
 behind one Filters control, the panel it opens, when the bar has no room for
 them on the search's row; the sizer is their copy at the room they take
 unfolded, which no one sees, sends or reaches. It is a query (method get).
-Its options are its Part's (filter_tags, docs/Shared-UI.md); how it lays out:
-docs/Design.md, "One filter bar".
+Its options are its Part's (filter_tags), and how it lays out is that
+Part's rules (docs/Shared-UI.md, filter_bar).
 {% endcomment %}<search><form class="{{ classes }}" method="get"{% if action %} action="{{ action }}"{% endif %}{{ data }}>
   {% for field, value in kept %}<input type="hidden" name="{{ field }}" value="{{ value }}">{% endfor %}
   {% if choices %}{% with fold=choices|folded:named verb=applies %}<div class="filter-bar-query">

@@ -5,14 +5,16 @@ A protected contract in pyproject.toml lets only those places import this
 module (``lint:imports``), so a new way to wait is a decision made there.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Literal
 
 lazy from . import speculation
 
+type Exempt = Literal["oidc", "lookup", "tailscaled"]
 # Where a request may wait on something outside the process, and why.
-ALLOWED = frozendict(
+ALLOWED: Mapping[Exempt, str] = frozendict(
     {
         "oidc": (
             "Signing in, and one request in many as a session renews, waits on the "
@@ -43,11 +45,9 @@ entered: ContextVar[str] = ContextVar("hq_outbound_allowed", default="")
 
 
 @contextmanager
-def allowed(name: str) -> Iterator[None]:
+def allowed(name: Exempt) -> Iterator[None]:
     """Enter one of the exceptions ``ALLOWED`` names."""
 
-    if name not in ALLOWED:
-        raise ValueError(f"{name!r} is not an outbound exception HQ allows.")
     # A page fetched on a guess asks nothing outside the process.
     speculation.refuse(f"it reaches outside the process ({name})")
     with entered.set(name):

@@ -3,20 +3,26 @@
 # rewrites them all.
 #
 # A quick gate, one `mise run fast` runs when a change affects it, is tagged
-# fast: it reads the files a change touched, or the few its sources name. A
-# gate whose input is the whole tree is untagged, left to this job and
+# fast, or fix where its --fix writes what its tool fixes and judges the rest,
+# which fast runs first: it reads the few files its sources name. A gate
+# whose input is the whole tree is untagged, left to this job and
 # `mise run check`. A quick gate's sources are the files it reads, then the pins
 # and task definitions every gate reads (mise.toml's vars); `!` takes out a
 # path its tool never reads, as the tool's own config says. outputs = [] keeps mise from skipping
 # it as up to date. tools/tests/test_drift_sources.py holds a drift gate's
 # sources to every file of the checkout its run opens.
 
-["lint:ruff"]
-description = "Ruff lints the Python and holds it to its format"
+["lint:files"]
+description = "The checks that read one file at a time, in one run of hk (hk.pkl): Ruff, the ast-grep rules, spelling, wording, sentence ends, no endpoint in public text, the rules a template or stylesheet keeps, executable tasks and shellcheck"
 hide = true
-extends = "hk"
-vars = { step = "ruff" }
-usage = 'flag "--fix" help="Write the fixes the tool makes instead of checking: fast runs it first"'
+depends = ["setup:lint-tools"]
+usage = '''
+long_about "hk check -S <step> runs one step on the files you changed, and with --all on every file: ruff, ast-grep, spelling, prose, sentence-ends, source-scans, file-rules, task-modes, shellcheck."
+flag "--fix" help="Write what a tool fixes itself, then report the rest"
+arg "[files]..." var=#true help="Only these; every file by default"
+'''
+quiet = true
+run = 'eval "set -- ${usage_files:-}"; [ "$#" -gt 0 ] || set -- --all; exec hk --quiet "$([ "${usage_fix:-}" = true ] && echo fix || echo check)" "$@"'
 
 ["lint:mypy"]
 description = "mypy type-checks every source module, the browser test package, the SDK's consumer and the example extension, and holds the seams pyproject.toml names to full annotations"
@@ -30,52 +36,6 @@ outputs = []
 # django-stubs loads the host's settings.
 extends = "django"
 run = "uv run python -m mypy"
-
-["lint:ast-grep"]
-description = "ast-grep holds every Python module to the structural rules in tools/lint/ast-grep/rules, each over the scope its rule declares (code HQ runs: hq, hq_sdk and tools less their tests; test code: tests/, test_*.py, testing.py and *_testing.py; or every module), and each rule to its own cases"
-hide = true
-extends = "hk"
-vars = { step = "ast-grep" }
-usage = 'flag "--fix" help="Write the fixes the tool makes instead of checking: fast runs it first"'
-
-["lint:file-rules"]
-description = "Each template, stylesheet and host module keeps the rules hq.platform.application.file_rules declares for one file, which the extension check holds an extension's files to as well"
-hide = true
-extends = "hk"
-vars = { step = "file-rules" }
-# One rule reads its words from the example estate, so Django loads, on a database that is never opened.
-env = { DJANGO_SETTINGS_MODULE = "hq.config.settings", SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", SEVERINO_HQ_PLUGINS = false }
-
-["lint:sentence-ends"]
-description = "A sentence the host's page text builds closes on a value through ended, never a hand-written period, by the rule extensions are held to (hq.platform.core.plugin_validation)"
-hide = true
-extends = "hk"
-vars = { step = "sentence-ends" }
-
-["lint:source-scans"]
-description = "No tracked text file names a reachable endpoint: an address, a host key or a deployment's own name"
-hide = true
-extends = "hk"
-vars = { step = "source-scans" }
-
-["lint:spelling"]
-description = "typos holds every file of the checkout to American English and its spelling, as _typos.toml says"
-hide = true
-extends = "hk"
-vars = { step = "spelling" }
-
-["lint:prose"]
-description = "Vale holds the wording to tools/lint/vale's swaps: no em dash, and the one name a page gives each thing, in place of HQ's own words or a retired label"
-hide = true
-extends = "hk"
-vars = { step = "prose" }
-depends = ["setup:lint-tools"]
-
-["lint:task-modes"]
-description = "Every file task under mise-tasks/ is executable, so mise runs it rather than hiding it"
-hide = true
-extends = "hk"
-vars = { step = "task-modes" }
 
 ["lint:openapi"]
 description = "Both OpenAPI descriptions pass specification lint"
@@ -106,7 +66,7 @@ tags = ["fast"]
 sources = ["controller/**/*.go", "go.mod", "tools/edge_version.py"]
 outputs = []
 usage = 'arg "[base]" env="CHECK_BASE" help="The ref to compare with where no main branch is; default the base of the fast run it is part of"'
-run = 'uv run python -m tools.edge_version "${usage_base:-${HQ_FAST_BASE:-}}"'
+run = 'uv run python -m tools.edge_version "${usage_base:-${MISE_AFFECTED_BASE:-}}"'
 
 ["lint:sdk-breaking"]
 description = "hq_sdk keeps the shape its base offered extensions, or PLUGIN_API_VERSION moves with the break"
@@ -120,9 +80,9 @@ sources = [
   "{{ vars.pins }}",
 ]
 outputs = []
-# CI's lint job names the commit its change lands on in CHECK_BASE, and fast its own base in HQ_FAST_BASE.
+# CI's lint job names the commit its change lands on in CHECK_BASE, and fast its own base in MISE_AFFECTED_BASE.
 usage = 'arg "[base]" env="CHECK_BASE" help="The ref to compare with; default the base of the fast run it is part of, then the branch HEAD lands on, then origin/main"'
-run = 'uv run python -m tools.sdk_breaking "${usage_base:-${HQ_FAST_BASE:-}}"'
+run = 'uv run python -m tools.sdk_breaking "${usage_base:-${MISE_AFFECTED_BASE:-}}"'
 
 ["lint:deptry"]
 description = "Host code imports only declared runtime dependencies and imports every one, or pyproject.toml says why not"
@@ -240,7 +200,7 @@ run = "mise x github:DeusData/codebase-memory-mcp -- uv run python -m tools.stru
 ["lint:css"]
 description = "Stylelint holds the stylesheets to their contract: color and sizes from tokens, every custom property defined, every feature at the browser floor or behind @supports"
 hide = true
-tags = ["fast"]
+tags = ["fix"]
 sources = [
   "static/css/**",
   "tools/lint/*.mjs",
@@ -257,10 +217,9 @@ run = 'node --test --test-reporter=dot tools/lint/*.test.mjs && stylelint --conf
 ["lint:js"]
 description = "ESLint holds the browser scripts to its recommended rules and the modern forms (const and let, strict equality), every name they use defined, no unsanitized markup sink, fetching, parsing and polling to fragment.js, and tables.js's layout reads to the places that say why"
 hide = true
-tags = ["fast"]
+tags = ["fix"]
 sources = [
   "static/js/**",
-  "tools/lint/eslint-suppressions.json",
   "tools/lint/*.mjs",
   "tools/lint/package*.json",
   "{{ vars.python }}",
@@ -269,7 +228,7 @@ sources = [
 outputs = []
 depends = ["setup:lint-tools"]
 usage = 'flag "--fix" help="Write what the tool fixes itself, then report the rest: fast runs it first"'
-run = 'eslint --config tools/lint/eslint.config.mjs --suppressions-location tools/lint/eslint-suppressions.json --max-warnings 0 $([ "${usage_fix:-}" != true ] || echo --fix) "static/js/**/*.js"'
+run = 'eslint --config tools/lint/eslint.config.mjs --max-warnings 0 $([ "${usage_fix:-}" != true ] || echo --fix) "static/js/**/*.js"'
 
 # The inbound-events Worker: wrangler writes the runtime's and the bindings'
 # types from wrangler.jsonc, then TypeScript checks the Worker and its tests
@@ -294,7 +253,7 @@ run = "cd worker && ./node_modules/.bin/wrangler types >/dev/null && ./node_modu
 ["lint:controller"]
 description = "The Go controller is formatted and linted, its generated types current"
 hide = true
-tags = ["fast"]
+tags = ["fix"]
 sources = [
   "controller/**",
   "go.mod",
@@ -303,7 +262,7 @@ sources = [
   "{{ vars.pins }}",
 ]
 outputs = []
-usage = 'flag "--fix" help="Format, modernize and regenerate the controller instead of checking: fast runs it first"'
+usage = 'flag "--fix" help="Format, modernize and regenerate the controller, then check the rest: fast runs it first"'
 # The bridge contract's fix writes the specs go generate reads.
 wait_for = ["lint:drift-bridge-contract"]
 # go generate's outputs, which lint:drift-server-contract's fix writes too.
@@ -365,7 +324,7 @@ vars = { command = "inbound_worker", writes = "deploy/workerd/hq-events.capnp de
 ["lint:drift-font"]
 description = "The served font is its source cut to the characters HQ prints and the features its stylesheets use"
 hide = true
-tags = ["fast", "derived"]
+tags = ["fix", "derived"]
 sources = ["tools/fonts/**", "static/fonts/**", "static/css/**"]
 outputs = []
 usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it first"'
@@ -376,7 +335,7 @@ run = "uv run python -m tools.fonts.subset"
 ["lint:drift-github-permissions"]
 description = "The GitHub App permission names HQ declares are the controller's typed GitHub schema's"
 hide = true
-tags = ["fast", "derived"]
+tags = ["fix", "derived"]
 sources = [
   "controller/providers/githubapi/github.gen.go",
   "hq/domains/control_plane/github_permissions.py",
@@ -391,7 +350,7 @@ run = "uv run python -m tools.github_permissions"
 ["lint:drift-gitattributes"]
 description = ".gitattributes marks linguist-generated each file a task declares it writes"
 hide = true
-tags = ["fast", "derived"]
+tags = ["fix", "derived"]
 sources = [
   ".gitattributes",
   "tools/gitattributes.py",
@@ -413,8 +372,6 @@ arg "<shell>" help="The shell to run the suite under, which the suite finds in S
 arg "<suite>" help="The suite, tests/shell/test-*.sh"
 '''
 # A suite matches the words the tools it runs print, and mise colors them
-# under GitHub Actions even with no terminal. Every mise a suite starts reads
-# its project's config alone: under fast, the config environment is fast's,
-# whose summary output keeps a passing run silent.
+# under GitHub Actions even with no terminal.
 env = { NO_COLOR = "1" }
-run = 'unset MISE_ENV; if [ "$usage_shell" = - ]; then exec "$usage_suite"; fi; SHELL_UNDER_TEST="$usage_shell" exec "$usage_shell" "$usage_suite"'
+run = 'if [ "$usage_shell" = - ]; then exec "$usage_suite"; fi; SHELL_UNDER_TEST="$usage_shell" exec "$usage_shell" "$usage_suite"'

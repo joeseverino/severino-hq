@@ -130,11 +130,25 @@
     });
     hqOpenLine(row, line, "prepend");
   };
+  // A closed row's boxes of words are watched, since a row shows its toggle
+  // where one is cut (`data-cut`), which no CSS every engine has can tell.
+  /* eslint-disable no-restricted-syntax -- whether a box is cut, read in the observer's callback, where layout is done: it marks the row and lays nothing out */
+  const cuts = new ResizeObserver((entries) => {
+    const rows = new Set(entries.map(({ target }) => target.closest("tr:not(.is-expanded)")).filter(Boolean));
+    const cut = [...rows].map((row) => [...row.querySelectorAll("[data-lines]")].some((box) => box.scrollHeight > box.clientHeight + 1)
+      || [...row.querySelectorAll("[data-lines] :is(.line-list > li, .tag > .status-words)")].some((part) => part.scrollWidth > part.clientWidth + 1));
+    [...rows].forEach((row, at) => row.toggleAttribute("data-cut", cut[at]));
+  });
+  /* eslint-enable no-restricted-syntax */
   // A row the server draws open (its editor open) is filled as it arrives,
   // with the page or in the region that answered, before it is painted.
-  const fillOpen = (root) => root.querySelectorAll(".data-table > tbody > tr.is-expanded").forEach(fill);
-  fillOpen(document);
-  document.addEventListener("hq:fragment", (event) => fillOpen(event.target));
+  const watch = (root) => root.querySelectorAll(".data-table [data-lines]").forEach((box) => cuts.observe(box));
+  const ready = (root) => {
+    root.querySelectorAll(".data-table > tbody > tr.is-expanded").forEach(fill);
+    watch(root);
+  };
+  ready(document);
+  document.addEventListener("hq:fragment", (event) => ready(event.target));
 
   // A row opens to all it holds: a column its region let go, a value cut at
   // its column, a part that waits for it. How it shows them is the
@@ -144,6 +158,8 @@
   const setExpanded = (row, expanding, button = null) => {
     if (expanding) fill(row);
     row.classList.toggle("is-expanded", expanding);
+    // The box may have widened while the row was open, so what is cut is asked anew.
+    if (!expanding) watch(row);
     button?.setAttribute("aria-expanded", String(expanding));
     // Open what was folded, and on the way back close only what this opened.
     row.querySelectorAll(":is(td, th) details").forEach((details) => {

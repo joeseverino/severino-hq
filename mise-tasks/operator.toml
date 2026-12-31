@@ -32,25 +32,6 @@ hide = true
 extends = "django"
 run = "uv run python -m tools.derived"
 
-# ESLint's suppressions file holds a count per file and rule that only
-# falls: a rise is a new problem, which lint:js refuses, and
-# --prune-suppressions only lowers a count.
-["fix:suppressions"]
-description = "Lower each count in ESLint's suppressions file that has fallen to what it finds; a risen count is left for lint:js to refuse"
-hide = true
-depends = ["setup:lint-tools"]
-run = [
-  "eslint --config tools/lint/eslint.config.mjs --suppressions-location tools/lint/eslint-suppressions.json --prune-suppressions 'static/js/**/*.js' >/dev/null || echo 'fix:suppressions: lint:js finds a problem; mise run lint:js names it'",
-]
-
-# A docs figure is drawn from its source beside it by brand, the renderer its
-# source line names. brand lives on an operator's machine only, so this is no
-# step of fix.
-["fix:figures"]
-description = "When a docs figure's source (docs/images/*/*.fig) changes: render each to the PNG beside it with brand"
-hide = true
-run = 'for spec in docs/images/*/*.fig; do brand figure "$spec" --scale 1; done'
-
 ["plugin:check"]
 description = "One extension package's contract check against this host, as its CI runs it"
 hide = true

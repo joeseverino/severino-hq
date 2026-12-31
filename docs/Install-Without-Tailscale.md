@@ -47,11 +47,8 @@ It ends with `HQ is healthy`. Where it stops, run it again: it goes on from ther
 ## 3. Serve it
 
 Install [Caddy's own package](https://caddyserver.com/docs/install#debian-ubuntu-raspbian).
-Then give it HQ, in place of the sample page a new Caddy serves. With the
-`admin` line, only root and Caddy's own account can change what Caddy serves. Without
-it, any program on the server can. The lines under it have Caddy's own certificates
-renewed at once when it starts after weeks off
-([a fault in Caddy](https://github.com/caddyserver/caddy/issues/8533)).
+Then give it HQ, in place of the sample page a new Caddy serves.
+[What the first lines are for](Caddy.md#connecting-a-caddy-server).
 
 ```sh
 sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
@@ -80,7 +77,7 @@ sudo systemctl restart caddy
 - **With Caddy in a container** on the host's network, add that site to the
   `Caddyfile` it reads and run `sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile`.
   HQ publishes sites only through such a Caddy. If you want that, start
-  [one set up for HQ](Deployment.md#connecting-a-caddy-server) here instead of the package.
+  [one set up for HQ](Caddy.md#connecting-a-caddy-server) here instead of the package.
 - **With another proxy**, set `X-Forwarded-For` to the device's address, or every
   device counts as the server, and `X-Forwarded-Proto` to `https`.
 

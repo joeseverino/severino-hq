@@ -23,9 +23,8 @@ FIELD = Part(
     pieces=("django/forms/widgets/clearable_file_input.html",),
     example=forms.FIELD,
     rules="""
-    A field is the view's Django form field, drawn by this template, so its label, help, errors and
-    required mark come with it; one posted with a button outside the form names that form in its
-    widget's `form` attribute.
+    A field is the view's Django form field, so its label, help, errors and required mark come with it.
+    One posted with a button outside the form names that form in its widget's `form` attribute.
     """,
 )
 CHART = _part(
@@ -35,21 +34,14 @@ CHART = _part(
     purpose=Purpose.FIGURES,
     pieces=("partials/_chart_legend.html", "partials/_chart_path.html"),
     rules="""
-    Every drawing's legend is `partials/_chart_legend.html`, given the drawing, which says its keys
-    (`legend_keys`, each a `drawings.LegendKey`): a chart's series, a path's ordered bands, a
-    calendar's kinds and its missed mark, a whole's parts with each figure, share and link.
+    A chart is a series, a `PathChart` (paths, markers, an optional scale and its named bands) or
+    another drawing in the same frame. It makes no outside request.
 
-    Spatial drawings use the same chart frame as time series: `PathChart` supplies paths, markers, an
-    optional scale and its named bands, which its legend keys. The drawing makes no outside requests.
-
-    A chart's value axis is `chart_numbers.Axis`: round steps of 1, 2 or 5 times a power of ten, each
-    tick written with its unit's sign ($40k, 80%), and the unit's words said once over the axis.
-
-    A bar's category label wraps in its bar's column, between its words and never at a no-break
-    space (a day as `when_day` writes it). An axis too crowded for its card thins to every other
-    label, then to its first and last, at the frame width its labels need (`Chart.half_at`,
-    `Chart.ends_at`, reading the longest run a line keeps whole, `labels.longest_run`); the
-    table under the chart names every one.
+    - Every drawing's legend is `partials/_chart_legend.html`, given the drawing, which says its keys
+      (`legend_keys`, each a `drawings.LegendKey`).
+    - A value axis is `chart_numbers.Axis`: round steps, each tick with its unit's sign ($40k, 80%), and
+      the unit's words once over the axis.
+    - A crowded axis thins its labels. The table under the chart names every one.
     """,
     example=charts.CHART,
     states=charts.CHART_STATES,
@@ -88,31 +80,21 @@ PAGE_HEAD = _part(
     "A page's head: its trail, its title, its facts and its actions, the overflow of them in a menu.",
     purpose=Purpose.FRAME,
     rules="""
-    **One head.** Trail, title, controls, lede, laid out the same at every width. The trail has a
-    line of its own; the controls end the title's line, and where the title and they don't fit side
-    by side they wrap to a line of their own under it, so neither squeezes the other. Every line
-    after the title has the head's whole width: what the page says about its thing and the lede
-    never share a line with the controls. Two controls stand there at every
-    width, the lead and the head's Refresh, else the next the page names, and the rest go behind the overflow menu. A head too narrow for three (a container query on
-    the head) folds the second in too. The lead is chosen by what each control is for, never by where
-    it stands: not a copy of the record (`PageAction.keeps`) while anything acts on it, nor a
-    destructive one while another is offered, then one that can be pressed, then the page's primary
-    (`head_actions`). A destructive verb (a stop) is a link to its confirmation, which
-    names what it stops.
+    Trail, title, controls and lede, drawn one way on every page.
 
-    **A lede earns its line.** Most pages have none. A lede says what the page cannot show: a fact
-    that changes how you read it ("Lookups run from outside this network"), or the record's own
-    details. Never a table of contents of the page, a pointer to another page (link to it instead), or
-    how HQ works inside (a file path, a background mechanism). Never "What X may run: ...", which says
-    the heading again.
-
-    A thing's state is the line under its title (`page_aside`), as words, each of its parts (a
-    machine's addresses) moving to the next line whole. A page about a day (the
-    dashboard) names it with `page_dateline`, drawn over the title where a trail stands. A head with
-    an aside and a line of facts (`page_facts`) stacks its words in a column of their own: the trail
-    or day, the title, the facts. The aside stands beside the whole column, as the dashboard's
-    readings stand beside its greeting and the notifications' count. The facts about it at a glance are a band
-    under the head, as a service, a machine and HQ's own page open.
+    - Two controls stand beside the title, Refresh among them, and the rest go in the overflow menu. A
+      page whose decision takes more names how many (`page_beside`, up to four).
+    - `head_actions` picks the lead by what each is for. A copy of the record (`PageAction.keeps`) or a
+      destructive action never leads while another is offered. Then one that can be pressed leads, then
+      the page's primary.
+    - A destructive action is a link to its confirmation, which names what it stops.
+    - Most pages have no lede. One says a fact that changes how the page is read ("Lookups run from
+      outside this network"), or the record's own details. It never lists the page's contents, points to
+      another page, explains how HQ works inside or repeats the heading.
+    - A thing's state is the line under its title (`page_aside`), in words. `page_facts` is a line of
+      facts there, and the aside then stands beside the title and the facts. `page_dateline` names the
+      day of a page about a day.
+    - The facts about a thing at a glance are a band under the head.
     """,
     example=pages.PAGE_HEAD,
     states=pages.PAGE_HEAD_STATES,
@@ -124,17 +106,14 @@ MODAL = _part(
     pieces=("partials/_about.html",),
     example=pages.MODAL,
     rules="""
-    **About text opens in a dialog.** Long reference text a page explains itself with (a server's
-    instructions to its clients, a reading's method) sits behind `partials/_about.html`. That is an
-    info button that opens it in the shared dialog through the platform's `command="show-modal"`
-    invoker, with no script. It is never content the page's job depends on, which stays on the page.
-    It goes in a section's body or a head's aside, never in a fold's summary: a button inside the
-    summary is a control nested in the toggle, whose role a screen reader loses. Host-only, as the
-    dialog it opens is. A panel a status opens in place (an urgency's origin) is this part with
-    `popover=True`: it opens as a popover, and its close button hides it. The dialog is a form's
-    width. `size="wide"` makes it a page in a dialog (the connection panel): two panels side by side,
-    the window showing around it by a gap that grows with the window. It scrolls under a title that
-    stays put, and takes the whole screen on a phone.
+    The shared dialog, opened with `command="show-modal"` and no script.
+
+    - Long reference text (a reading's method, a server's instructions) opens in it from the info button
+      of `partials/_about.html`. Content the page's job depends on stays on the page.
+    - That button goes in a section's body or a head's aside, never in a fold's summary, where a screen
+      reader loses it.
+    - `popover=True` opens the part in place, as an urgency's origin does.
+    - It is a form's width. `size="wide"` makes it a page in a dialog, as the connection panel is.
     """,
     states=pages.MODAL_STATES,
 )
@@ -144,15 +123,15 @@ READING_AGE = Part(
     partial=Partial.READING_AGE,
     about="When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none.",
     rules="""
-    **A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
-    its age is this part, over the reading's `Freshness` where the page has one. A reading on time says
-    nothing; past the line `application.freshness` draws for its kind it leads with what is wrong, "Out
-    of date", or "Could not be read" where a try failed (`tried`), in the attention tone, and the
-    moment follows in none: "Last read 3 days ago", with when it was tried. A kind whose
-    moment is the fact, a liveness heartbeat such as the controller's, declares it on its cadence
-    (`ReadCadence.heartbeat`) and is said while current too. `at`, the moment alone, is for the place
-    a reading's moment is what is shown (a "Last read" column or band); how often a kind is read is
-    said only there, on the reading's own row.
+    The age of what was read is this part, over the reading's `Freshness`. A reading on time says
+    nothing.
+
+    - Past its kind's limit (`application.freshness`) it leads with "Out of date", or "Could not be
+      read" where a try failed (`tried`), then says when it was last read.
+    - A kind whose moment is the fact, as a heartbeat is, declares `ReadCadence.heartbeat` and is said
+      while current too.
+    - `at`, the moment alone, is for a "Last read" column or band. How often a kind is read is said only
+      there.
     """,
     example=pages.READING_AGE,
     states=pages.READING_AGE_STATES,
@@ -163,16 +142,10 @@ TOPOLOGY_MAP = _part(
     purpose=Purpose.FIGURES,
     pieces=("partials/_relation_list.html",),
     rules="""
-    **One map.** A graph is drawn by this part from what the map's view (`drawn`) hands it: the filter bar
-    that narrows it, a lane of cards for each declared kind (a record's own kind, never "records"),
-    and the one panel beside the lanes that holds the selected node, never a card. A card's edge is
-    its tone, which the legend above the lanes says in each tone's words. The lanes share one grid of card-wide tracks, which each lane and its cards
-    take as their own (a subgrid), so a card lines up with the cards of every lane and no lane
-    declares tracks of its own: a lane spans the row, its heading over its cards, so a heading always
-    stands over what it heads, and a lane of one card takes one track beside the next. The edges a node stands at the end of are
-    `partials/_relation_list.html`, grouped by direction under a kicker each, every row the link to
-    the other end. A page's own list of what a record relates to, grouped by what each says, is
-    `page_relations.relations` instead. The `graph/` examples draw both from one example graph.
+    A graph is drawn by this part from what the map's view (`drawn`) hands it: the filter bar, a lane of
+    cards for each declared kind, and one panel beside the lanes for the selected node. A lane is named
+    for its kind, never "records". A page's own list of what a record relates to is
+    `page_relations.relations` instead.
     """,
     example=graph.TOPOLOGY_MAP,
     states=graph.TOPOLOGY_MAP_STATES,
@@ -184,21 +157,14 @@ DOTS = Part(
     partial=Partial.DOTS,
     about="The things a figure counts as a row of dots, each in the tone it stands in.",
     rules="""
-    **Beside a value a run of dots fills two rows at most, each as full as its room allows.** The
-    dots wrap in a row with a gap, a target apart where they lead somewhere. The run is a size
-    container, and the step table in `surfaces.css` (one `@container figure-dots` rule for each
-    count a row holds, from that count's dots and gaps) draws the dots two such rows hold; a dot
-    past them is not drawn (`display: none`), so no hidden link is reached.
+    A run of dots, one for each part of a whole, beside a fact's value or in a table's cell. The figure
+    beside it says the whole.
 
-    A filled dot is drawn in its thing's own `tone`: green healthy, amber needs attention, red has
-    a serious problem, gray where nothing checks it. An empty ring (`filled=False`) is a machine
-    that is away or not monitored, or a run that failed. Which are kept is `Dots.drawn`: those that
-    need a reader, then the empty, the healthy and the gray, and of a history (`ordered=True`, in
-    its given order, oldest first) the latest. Drawn, the healthy lead. Beside a value a run asks for one dot's room, so it takes
-    the line under the value only where not one fits beside it. In a table's cell a run is drawn
-    whole. The figure beside the dots says the whole.
-    `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a table's
-    cell.
+    - A filled dot takes its thing's own `tone`: green healthy, amber needs attention, red a serious
+      problem, gray where nothing checks it. An empty ring (`filled=False`) is a machine that is away or
+      not monitored, or a run that failed.
+    - Beside a value it fills two rows at most, keeping those that need a reader first (`Dots.drawn`). A
+      history (`ordered=True`, oldest first) keeps its latest. A table's cell draws every one.
     """,
     example=records.DOTS,
     states=records.DOTS_STATES,
@@ -209,12 +175,9 @@ METER = Part(
     partial=Partial.METER,
     about="A proportion as a bar, or as a segment for each of what it counts.",
     rules="""
-    **A proportion is a meter.** A share of a whole, or of the largest of several, is a `<meter>` of its
-    `value` against its `max`, which the browser draws from its value, so no template writes a width; a
-    share too small to round up still shows. Given `marks` (each with a `tone`, and a `group`), it is a
-    segment for each in its tone instead, a gap where the group changes, every segment one width, so a
-    column of meters lines each mark up under the same mark above. The segments are one control, its
-    `label` both what it says aloud and its tip.
+    A share of a whole, or of the largest of several, is this part, given its `value` and its `max`. No
+    template writes a width. Given `marks` (each with a `tone`, and a `group`), it draws a segment for
+    each in its tone instead, and `label` says them aloud.
     """,
     example=records.METER,
     states=records.METER_STATES,
@@ -226,8 +189,8 @@ RESPONSE_CHECK = Part(
     about="What HQ sent back, read by the browser: the name it fills with the value, or the state it shows.",
     rules="""
     A response header or policy directive is read from a real response once the Headers fold opens
-    (connection.js), never from the settings meant to produce it. Until then its state says it is
-    being read; the script shows the state drawn beside it, Sent or Enforced, or Absent.
+    (connection.js), never from the settings meant to produce it. Until then its state says it is being
+    read.
     """,
     example=connection.RESPONSE_CHECK,
 )
@@ -237,11 +200,6 @@ POLICY_SETTING = Part(
     name="",
     partial=Partial.POLICY_SETTING,
     about="One agent's rule for one action: its select, its words where it cannot change, or why it has none.",
-    rules="""
-    A rule is read and changed where it sits, in its agent's column of the rules table
-    (`capability_policy.table`): a select in the rule's tone for whoever may save the rules, else the
-    chosen words in that tone, and past the agent's grant the reason, muted, on one line.
-    """,
     example=tags.POLICY_TABLE,
     states=tags.POLICY_TABLE_STATES,
 )
@@ -252,13 +210,8 @@ CHANGE = Part(
     partial=Partial.CHANGE,
     about="One value changed: what it was, an arrow, what it is.",
     rules="""
-    **A change is one primitive.** A value and the one it changes into (a running version and the
-    newer release, an installed package and the version that fixes it) is `{% include
-    "partials/_change.html" with from=… to=… %}`, with `code=True` for identifiers and `url` to link
-    the new value. Old value, arrow and new value share one baseline. A narrow line breaks only between
-    the two values, with the arrow kept beside the new one, or on the line before it where the two do
-    not fit together, so a value breaks only where it is wider than its line alone. A reader hears
-    "1.2.3 to 1.3.0" rather than an arrow.
+    A value and the one it changes into is `{% include "partials/_change.html" with from=… to=… %}`,
+    with `code=True` for identifiers and `url` to link the new value. A reader hears "1.2.3 to 1.3.0".
     """,
     example=records.CHANGE,
     states=records.CHANGE_STATES,
@@ -270,11 +223,6 @@ CREDENTIAL_FIX = Part(
     partial=Partial.CREDENTIAL_FIX,
     about="What a connection's credential lacks, and the one approved fix in numbered steps.",
     example=tags.CREDENTIAL_FIX,
-    rules="""
-    **A credential's fix is one notice.** The permissions it lacks, then the steps of the one fix
-    `application.connections.credential_mint` approves, a warning notice a connection's row opens
-    to; the row's own line says what is missing.
-    """,
 )
 
 CONNECTION_READ = Part(
@@ -283,11 +231,9 @@ CONNECTION_READ = Part(
     partial=Partial.CONNECTION_READ,
     about="One thing a connection reads: its name, and opened, how its last reading went.",
     rules="""
-    A part of a connection's Reads, given the `read` and its `connection`: its name, quiet where its
-    credential cannot use it, then on the row's open line its state word in its tone where it was not
-    read cleanly, its record count where it was, and why it was not read. A reading whose records join
-    no subject (`ObservationSpec.joins`) is shown on no other page, so its `newest` record follows the
-    count: its title, what it says and when (`newest_at`).
+    Given the `read` and its `connection`, a reading's name, and on the open line its record count, or
+    why it was not read. One whose records join no subject (`ObservationSpec.joins_by`) is shown on no
+    other page, so its `newest` record follows the count.
     """,
     example=records.CONNECTION_READ,
     states=records.CONNECTION_READ_STATES,
@@ -297,10 +243,6 @@ CONNECTION_ABILITY = Part(
     name="",
     partial=Partial.CONNECTION_ABILITY,
     about="One thing a connection's credential lets HQ do, quiet where HQ cannot use it.",
-    rules="""
-    A part of a connection's row, given the `state` and its `connection`: the ability's name, and its
-    permission note in its tone where it differs from its neighbors or cannot be used.
-    """,
     example=records.CONNECTION_ABILITY,
 )
 
@@ -315,11 +257,9 @@ PARTS = (
         about="A choice of one, each option a card saying what it does.",
         example=forms.CHOICE_CARDS,
         rules="""
-        **A choice that has a consequence says it.** A field whose few answers each change something
-        different declares `ChoiceCards(described=...)` (`hq/platform/application/forms.py`). Each answer
-        is a card of its radio, with its few words as the radio's name and what choosing it does as its
-        description. The whole card is pressable. It draws through the form's own loop, so no page writes
-        its markup. *Catalog:* `form/choice-cards`.
+        A field whose few answers each change something different declares `ChoiceCards(described=...)`
+        (`hq/platform/application/forms.py`). Each answer is a card, its few words and then what choosing it
+        does.
         """,
     ),
     Part(
@@ -330,10 +270,9 @@ PARTS = (
         example=forms.OPEN_SELECT,
         states=forms.OPEN_SELECT_STATES,
         rules="""
-        A field that may hold a value HQ does not know offers `OTHER`
-        (`hq/platform/application/forms.py`) as its last choice, labeled for what the person writes
-        ("Another address"). The box is drawn while that option is chosen, and the field's value is
-        what it holds.
+        A field that may hold a value HQ does not know offers `OTHER` (`hq/platform/application/forms.py`)
+        as its last choice, labeled for what the person writes ("Another address"). The field's value is
+        what the box then holds.
         """,
     ),
     Part(
@@ -343,8 +282,7 @@ PARTS = (
         about="A text input with its unit after it.",
         example=forms.SUFFIXED,
         rules="""
-        A number with a unit declares `SuffixedInput(suffix=...)`, the unit beside the box. It draws
-        through the form's own loop, so no page writes its markup.
+        A number with a unit declares `SuffixedInput(suffix=...)`.
         """,
     ),
     TABLE_HEADING,
@@ -394,17 +332,12 @@ PARTS = (
         "The calendar's sources, each a toggle with its color swatch.",
         purpose=Purpose.FIGURES,
         draws=(CHART, MONTH_GRID),
-        rules="""
-        A `{% list %}` of the sources, each a menu row's `{% button %}` with `post` and `pressed`, its box
-        in its series color, or its swatch beside its name for a reader who may not choose.
-        """,
         example=records.CALENDAR_SOURCES,
     ),
     _part(
         "link_chips",
         "Places to go, a chip each, from `outward_links`.",
         purpose=Purpose.RECORDS,
-        rules="A page of HQ's own opens in place, and any other says it leaves.",
         example=records.LINK_CHIPS,
     ),
     CHANGE,
@@ -432,13 +365,6 @@ PARTS = (
         "connection_peering",
         "Your device, HQ, and the link between them.",
         purpose=Purpose.FIGURES,
-        rules="""
-        **A connection is its two ends and the link between them.** It draws You, the link and HQ side by
-        side, the link in its network's color and the verdict's. It stacks the three in one column when
-        its own box is too narrow for them, wherever it is drawn.
-        The dialog's shell before the panel arrives (`partials/_connection_loading.html`) is the panel's
-        own box.
-        """,
         example=connection.CONNECTION_PEERING,
         states=connection.CONNECTION_PEERING_STATES,
     ),
@@ -484,17 +410,15 @@ PARTS = (
         "The one empty state: what is missing, then what would fill it.",
         purpose=Purpose.VALUES,
         rules="""
-        **Nothing empty takes space.** A panel with nothing to show is not drawn: the page closes up rather
-        than carrying a card that says "nothing here". An empty list says whether its own search or
-        filters emptied it, and offers the way back. A page with nothing yet says what is missing and,
-        where it can, what would fill it and where (`message`, `why`, an action); controls that only make
-        sense over data wait for the data. An absence where a value would stand (a fact, a cell, a row) is
-        the same part with `inline=True`: its words, quiet, in the line that holds them, with no frame.
+        A panel with nothing to show is not drawn. A page or a list with nothing says so with this part.
 
-        The message is the fact alone, one sentence ("No playbooks adopted yet."), with no how-to after
-        it: the action and the page's controls say what to do. An absence that has a reason (nothing
-        read yet, by what and how often; cannot be read, and why) is `absent=`, an `absence.Absent` the
-        view hands over, drawn as every absent value is.
+        - `message` is the fact alone, one sentence ("No playbooks adopted yet."), never how-to. `why`, the
+          action and the page's controls say what would fill it.
+        - An empty list says whether its own search or filters emptied it, and offers the way back. Controls
+          that only make sense over data wait for the data.
+        - An absence with a reason (not read yet, cannot be read) is `absent=`, an `absence.Absent` the view
+          hands over.
+        - `inline=True` is an absence where a value would stand: its words, quiet, with no frame.
         """,
         example=records.EMPTY_STATE,
         states=records.EMPTY_STATE_STATES,
@@ -506,11 +430,9 @@ PARTS = (
         draws=(PAGE_HEAD,),
         rules="""
         `{% include "partials/_error_page.html" with code="404" title="Page not found" body="..."
-        search=user.is_authenticated only %}` is the whole of what 403, 404 and 500 show. It stands
-        outside the page frame and so titles itself: the status over the title, what happened and what to
-        do, and the one way back to the dashboard. `request_id` names the id the log line for the failure
-        carries, linked to `error_url`, the page of the error HQ kept under it, for a reader who may open
-        it, and `search` offers the search field.
+        search=user.is_authenticated only %}` is the whole of what 403, 404 and 500 show, outside the page
+        frame. `body` says what happened and what to do. `request_id` names the log line's id, linked to
+        `error_url` for a reader who may open it. `search` offers the search field.
         """,
         example=pages.ERROR_PAGE,
         states=pages.ERROR_PAGE_STATES,
@@ -520,11 +442,9 @@ PARTS = (
         "The label on a saved demo's made-up connection.",
         purpose=Purpose.FRAME,
         rules="""
-        **A saved copy never says "you" about another reader.** Anything that describes the reader's own
-        connection includes this part. On a live HQ it renders nothing; on a saved copy
-        (`SEVERINO_RENDERED_COPY`, set only in code by whatever renders the copy, as the demo does) it
-        marks the line as an example connection, not the reader's. *Gate:*
-        `tools/demo_check.py` on the built demo.
+        Anything that describes the reader's own connection includes this part. On a live HQ it draws
+        nothing. On a saved copy (`SEVERINO_RENDERED_COPY`) it marks the line as an example connection, not
+        the reader's. *Gate:* `tools/demo_check.py`.
         """,
         example=connection.EXAMPLE_CONNECTION,
         states=connection.EXAMPLE_CONNECTION_STATES,
@@ -534,51 +454,26 @@ PARTS = (
         "A form that writes: its token, its errors, its fields or its table, and its closing row.",
         purpose=Purpose.FORMS,
         rules="""
-        **A form's fields take as many columns as fit.** Fields flow in reading order across as many
-        columns as hold a field of 18rem, so a wide frame gains columns rather than stretching each input,
-        and a phone's is one. A textarea, a checkbox, a group of choices, a field marked wide, errors, a command's
-        confirmation and the actions take the row. A group of checkboxes reads across. Every box stands on
-        the middle of the first line of its words, by one rule (`base.css`), so a form sets none. A field marked
-        `starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the
-        two read across together and a third column never splits them. A field another one calls for is
-        marked `when` (`repeat=weekly`), and forms.css shows it for that choice. A command's form is this grid too:
-        `.form` is the one form layout. *Catalog:* `form/page-pairs`, `form/boxes`.
+        A page that is a record's form or a command's returns the `Form` it is, and this part draws it whole:
+        its token, its errors, each field with its help, and one closing row (the verb, Cancel, a note).
 
-        **Every form a page is about is drawn one way.** A page that is a record's form or a command's
-        returns the `Form` it is: one card spanning its column holding this one partial. It draws the
-        form's token, then its errors above the fields (`partials/_form_errors.html`), then each field
-        with its help under it (`templates/django/forms/field.html`). It ends with one closing row
-        (`partials/_form_actions.html`): the primary verb, Cancel, and a note on what saving does where
-        the page has one. For a standard form pass just `form` and `verb`. Use `only` to keep the
-        page's other values out of the form. A custom fields template that reads the page's context
-        needs that context too. `fields` names a template for fields beyond the form's own loop,
-        and `method="get"` makes it a query with no write token. `bar=True` pins the closing row to the
-        screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
-        A field's help is its command's meaning (`records.described`), so the form and the command page
-        say the same; a form writes its own only for what it alone asks. The view supplies the verb and
-        the way back, never a template (`form_note` from the view). A form whose command would be refused
-        whatever it holds, or whose reader may run none of the commands its page `runs`, draws its verb
-        refused, as any such press is, and leaves out its `note`, with nothing for the view to say. A form
-        a script or test finds names its `data-` attributes as `hooks`.
-
-        A form that asks one question is one visible field of a line (words, a number, a date, one
-        choice) closed by its verb alone. It draws its button on the field's line where the field keeps
-        18rem beside it, and under it where it cannot, as a search or lookup form does. The partial
-        derives it (`asks_one_question`, then `.form.is-question`), so no page flags it. *Catalog:*
-        `form/lookup`, and `form/lookup-help` with its help and an error.
-
-        A form whose fields stand one to a row of a table (a group chosen for each record, a verdict for
-        each request) is the same partial with `table_body` naming the template that draws the table, its
-        `{% data_table %}`. The form lays out no fields of its own, so it adds no box: the table reaches
-        its section's sides as a table section's does, and the closing row stands under it. The page draws
-        it inside the one section that heads what it saves, never with sections of its body standing
-        alone, so the closing row is framed with every field it sends. The form
-        declares one field for each row, named by the row (`group-<id>`), so each control's name and id
-        are its own. A row moved between two drawings still posts its own value, where a formset's names
-        follow each row's place. Each row's cell draws its field with `partials/_row_field.html`: the
-        control, its label for a screen reader alone (the column's heading names it on the page), and its
-        errors under it. A row's own buttons are posting `{% button %}`s, which post the page's own form,
-        so they sit in this one.
+        - A standard form takes just `form` and `verb`, with `only` to keep the page's other values out. The
+          view supplies the verb, the note (`form_note`) and where the form goes when nothing opened it,
+          never a template. Cancel and the save go back to the page that opened it (`security.opened_from`).
+        - `fields` names a template for fields beyond the form's own loop, `method="get"` makes it a query,
+          and `hooks` are the `data-` attributes a script or test finds it by.
+        - `bar=True` pins the closing row to the screen's foot once the form has changed.
+        - Fields flow in reading order, as many to a row as fit. One marked `starts_pair` (a range's start)
+          shares a row with the field after it. One marked `when` (`repeat=weekly`) shows for that choice.
+        - A field's help is its command's meaning (`records.described`). A form writes its own only for what
+          it alone asks.
+        - A form whose command would be refused, or whose reader may run none of the commands its page
+          `runs`, draws its verb refused. The view says nothing for it.
+        - A form of one short question draws its button on the field's line (`asks_one_question`). No page
+          flags it.
+        - A form with one field for each row of a table is given that table as `holds`. It declares a field
+          a row, named by the row (`group-<id>`), and each cell draws its own with
+          `partials/_row_field.html`. The page draws it inside the one section that heads what it saves.
         """,
         example=forms.FORM,
     ),
@@ -587,18 +482,9 @@ PARTS = (
         "A form's closing row: its one verb, Cancel, and what saving does.",
         purpose=Purpose.FORMS,
         rules="""
-        **A press leaves the closing row in place.** Whether the answer replaces the page or
-        a region, the pressed button shows its busy band and keeps its words. A screen reader
-        is told the progress (`speak` in fragment.js), which takes no room.
-        A repeat press sends nothing while the first is out. A refusal in place has its own
-        visible line, which is spoken too, and a press after it sends again.
-        *Catalog:* `part/form-actions-in-place`. *Walk:* `FragmentBrowserTests`.
-
-        **A pinned row's verb is primary once there is something to save.** A form with `bar=True`
-        stands among a page's other sections, so while nothing in it is edited (`data-changed`) its
-        verb is drawn as any other button. A form that is the page keeps its verb primary from the
-        first draw: saving is what that page is for. *Catalog:* `part/form-actions-bar` and
-        `part/form-actions-bar-changed`.
+        A press leaves the closing row in place: the button shows it is busy and keeps its words, and a
+        repeat press sends nothing while the first is out. A form with `bar=True` draws its verb as primary
+        only once something is edited. A form that is the page keeps it primary from the first draw.
         """,
         example=forms.FORM_ACTIONS,
         states={
@@ -612,8 +498,7 @@ PARTS = (
         "What was wrong with a submitted form that no field in sight says, above its fields.",
         purpose=Purpose.FORMS,
         rules="""
-        **No refusal is silent.** An error on a field the form hides is said here, under the field's
-        label. *Catalog:* `part/form-errors-hidden`.
+        An error on a field the form hides is said here, under the field's label.
         """,
         example=forms.FORM_ERRORS,
         states=forms.FORM_ERRORS_STATES,
@@ -629,12 +514,9 @@ PARTS = (
         "An account's picture, name and handle.",
         purpose=Purpose.VALUES,
         rules="""
-        **An account is named by this part.** It draws its picture (a `data:` URI or an HQ path, never
-        another host's address) and its name, with a state beside it drawn by `{% status %}`. Its handle
-        leads to it, then a line in its own words. In a card followed by a band of counts (`{% facts
-        layout="band" %}`), the two share one line once the card holds the identity beside four counts
-        across, as the Starred page heads with your GitHub profile, and the band takes the line below when
-        narrower.
+        An account is named by this part: its picture (a `data:` URI or an HQ path, never another host's
+        address), its name, a state beside it drawn by `{% status %}`, its handle as a link, then a line in
+        its own words.
         """,
         example=connection.IDENTITY,
         states=connection.IDENTITY_STATES,
@@ -658,9 +540,9 @@ PARTS = (
         "Free text written by hand, with the names HQ knows in it as links.",
         purpose=Purpose.VALUES,
         rules="""
-        Every free text written by hand (a record's notes, a message sent through the contact form) is this
-        part, over the text's runs that `application.where_it_runs.named_links` finds: each name a link as
-        every mention is, and its line breaks kept.
+        Free text written by hand (a record's notes, a contact message) is this part, over the runs
+        `application.where_it_runs.named_links` finds. Each name it mentions is a link, and its line breaks
+        are kept.
         """,
         example=records.LINKED_TEXT,
     ),
@@ -668,12 +550,6 @@ PARTS = (
         "messages",
         "What the last action said, each message in its tone.",
         purpose=Purpose.FRAME,
-        rules="""
-        A page's messages stand over the page in the window's corner, each line a toast that leaves after a while
-        unless it is an error. The component catalog draws each line in place (`_messages.html#lines`), every tone
-        visible where its entry stands, as it draws Search's results outside their dialog, so the
-        toast's corner and its shadow are the page's alone.
-        """,
         example=pages.MESSAGES,
     ),
     _part(
@@ -695,13 +571,9 @@ PARTS = (
         "The open problems and the work about what a page shows, as notification rows in one card.",
         purpose=Purpose.PROBLEMS,
         rules="""
-        **The page's cut of Notifications.** A thing's page draws the rows Notifications holds about it from this
-        part, in one card, drawn as the dashboard's card draws Notifications, each row saying how it stands
-        by its own mark. On a page made of parts a part's rows sit in that part's card
-        (`partials/_problems.html#rest`); one whose part the page does not draw stays in the problems'
-        card. The status at the top is the one problem by its title, or several counted by urgency ("1
-        urgent · 1 needs attention"), and links to the first (`problems.asked`); a figure in the summary
-        band leads with how many problems its part has, in their tone, and links to them.
+        A thing's page draws the rows Notifications holds about it from this part, in one card. On a page
+        made of parts, a part's rows sit in that part's card (`partials/_problems.html#rest`), and one whose
+        part the page does not draw stays here.
         """,
         example=records.PROBLEMS,
         states=records.PROBLEMS_STATES,
@@ -725,20 +597,13 @@ PARTS = (
         purpose=Purpose.FRAME,
         pieces=("partials/_user_menu.html",),
         rules="""
-        **The header is one row.** When room runs out, the search field collapses to a button that opens
-        over the navigation, then the sections move behind the toggle. The navigation never shrinks below
-        its own content, and the bar's controls all take their size from `--control-size`. The
-        person's control shows their name beside the mark at any width whose bar has room for it, cut
-        past four controls, and only the mark where there is none.
+        The site's one header. When room runs out the search field folds to a button, then the sections move
+        behind the menu toggle.
 
-        **A section opens in place.** A section is a disclosure, and opening one closes any other. On
-        the bar, its links hang beneath its button. In the toggle's menu, its links run on beneath its
-        row, a step in, and every other row stays where it was, as an accordion's do.
-
-        **The user menu says whose session it is first.** It shows the person's picture, kept by HQ from
-        sign-on and never loaded from the provider by a page. Then come their name, what the account may
-        do, and how long ago they signed in, in hours or days. Then what can be set: the two switches
-        share a line, names over tracks, and the theme has its row. Then where the menu leads.
+        - A section is a disclosure, and opening one closes any other.
+        - The user menu says whose session it is first (picture, name, what the account may do, how long ago
+          they signed in), then what can be set, then its links. HQ keeps the picture, and no page loads it
+          from the provider.
         """,
         example=pages.SITE_HEADER,
         states=pages.SITE_HEADER_STATES,
@@ -748,24 +613,14 @@ PARTS = (
         "A list's toolbar: its filters, its sort, its columns and what is selected.",
         purpose=Purpose.RECORDS,
         rules="""
-        **A table's filter is a popover.** Its button names its panel with `popovertarget`. The panel
-        (`popover`, its id `table-filter-<name>`) opens in the top layer, placed against the button by
-        anchor positioning. It sits below the button from its left edge, or from its right edge when that
-        would cross the screen (`position-try-fallbacks: flip-inline`, which the browser decides against
-        the viewport). The browser dismisses it on an outside press or Escape, and the fragment primitive
-        shows it again after a swap that replaces it, found by its id, so a ticked box leaves its menu
-        open. No script places or closes it.
+        A list's filters, each a button that opens its panel.
 
-        **A filter whose values grow with the records is typed.** A `typed` `ListFilter` (a
-        subject, a delivery id) draws a panel holding one search field for its value, matched whole by the
-        list, so the page weighs the same however many values the records hold. A list that declares its
-        span (`ListSpan`) draws one more such menu, named for the moment it narrows by, with a date-time
-        field for each bound, `since` and `before`, in HQ's time zone.
-
-        **A field is found by the name it is sent as.** The list's own search and a typed filter are
-        both search fields: the search is the one sent as `q`, a typed filter's is sent as its filter's
-        name. A script or check that means one finds it by that name, never by its type or whether it
-        shows.
+        - A filter whose values grow with the records (a subject, a delivery id) is a `typed` `ListFilter`:
+          one search field, matched whole.
+        - A list that declares its span (`ListSpan`) gets one more, a date-time field for each bound,
+          `since` and `before`, in HQ's time zone.
+        - A script or a check finds a field by the name it is sent as, `q` for the search, never by its type
+          or whether it shows.
         """,
         states=records.TABLE_TOOLBAR_STATES,
     ),
@@ -775,9 +630,8 @@ PARTS = (
         "A set of toggles that filter what a view shows.",
         purpose=Purpose.RECORDS,
         rules="""
-        No chip walls: a set of on-or-off choices is this part, checkboxes in a row of their own words
-        under one hidden legend, named (`name=`) when Filter sends them and unnamed when the page's script
-        narrows what it already holds.
+        A set of on-or-off choices is this part, never a wall of chips. It is named (`name=`) when Filter
+        sends it, and unnamed when the page's script narrows what it already holds.
         """,
         example=forms.TOGGLE_SET,
     ),
@@ -788,37 +642,18 @@ PARTS = (
         purpose=Purpose.FRAME,
         draws=(ASK,),
         rules="""
-        **A page about one thing asks for that thing's readings.** A machine's page, a service's page and
-        a record's page name which page they are as `page_visit` (`visit_refresh.page_visit`). They do so
-        only where a controller will read what it asks for (`cadence.WorkerStanding.takes_reads`): one
-        whose heartbeat says it reports to this HQ, and is not silent. Where none will, the page draws no
-        ask and no note, so it never promises a refresh that cannot come. `page.html` draws the ask, and
-        its note ends the head's first line, the trail's or else the title's, in the room its words leave. Nobody pressed the ask, so its
-        note says nothing while the readings are under way or once they land, which the page drawn again
-        shows: it says only a failure, and the offer of a newer reading it could not draw in place
-        (`asks.SHOW_NEWER`). It asks the line for no size, so the trail beside it keeps its words and
-        never moves whatever the note says; a failure's sentence longer than its room is cut, whole in its
-        title. The dashboard names itself only when a reading its notifications are drawn from is due
-        (`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or security check
-        readings it shows are due. The panel asks once its dialog is open, and names itself as the part
-        to refresh; its note ends the title's line of the page or the dialog (`visits=True`) around it. A region that carries its own address (`data-fragment`) is fetched from there, so the
-        panel fills in place on whatever page the dialog opened over.
+        A page about one thing asks for that thing's readings once it is showing. The view names the page as
+        `page_visit` (`visit_refresh.page_visit`), and `page.html` draws the ask.
 
-        Until the reading lands, a value from an older reading is said as last seen, as of when it was
-        read, never as how things stand now: its age is no fault. Only a read that fails says so, in the
-        ask's note, with why.
-
-        Once the page is showing, it posts that. HQ works out which kinds the page is assembled from and
-        asks the controller for those whose last attempt is older than their cadence
-        (`hq/platform/application/freshness.py`).
-
-        - Opening a page never logs in to a machine: a kind whose reader opens a shell is left to the
-          scheduled read.
-        - A page in a background tab asks for nothing, a GET never does, and the request cannot name a
-          connection or a kind.
-        - When the reading lands, the page's content is fetched again and swapped in place, the ask's own
-          line kept. Only if that fails does the page load again, once; if the operator has touched it or it
-          reloaded a moment ago, it says a newer reading is in and leaves showing it to them.
+        - HQ works out which kinds of reading the page uses and asks for those past their cadence
+          (`hq/platform/application/freshness.py`). The request cannot name a connection or a kind. Opening
+          a page never logs in to a machine.
+        - A page names itself only while a controller that reports to this HQ can take the read
+          (`cadence.WorkerStanding.takes_reads`). The dashboard and the connection panel do so only while a
+          reading they draw is due (`visit_refresh.PAGES`).
+        - The note says only a failure, or offers a newer reading it could not draw in place
+          (`asks.SHOW_NEWER`). Until the reading lands, an older value is said as last seen, with when it
+          was read.
         """,
         states=pages.VISIT_REFRESH_STATES,
     ),

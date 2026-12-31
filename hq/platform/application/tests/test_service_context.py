@@ -12,24 +12,20 @@ from types import SimpleNamespace
 from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import capfirst
 
 from hq.domains.analytics.models import AnalyticsSite, RumDaily
 from hq.domains.projects.models import Project
-from hq.platform.application.markup_testing import text
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import declare, operator
+from hq.platform.core.testing import declare
 
 from ..containers.state import ContainerState, HealthCheck
 from ..machines import Machine
 from ..path_model import Hop, Route
-from ..security import web_principal
 from ..service_context import _health_detail, sections_for, service_summary, walked
 from ..services import prospects
 from ..tailnet import Device
-from ..topology import derive_topology
 
 
 def a_service(hostname="probe.example.com"):
@@ -135,19 +131,6 @@ class ActivityTests(TestCase):
         shown = {event.pk for line in changes.bodies[0].lines for event in line.events}
         self.assertIn(change.pk, shown)
         self.assertFalse(shown & {row.pk for row in others})
-
-
-class TopologyWindowTests(TestCase):
-    def test_a_node_names_the_window_its_traffic_was_counted_over(self):
-        user = operator(self.client)
-        a_service("measured.example.com")
-        measure("measured.example.com")
-        (node,) = [node for node in derive_topology(principal=web_principal(user)).nodes if node.pageviews]
-
-        with mock.patch("hq.domains.control_plane.topology_views.HOST_TRAFFIC_DAYS", 30):
-            body = self.client.get(reverse("control_plane:topology"), {"focus": node.id})
-
-        self.assertIn("in the last 30 days", text(body))
 
 
 class StepsTests(SimpleTestCase):

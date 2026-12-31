@@ -12,7 +12,7 @@
 #USAGE flag "--permissions <file>" help="Permission list file (default: what the readings need)"
 #USAGE flag "--list-groups" help="Print permission group names and scopes, then exit"
 #USAGE flag "--store <ref>" help="Create the token and store it at op://<vault>/<item>/<field>"
-#USAGE flag "--token <id>" help="Add to this existing token, by its id, the permissions it lacks"
+#USAGE flag "--token <id>" help="Set this existing token, by its id, to what HQ asks: add what it lacks, remove the writes HQ does not use, every write without --manages"
 #USAGE flag "--apply" help="With --token, update the token; without it, print what would change"
 
 # The bootstrap token comes from the environment, never a flag:

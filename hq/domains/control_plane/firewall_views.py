@@ -71,12 +71,12 @@ class _OfMachine(PageMixin):
     page_trail = (("Machines", reverse_lazy("control_plane:machines")),)
     variants: tuple[str, ...] = ("", UNDO)
 
-    def get_success_url(self) -> str:
+    def home(self) -> str:
         return reverse("control_plane:machine", args=[self.kwargs["server"]])
 
     @override
     def get_page_trail(self):
-        return (*self.page_trail, (self.kwargs["server"], self.get_success_url()))
+        return (*self.page_trail, (self.kwargs["server"], self.home()))
 
 
 class FirewallPathView(_OfMachine, ChangeForm):

@@ -1,9 +1,10 @@
 name: Demo
 
-# On each push to main, once a week and by hand: builds the demo, checks it
-# (browser:demo), and publishes the checked folder to GitHub Pages. The
-# weekly run keeps the pages' dates and ages current while nothing lands. The
-# custom domain is set in the repository's Pages settings.
+# On each push to main, once a week and by hand: builds the demo its pull
+# request checked (browser:demo) and publishes it to GitHub Pages. The weekly
+# run keeps the pages' dates and ages current while nothing lands. The custom
+# domain is set in the repository's Pages settings, and a repository with no
+# Pages site builds nothing.
 on:
   push:
     branches: [main]
@@ -20,41 +21,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Named for the task it runs, as every gate job is.
-  browser:
-    name: Browser (demo)
+  build:
+    name: Build the demo
     # Compared as text, so only GitHub saying there are none skips it.
     if: format('{0}', github.event.repository.has_pages) != 'false'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    # In Playwright's image, with its browsers, as CI's browser job runs.
-    container:
-      image: mcr.microsoft.com/playwright/python:v1.66.1-resolute@sha256:ac14e069cc879c3cbefb2036ca24d44168cb3b260f06e2c7bb3a3e7ddc32e36c
-      options: --user 1001 --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - name: Build and check
-        run: mise run browser:demo
+      - name: Build the demo
+        run: mise run demo:build
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: var/demo
 
-  no-pages:
-    name: No Pages
-    if: format('{0}', github.event.repository.has_pages) == 'false'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Say what publishes the demo
-        run: echo "::notice title=Demo skipped::GitHub Pages is not set up here. In the repository's Pages settings, choose GitHub Actions as the source."
-
   publish:
     name: Publish
-    needs: browser
+    needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     # Can publish Pages; cannot write to the repository.

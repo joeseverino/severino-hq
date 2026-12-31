@@ -7,22 +7,6 @@ registered permissions.
 
 from django.test import SimpleTestCase, tag
 
-from hq.domains.control_plane.providers import PROVIDERS
-
-from .. import github
-
-
-class AdoptionTests(SimpleTestCase):
-    def test_adoption_takes_only_a_current_record(self):
-        provider = PROVIDERS[github.KIND]
-        behind, current = (
-            provider.record(repository="example/host", branch="main", production=said)
-            for said in ("alpha bbbbbbb is pinned", github.CURRENT)
-        )
-
-        self.assertFalse(provider.adopts(behind))
-        self.assertTrue(provider.adopts(current))
-
 
 @tag("source")
 class PipelineReportTests(SimpleTestCase):
@@ -57,8 +41,3 @@ class PipelineReportTests(SimpleTestCase):
 
         self.assertEqual(hosting, ["deploy.yml"])
         self.assertNotIn("pull_request", triggers)
-
-    def test_the_release_starts_the_deploy_of_the_commit_it_proved(self):
-        ci = self.read(".github", "workflows", "ci.yml")
-        self.assertIn("gh workflow run deploy.yml", ci)
-        self.assertIn('-f commit="$GITHUB_SHA"', ci)

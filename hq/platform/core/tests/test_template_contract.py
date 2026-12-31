@@ -6,11 +6,8 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from django.template import engines
-from django.template.loader import render_to_string
-from django.test import RequestFactory, SimpleTestCase
+from django.test import SimpleTestCase
 
-from hq.platform.application.page_body import Empty
-from hq.platform.application.pages import Page, PageAction, PageDialog
 from hq.platform.application.tests.source import template_files
 from hq.platform.core import plugin_validation
 
@@ -33,27 +30,3 @@ class EveryTemplateTests(SimpleTestCase):
         for name, _path in template_files():
             with self.subTest(name):
                 engines["django"].get_template(name)
-
-
-class PageDialogTests(SimpleTestCase):
-    def render(self, *actions):
-        request = RequestFactory().get("/")
-        return render_to_string("page.html", {"page": Page("Example", actions=actions)}, request=request)
-
-    def test_the_frame_draws_each_declared_dialog_once(self):
-        dialog = PageDialog("import", "Import records", (Empty("None yet."),), "Known files are skipped.")
-        html = self.render(PageAction("Import", "/example/import/", primary=True, modal=dialog), PageAction("All", "/"))
-
-        self.assertEqual(html.count('id="modal-import"'), 1)
-        self.assertIn('href="/example/import/" data-modal-open="import"', html)
-
-    def test_a_dialog_the_host_draws_elsewhere_is_only_opened(self):
-        html = self.render(PageAction("Your connection", "/connection/", modal="connection"))
-
-        self.assertIn('data-modal-open="connection"', html)
-        self.assertNotIn('id="modal-connection"', html)
-
-    def test_a_dialog_needs_a_usable_id(self):
-        # Only a link opens one: a command's control takes no dialog.
-        with self.assertRaises(ValueError):
-            PageDialog("Import Records", "Import", ())

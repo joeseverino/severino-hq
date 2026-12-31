@@ -2,7 +2,7 @@
 #
 # One image carries N extensions, so deploying one never replaces another.
 #
-# Compose builds each wheel from the pinned commit and writes the lock that
+# CI builds each wheel from the pinned commit and writes the lock that
 # names them, before it invokes this build. The runtime refuses to boot unless
 # the lock exactly matches the enabled set.
 
@@ -14,7 +14,7 @@ ARG HQ_IMAGE=scratch
 # host image's tools stage does, with the same mise). mise.toml reads Go's
 # release from go.mod, so mise cannot load it without that file.
 FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS tools
-COPY --from=ghcr.io/jdx/mise:2026.12.21@sha256:8eef8038d0896623077a810dd6bfd9cf8056a7534f672d5569565f6ab3d3d9da /usr/local/bin/mise /usr/local/bin/mise
+COPY --from=ghcr.io/jdx/mise:2026.12.22@sha256:e1f5580ab239e3eee23fddfcc3c0695c59e9de6a54607d73f9389d13fa73d455 /usr/local/bin/mise /usr/local/bin/mise
 ENV MISE_TRUSTED_CONFIG_PATHS=/tools
 WORKDIR /tools
 COPY mise.toml mise.lock go.mod ./
@@ -27,7 +27,7 @@ RUN mise install uv ast-grep typos \
 FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS installer-base
 COPY --from=tools /opt/bin/uv /usr/local/bin/uv
 # The extension check's scan and spelling check of a package's source
-# (tools/pipeline/check-plugin.sh), which Compose runs in this base. The
+# (tools/pipeline/check-plugin.sh), which CI runs in this base. The
 # installer stage after it ships only /install, so the runtime never holds them.
 COPY --from=tools /opt/bin/ast-grep /opt/bin/typos /usr/local/bin/
 # Every wheel an installer of this base installs carries its bytecode, as the

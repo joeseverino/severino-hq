@@ -81,18 +81,6 @@ def standing(deployments: Sequence[Deployed]) -> int:
     return next((at for at, item in enumerate(deployments) if item.settles), 0)
 
 
-def before(deployments: Sequence[Deployed], sha: str) -> Deployed | None:
-    """The release production ran before ``sha``: the newest live release of
-    another commit older than ``sha``'s newest deployment, or, for a commit
-    never deployed, the newest live release. A commit deployed again is never
-    its own release before."""
-
-    at = next((index for index, item in enumerate(deployments) if item.sha == sha), None)
-    if at is None:
-        return next((item for item in deployments if item.went_live), None)
-    return before_at(deployments, at)
-
-
 def redeploys(deployments: Sequence[Deployed], index: int) -> bool:
     """Whether the deployment at ``index`` ran again the commit production
     already ran: the live release before it is the same one."""

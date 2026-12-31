@@ -1,7 +1,7 @@
 """A sentence a page shows closes through ``ended``, never on a bare period after a value.
 
 One rule for the host and its extensions, kept in ``hq.platform.core.plugin_validation``, which
-says what it refuses and what it leaves bare. ``lint:sentence-ends`` holds the
+says what it refuses and what it leaves bare. ``lint:files`` holds the
 host's code that builds page text to it.
 """
 

@@ -6,7 +6,7 @@ previewed with nobody asking only where every move of the branch to it, since
 the last commit a run of the playbook started at, was a merge a person who may
 run that playbook made or decided (``judged``). Who moved the branch is what
 GitHub's own activity list says as the repository is read, never what an event
-told of it. docs/Architecture.md, "Applying each head".
+told of it. docs/Playbooks.md, "Applying each head".
 """
 
 from collections.abc import Collection, Iterable, Mapping

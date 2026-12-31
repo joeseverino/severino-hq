@@ -884,8 +884,8 @@ def _upstream(address: str, *, on: str) -> list[Hop]:
 # ----- HQ itself -------------------------------------------------------------
 
 
-def hq_path(request: Any = None, *, found: Any = None) -> ServicePath | None:
-    """HQ's own path; for a request, from the caller's device, each hop joined
+def hq_path(request: Any, *, found: Any) -> ServicePath | None:
+    """HQ's own path for a request, from the caller's device, each hop joined
     to what the request shows (``request.path.joined``), with ``found`` its
     ``request.connection.Connection``. Only ``request_path`` asks with one, so
     every page that draws a request's path draws the one it reads.
@@ -895,17 +895,11 @@ def hq_path(request: Any = None, *, found: Any = None) -> ServicePath | None:
     if own is None:
         return None
     walked = path_to(_asked_for(request, own))
-    if request is None:
-        return walked
-
     return request_path.joined(walked, request, found)
 
 
 def _asked_for(request: Any, own: Any) -> str:
     """The name the request asked for when it is one of HQ's, else HQ's first."""
-
-    if request is None:
-        return own.hostname
 
     host = normalized_hostname(split_host_port(request.get_host())[0])
     return host if host in own.hostnames else own.hostname

@@ -43,7 +43,7 @@ from tools.browser.probes.settle import (
     STILL,
     hushed,
 )
-from tools.browser.probes.tables import PRESS, TABLE_LAYOUT, UNPRESS, tables_read
+from tools.browser.probes.tables import PRESS, ROWS_OUT, TABLE_LAYOUT, UNPRESS, tables_read
 from tools.browser.reading import _in_one_trip, bounded, taken
 from tools.browser.shots import add_css, shoot_page
 from tools.browser.survey import (
@@ -55,7 +55,15 @@ from tools.browser.survey import (
     table_probes,
 )
 from tools.browser.uncaught import Uncaught
-from tools.browser.widths import LARGEST, NARROWEST, query_edges, viewport, viewport_queries
+from tools.browser.widths import (
+    LARGEST,
+    NARROWEST,
+    query_edges,
+    region_steps,
+    steps_crossed,
+    viewport,
+    viewport_queries,
+)
 lazy from hq.platform.core.tests.browser import catalog
 
 # Named for annotations alone: a class's annotations can be read as it is made
@@ -250,7 +258,9 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
     part = (1, 1)
     # A failure says its findings whole: a reader acts on all of them.
     maxDiff = None
-    # Whether a test keeps Playwright's trace of what it did (``start``).
+    # Whether a test keeps Playwright's trace of what it did (``start``), which
+    # reads the whole page around every call: a sweep keeps none, since its
+    # failure's shot and `dev:look` show all it did.
     traced = True
     # Set once a class by setUpClass, and a test's context by start.
     policy: dict[str, str]
@@ -751,65 +761,61 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
 
         A table's room changes only where its shape changes (`TABLE_LAYOUT`):
         at an edge of the stylesheet's viewport queries, and between two edges
-        wherever a box around it wraps or adds a track, or a table gives way
-        or takes back what it gave, each of which moves one way as the window
-        grows. Within a shape a region grows with the window and a table at
-        its narrowest asks no more than it did, so a table that holds every
-        check at the first width of a shape holds them at every width of it.
-        So the sweep finds those widths, reading only the shape at each span's
-        two ends and halving a span whose ends differ down to the first width
-        of each new shape, and reads the checks once at each (`tables_read`).
-        It does so with the rows the page's folds hold folded, then again with
-        them open, since a table fits the rows it shows; the rows are opened
-        with the folds open, so every row is read open."""
+        wherever a box around it wraps or adds a track, or its columns leave
+        at a width of its region the stylesheet names. Each moves one way as
+        the window grows, and within a shape a table only gains room, so one
+        that holds every check at a shape's first width holds them at all of
+        its widths. The search reads the shape at both ends of each span
+        between edges and halves a span whose ends differ, first by the
+        windows where a region should cross a named width (`steps_crossed`),
+        then by the window, down to each shape's first width. A region
+        contains its width (tables.css), so no row can change a shape and the
+        rows are left out while it searches (`ROWS_OUT`). The checks are then
+        read once at each shape (`tables_read`)."""
 
         loaded = self.page.viewport_size
         layout = self.css([SELECTORS["table_scroll"], viewport_queries(stylesheet())])
+        if not self.page.locator(f"main {layout[0]}").count():
+            return {}
         probes = table_probes()
         sources, args = zip(*probes.values(), strict=True)
         script = tables_read(hushed(_in_one_trip(sources)))
         # Each finding once, as first found: the same defect at another width
         # or in another state differs only in its measures.
         found: dict[str, dict[str, str]] = {}
+        shapes: dict[int, str] = {}
+        steps = region_steps(stylesheet())
 
-        def take(check, said, where):
-            kept = found.setdefault(check, {})
-            for line in said:
-                kept.setdefault(re.sub(r"\d+", "#", str(line)), f"{line} {where}")
+        def shape(width):
+            self.page.set_viewport_size(viewport(width))
+            shapes[width], sizes = self.page.evaluate(TABLE_LAYOUT, layout)
+            return sizes
+
+        def between(low, high, likely):
+            if high - low > 1 and shapes[low] != shapes[high]:
+                likely = [at for at in likely if low < at < high]
+                middle = likely[len(likely) // 2] if likely else (low + high) // 2
+                shape(middle)
+                between(low, middle, likely)
+                between(middle, high, likely)
 
         def sweep(state, rows):
-            shapes: dict[int, str] = {}
-
-            def shape(width):
-                self.page.set_viewport_size(viewport(width))
-                shapes[width], sizes = self.page.evaluate(TABLE_LAYOUT, layout)
-                return sizes
-
-            def between(low, high):
-                if high - low > 1 and shapes[low] != shapes[high]:
-                    middle = (low + high) // 2
-                    shape(middle)
-                    between(low, middle)
-                    between(middle, high)
-
-            # A page with no table region has nothing to sweep.
-            if not shape(NARROWEST):
-                return
-            edges = query_edges(layout[1])
-            for low, high in zip([NARROWEST, *edges], [edge - 1 for edge in edges] + [LARGEST], strict=True):
-                for width in {low, high} - shapes.keys():
-                    shape(width)
-                between(low, high)
-            widths = sorted(shapes)
-            for width in [NARROWEST, *(width for before, width in pairwise(widths) if shapes[width] != shapes[before])]:
+            for width in [NARROWEST, *(at for before, at in pairwise(sorted(shapes)) if shapes[at] != shapes[before])]:
                 self.page.set_viewport_size(viewport(width))
                 for said_state, outcomes in self.page.evaluate(script, self.css([state, rows, args])):
                     where = f"at {width}px" + (f", {said_state}" if said_state else "")
                     for check, (returned, value, ms) in zip(probes, outcomes, strict=False):
                         self.spent(CHECK_COSTS, check, ms / 1000, f"{self.where()} {where}")
-                        take(check, findings_of(check, returned, value), where)
+                        for line in findings_of(check, returned, value):
+                            found.setdefault(check, {}).setdefault(re.sub(r"\d+", "#", str(line)), f"{line} {where}")
 
         folds = self.page.evaluate_handle(PRESS, self.css(SELECTORS["row_fold"]))
+        rows_out = self.page.evaluate_handle(ROWS_OUT, layout[0])
+        for low, after in pairwise([NARROWEST, *query_edges(layout[1]), LARGEST + 1]):
+            high = after - 1
+            between(low, high, steps_crossed(steps, (low, shape(low)), (high, shape(high))))
+        rows_out.evaluate("(rows) => rows.forEach((row) => { row.style.display = ''; })")
+        rows_out.dispose()
         if self.page.evaluate("(pressed) => pressed.length", folds):
             sweep("its folds open", SELECTORS["row_opener"])
             folds.evaluate(UNPRESS)
@@ -819,7 +825,7 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
         folds.dispose()
         self.page.set_viewport_size(loaded)
         self.page.evaluate(SETTLE)
-        return {check: list(said.values()) for check, said in found.items() if said}
+        return {check: list(said.values()) for check, said in found.items()}
 
     def in_scheme(self, scheme):
         """The same load painted in ``scheme``'s palette (``PAINT_IN``), or as

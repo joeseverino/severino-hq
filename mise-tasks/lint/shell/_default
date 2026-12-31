@@ -1,9 +1,0 @@
-#!/bin/sh
-#MISE description="Every shell file parses and passes shellcheck; the shell suites pass"
-#MISE hide=true
-set -eu
-# The suites run whatever the scripts gate found, so one run reports every failure.
-failed=0
-mise run lint:shell:scripts || failed=1
-mise run lint:shell:suites tests/shell/test-*.sh || failed=1
-exit "${failed}"

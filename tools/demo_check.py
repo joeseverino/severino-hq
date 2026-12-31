@@ -1,7 +1,6 @@
 """Checks the built demo (``mise run browser:demo``).
 
-Serves the build over plain HTTP and checks what demo/README.md lists under
-"What the checks hold".
+Serves the build over plain HTTP, and each test holds what its name says of it.
 """
 
 import json

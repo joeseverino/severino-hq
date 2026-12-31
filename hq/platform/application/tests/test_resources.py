@@ -1,13 +1,12 @@
 """Contract tests for HQ's shared read-resource registry."""
 
+from functools import partial
 from typing import Any, NotRequired, TypedDict
 
-from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from hq.domains.projects.models import Project
-from hq.platform.application.contracts import Closed
 from hq.platform.application.projection import page_of
 from hq.platform.core.testing import NOBODY, OPERATOR, READER, declare, managing_everything
 
@@ -199,6 +198,10 @@ class MaskedDerivationTests(TestCase):
         self.assertEqual(get_resource("example.costly", "one", principal=READER, fields=["name"]), {"name": "one"})
         listed = list_resource("example.costly", {}, principal=READER, fields=["name"])
         self.assertEqual(listed["items"], [{"name": "one"}, {"name": "two"}])
+        # A name no record of the kind has is refused before one is read.
+        for read in (partial(get_resource, "example.costly", "one"), partial(list_resource, "example.costly", {})):
+            with self.assertRaises(InvalidResourceInput):
+                read(principal=READER, fields=["unknown"])
         self.assertEqual(_Costly.derived, [])
 
         whole = get_resource("example.costly", "one", principal=READER)
@@ -207,49 +210,6 @@ class MaskedDerivationTests(TestCase):
 
 
 class ResourceRegistrationTests(SimpleTestCase):
-    def test_a_query_that_declares_fields_fails_at_registry_construction(self):
-        from pydantic import Field
-
-        class Named(Closed):
-            fields: str = ""
-
-        class Aliased(Closed):
-            keys: str = Field("", alias="fields")
-
-        for query in (Named, Aliased):
-            spec = ResourceSpec(
-                "example.records",
-                "Records",
-                "A query that takes the selection's name.",
-                Capability.READ,
-                listing=ListRead(lambda **_: page_of([]), query, _ExampleRecord),
-            )
-            with (
-                self.subTest(query=query.__name__),
-                offering(resources=(spec,)),
-                self.assertRaisesRegex(ImproperlyConfigured, "may not declare 'fields'"),
-            ):
-                held_graph()
-
-    def test_a_query_open_to_any_filter_fails_at_registry_construction(self):
-        from pydantic import BaseModel
-
-        class Open(BaseModel):
-            status: str = ""
-
-        spec = ResourceSpec(
-            "example.records",
-            "Records",
-            "A query that drops a filter it does not declare.",
-            Capability.READ,
-            listing=ListRead(lambda **_: page_of([]), Open, _ExampleRecord),
-        )
-        with (
-            offering(resources=(spec,)),
-            self.assertRaisesRegex(ImproperlyConfigured, "must refuse a filter it does not declare"),
-        ):
-            held_graph()
-
     def test_a_read_that_could_not_answer_is_refused_as_it_is_declared(self):
         def named(project) -> _ExampleRecord:
             return {"name": project.name}

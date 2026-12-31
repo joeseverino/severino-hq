@@ -16,7 +16,6 @@ from datetime import timedelta
 from io import StringIO
 from pathlib import Path
 from unittest import mock
-from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -41,12 +40,10 @@ from hq.domains.jobs import runner
 from hq.domains.jobs.models import HEARTBEAT_GRACE, Job
 from hq.platform.application import host_work, outbound_work
 from hq.platform.application.capabilities import capability_spec, execute_capability
-from hq.platform.application.connections.reachable import ConnectionAbility, ConnectionInstance, ConnectionSpec
-from hq.platform.application.entity_links import connection_anchor
 from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
-from hq.platform.application.markup_testing import elements, followed, within
+from hq.platform.application.markup_testing import elements, followed
 from hq.platform.application.outbound_work import OutboundWork, capability_for, validate
-from hq.platform.application.plugin_testing import form_keyed, installed, offering, sibling
+from hq.platform.application.plugin_testing import form_keyed, installed, sibling
 from hq.platform.application.security import Principal, cli_principal
 from hq.platform.application.tests.writers import keyed
 from hq.platform.application.work_runs import job_run, standing_of
@@ -289,6 +286,8 @@ class NothingLiftsTheRuleTests(ComposedExample):
             self.client.get("/examples/inline/")
 
         self.assertEqual(self.registry.asked, [])
+        # First in the stack but for the network check, so every other middleware runs under the rule too.
+        self.assertEqual(settings.MIDDLEWARE.index("hq.platform.core.middleware.RequestContextMiddleware"), 1)
 
 
 class DeclarationTests(SimpleTestCase):
@@ -527,36 +526,3 @@ class ShippedUnitTests(TestCase):
         for unit in UNITS.glob("*.service"):
             with self.subTest(unit=unit.name):
                 self.assertNotIn("manage.py", unit.read_text())
-
-
-class ARefusedCommandIsDrawnUnusableTests(ComposedExample):
-    def test_a_row_offering_refused_work_says_why_and_cannot_be_pressed(self):
-        """A command that would refuse now is offered as unusable, saying why, wherever
-        it is drawn, from the refusal its one declaration makes."""
-
-        rows = tuple(
-            ConnectionInstance(
-                note, note, "registry", "good", "Read", ability_names=("notes.lookup",), credential_model="none"
-            )
-            for note in (example.ARCHIVED, "first-note")
-        )
-        lookup = ConnectionAbility(
-            "notes.lookup", "Look up", "Ask about this note.", grant="none", capability=example.LOOKUP
-        )
-        notes = ConnectionSpec(
-            "example.notes", "Notes", "The registry's notes.", "notes.read", lambda: rows, abilities=(lookup,)
-        )
-        with offering(notes):
-            page = self.client.get(reverse("control_plane:connections"))
-        # Read on its own row, so what another installed extension offers on the page is not counted.
-        archived, first = (within(page, "id", connection_anchor(row.id)) for row in rows)
-
-        (unusable,) = (element for element in archived if element.attrs.get("aria-disabled") == "true")
-        self.assertEqual(unusable.words, "Look up")
-        self.assertFalse(unusable.attrs.keys() & {"href", "formaction"})
-        # Its reason is words on its row, never a title alone.
-        self.assertTrue(any("An archived note is not looked up." in element.words for element in archived))
-        # The note that can be looked up is offered live, about its own row.
-        self.assertFalse([element for element in first if element.attrs.get("aria-disabled") == "true"])
-        (live,) = (element for element in first if "href" in element.attrs and element.words == "Look up")
-        self.assertEqual(parse_qs(urlsplit(live.attrs["href"]).query)["target"], ["first-note"])

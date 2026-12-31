@@ -155,8 +155,8 @@ func TestEveryGitHubReadIsUnderATokenForItAlone(t *testing.T) {
 }
 
 // The app is registered with exactly what the controller's code asks for,
-// a dependency update run's grant included, plus the pipeline's: Actions
-// write for CI starting a deploy, and Deployments
+// a dependency update run's grant included, plus Actions
+// write for a form's workflow it starts, and Deployments
 // write for Deploy recording production's deployment, and the webhook's.
 func TestTheAppHoldsExactlyWhatHQAsksFor(t *testing.T) {
 	data, err := os.ReadFile("../../deploy/github-apps.json")
@@ -174,7 +174,7 @@ func TestTheAppHoldsExactlyWhatHQAsksFor(t *testing.T) {
 	// No token asks for merge queues, but GitHub sends the webhook's
 	// merge_group events only to an App holding them (HQ's INBOUND requires).
 	wanted := map[string]string{"merge_queues": "read"}
-	for _, grant := range []githubapi.AppPermissions{githubRead, githubPullStatesRead, githubChecksWrite, githubPullsWrite, githubMergeWrite, githubRenovate, {Actions: githubapi.AppPermissionsActionsWrite}, {Deployments: githubapi.AppPermissionsDeploymentsWrite}} {
+	for _, grant := range []githubapi.AppPermissions{githubRead, githubPullStatesRead, githubChecksWrite, githubPullsWrite, githubMergeWrite, githubRenovate, githubDispatchWrite, {Deployments: githubapi.AppPermissionsDeploymentsWrite}} {
 		for name, level := range asJSON(grant).(map[string]any) {
 			if level == "write" || wanted[name] == "" {
 				wanted[name] = level.(string)
@@ -191,12 +191,10 @@ func TestTheAppHoldsExactlyWhatHQAsksFor(t *testing.T) {
 	}
 }
 
-// CI composes a push to main and starts Deploy, whose runs wait for approval on
-// the production environment, which is what a run's "waiting" status is; and
+// Deploy's runs wait for approval on the production environment, which is what a run's "waiting" status is; and
 // the tree pins the extensions where the controller reads it.
 func TestDeliveryNamesAgreeWithThePipeline(t *testing.T) {
 	for path, says := range map[string]string{
-		githubCI:     "gh workflow run deploy.yml ",
 		githubDeploy: "environment:\n      name: production\n",
 		githubPin:    `"commit": "`,
 	} {

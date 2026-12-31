@@ -8,7 +8,6 @@ from functools import cache
 
 from django.urls import Resolver404, resolve
 
-from ..pages import listed_routes
 from ..plugins import installed_plugins
 from ..routes import routed
 from . import test_rendered
@@ -49,14 +48,6 @@ class InstalledPageTests(test_rendered.RenderedPageTests):
         """The host's own crawl runs the host's."""
 
         return set()
-
-    def crawl(self, refused, asked=None):
-        """Each page of the extension's that no menu lists also names the page it opens from."""
-
-        for path, page in super().crawl(refused, asked):
-            if _extensions(path) and not page.trail and resolve(path).view_name not in listed_routes():
-                refused.append(f"{path}: no menu lists it, and it has no page_trail naming the page it opens from")
-            yield path, page
 
 
 class EmptyInstalledPageTests(test_rendered.EmptyPageTests, InstalledPageTests):

@@ -7,6 +7,7 @@ from hq.domains.control_plane.observations.host import REHEARSAL_KIND
 from hq.domains.control_plane.provider_adapters.github import CURRENT, KIND
 from hq.platform.core.testing import declare
 
+from ...conditions import REPORTED
 from ...deploy_outcomes import AWAITING, DEPLOYING, NOT_APPROVED, declared, standings
 from ...github_estate_testing import check_runs
 from ...tone import Tone
@@ -15,7 +16,7 @@ from . import Example, Examples, Raised, Says, ago
 # The stage the controller words an extension production runs at.
 LIVE_STAGE = "live"
 RUN = "https://github.example.com/example/host/actions/runs/9"
-# Past the longest a run may compose, or a run wait on a reviewer, before it stalls.
+# Past the longest a run may take, or a run wait on a reviewer, before it stalls.
 STALLED = timedelta(hours=2)
 
 
@@ -46,7 +47,7 @@ def delivered(stage: str, state: str, behind_for: timedelta = timedelta(minutes=
             {
                 "type": "Degraded",
                 "status": True,
-                "reason": "NotDelivered",
+                "reason": REPORTED,
                 "message": f"example.alpha: bbbbbbb is pinned, production still runs aaaaaaa. {stage}.",
                 "since": (timezone.now() - behind_for).isoformat(),
             }
@@ -102,10 +103,14 @@ def deploy(claim: str, *, severity: Tone | None = None) -> Raised:
     return Raised((f"HQ deploys: {claim}", claim), severity=severity, notice=None if severity else "b" * 40)
 
 
-RUNNING = delivery("CI run 9 is running", "running")
+RUNNING = delivery("Deploy run 9 is running", "running")
 WAITING = delivery("Deploy run 9 is waiting for approval", "waiting")
 LIVE = delivery(LIVE_STAGE, "")
-FAILED = delivery("CI run 9 failed", "failed")
+# Its run ended with no deployment of it recorded: nothing was signed.
+UNSIGNED = replace(
+    delivery("Deploy run 9 ended without deploying it", "ended"),
+    readings={KIND: (), "github.repository": ({"connection_ref": "github", "repository": "Example/Host"},)},
+)
 
 EXAMPLES = (
     Examples(
@@ -114,9 +119,9 @@ EXAMPLES = (
             raising(RUNNING, deploy("Compose running")),
             raising(delivery("No deploy has started", "not_started"), deploy("Compose not started")),
             # A run that failed, and one on its way for longer than a deploy takes, are problems rather than news.
-            raising(FAILED, deploy("Compose failed", severity=Tone.SERIOUS)),
+            raising(UNSIGNED, deploy("Compose failed", severity=Tone.SERIOUS)),
             raising(
-                delivery("CI run 9 is running", "running", behind_for=STALLED),
+                delivery("Deploy run 9 is running", "running", behind_for=STALLED),
                 deploy("Compose stalled", severity=Tone.SERIOUS),
             ),
             # A rehearsal that refused the release, which leaves the deploy behind it waiting.

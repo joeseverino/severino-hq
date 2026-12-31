@@ -2,7 +2,7 @@
 
 Each handler asks the function its page asks and projects the answer to JSON,
 so nothing here derives a fact. Readings leave only through their schema
-(``ObservationSpec.admitted``); no provider payload and no secret is stored,
+(``observations.admitted``); no provider payload and no secret is stored,
 so none can be returned.
 """
 

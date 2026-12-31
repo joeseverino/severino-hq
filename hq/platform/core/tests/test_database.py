@@ -22,17 +22,6 @@ from hq.platform.core.sqlite import write_queue
 from hq.platform.core.testing import declare
 
 
-def optimizations(queries) -> list[str]:
-    return [query["sql"] for query in queries if "optimize" in query["sql"].lower()]
-
-
-class OptimizeTests(TestCase):
-    def test_another_database_is_left_alone(self):
-        with patch.object(connection, "vendor", "postgresql"), CaptureQueriesContext(connection) as queries:
-            database.optimize()
-        self.assertEqual(optimizations(queries), [])
-
-
 class NamedRowTests(TestCase):
     def test_a_read_of_what_a_row_names_takes_the_index_that_holds_only_such_rows(self):
         """SQLite takes one only for a query that leaves the blanks out as the

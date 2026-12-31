@@ -68,19 +68,18 @@ never on the form or the service.
 What a new host domain has to do before the gate passes, and what holds for
 every change. Each rule is a test class, and the class docstring is the rule:
 
-- `hq/platform/application/tests/test_domains.py`: the declaration alone,
-  and no second roster of sections;
 - `test_architecture.py`, `test_architecture_pages.py`,
-  `test_architecture_primitives.py` and `test_architecture_styles.py` there:
-  delivery, pages, the shared primitives and the stylesheet;
-- `hq/platform/application/tests/test_view_writes.py` and
+  `test_architecture_primitives.py` and `test_architecture_styles.py` in
+  `hq/platform/application/tests/`: delivery, pages, the shared primitives and
+  the stylesheet;
+- `test_view_writes.py` there and
   `hq/platform/core/tests/test_speculation.py`: what a view may write, and
   that a GET writes nothing.
 
 The lint gates hold the rest, each rule with its reason in its own file:
-`lint:ast-grep` (`tools/lint/ast-grep/rules`), `lint:imports` (the contracts
-in `pyproject.toml`'s `[tool.importlinter]`), `lint:js`, `lint:css`,
-`lint:prose` and `lint:deptry`. An extension takes its own path:
+`lint:files` (`hk.pkl`, `tools/lint/ast-grep/rules`), `lint:imports` (the contracts
+in `pyproject.toml`'s `[tool.importlinter]`), `lint:js`, `lint:css`
+and `lint:deptry`. An extension takes its own path:
 [Extensions](Plugins.md).
 
 Outside these, `mise run check` also needs the domain's migrations committed

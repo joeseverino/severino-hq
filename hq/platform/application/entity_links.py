@@ -29,7 +29,7 @@ from .references import Kind
 from .web_addresses import link_url, web_url
 lazy from .agent_devices import device_anchor
 lazy from .automation_adoption import generation
-lazy from .capabilities import capability_title
+lazy from .capabilities import capability_spec, capability_title
 lazy from .command_routes import command_url
 lazy from .connections.reachable import connection_names
 lazy from .domains import is_on
@@ -126,8 +126,9 @@ def _device_label(node_id: str) -> str:
 
 
 def _command_page(name: str) -> str:
-    # A function of its own, so loading this module loads no command registry.
-    return command_url(name)
+    # A function of its own, so loading this module loads no command registry. A
+    # refused visit names the permission it lacked, which has no page.
+    return command_url(name) if capability_spec(name) else ""
 
 
 def _command_label(name: str) -> str:

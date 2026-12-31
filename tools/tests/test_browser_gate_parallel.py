@@ -43,7 +43,7 @@ class Probe(BrowserGate):
             with self.subTest(rule="overflow", page=page, width=width):
                 if page == "example/one":
                     self.fail("on purpose")
-                self.fail(f'{{"unseen columns": ["table.data-table +{width // 10}px"]}}')
+                self.fail(f'{{"tables": ["table.data-table +{width // 10}px"]}}')
         self.on = "example/last"
 
 
@@ -85,7 +85,7 @@ class ParallelBrowserGateTests(SimpleTestCase):
                     share.addFindings(probe, kept)
                     share.stopTestRun()
                 self.assertEqual(verdicts.main([folder]), fails)
-            self.assertEqual("rule unseen columns" in said.getvalue(), bool(fails))
+            self.assertEqual("rule tables" in said.getvalue(), bool(fails))
 
 
 class SpreadWalk(BrowserGate):

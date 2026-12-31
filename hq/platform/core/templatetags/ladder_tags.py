@@ -51,23 +51,15 @@ CHECK_LADDER = Part(
     purpose=Purpose.PROBLEMS,
     name="check_ladder",
     rules="""
-    **Checks read down a ladder.** `{% check_ladder %}` draws checks one after another, each a `{%
-    check_rung %}`. A check's result is `{% check_rung result=result %}`, a `CheckResult` whole: its
-    tick and tone are the result's, its summary says the check and the evidence it was read from, a
-    few words, and it opens to why it stands so, what each count names, the rules behind it and what
-    would let HQ read it. A rung that is no check's result, a stop of a route, holds its tick for how
-    it stands (`state`: met, unmet, or unavailable when not read), its `kind`, its statement, a `more`
-    part saying what opening it shows, and the `body` part it opens to. `route=True` draws the rungs
-    as the stops of a route, the connection panel's path to HQ, and a ladder inside a rung's body
-    draws its checks as rows of it.
+    Checks read down a ladder, each a `{% check_rung %}`.
 
-    **A route reads in one direction.** A route is one surface, each stop on one line with its mark
-    on the line; a stop nothing vouches for draws what it is (its rung's `icon`), untoned, in place of the
-    tick. A stop opens to one line of facts: its state in its tone, where it was read, its page, and
-    the press that edits it. It runs across its box, one equal column a stop, while no stop is open and each has room,
-    and down it otherwise; it never wraps onto a second row. Its line runs from the first stop's mark
-    to the last one's, with any stop opened. A check names what it was read from right after its
-    statement, or under it where the line is full, and that evidence is shown at every width.
+    - A check's result is `{% check_rung result=result %}`, a `CheckResult` whole. Its summary says the
+      check and what it was read from, and it opens to why it stands so.
+    - Any other rung gives its `state` (met, unmet, or unavailable when not read), its `kind`, its
+      statement, a `more` part saying what opening it shows, and the `body` it opens to.
+    - `route=True` draws the rungs as the stops of a route, as the connection panel's path to HQ is. A
+      stop nothing vouches for gives its `icon`, drawn in place of the tick. Each stop opens to one line
+      of facts: its state, where it was read, its page and the press that edits it.
     """,
     example='{% check_ladder route=True %}{% check_rung state="met" kind="Device" %}example-laptop{% body %}<p>Example HQ confirmed this example device.</p>{% endcheck_rung %}{% endcheck_ladder %}',
     partial="partials/_check_ladder.html",

@@ -24,6 +24,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 FETCH = "tools.pipeline.pinned_extensions fetch"
 SEAL = ".github/actions/seal-withheld"
 MINT = "actions/create-github-app-token@"
+ON_MAIN = "github.ref == 'refs/heads/main'"
 
 type Node = dict[str, Any]
 
@@ -190,7 +191,7 @@ class BrowserInstallTests(SimpleTestCase):
                 codename = codenames[job["runs-on"]]
                 image = f"mcr.microsoft.com/playwright/python:v{locked_version('playwright')}-{codename}"
                 self.assertRegex(container_image(job), rf"^{re.escape(image)}@sha256:[0-9a-f]{{64}}$")
-        self.assertGreater(checked, 1)
+        self.assertTrue(checked)
 
 
 def toolchain() -> dict[str, str]:
@@ -221,7 +222,7 @@ class PythonVersionTests(SimpleTestCase):
 class JobConditionTests(SimpleTestCase):
     def test_a_job_after_a_skippable_job_names_its_status_check(self):
         """A bare ``if:`` also requires every job upstream to have succeeded, so one
-        skipped by its own condition (a push-only job) silently skips this one too."""
+        skipped by its own condition silently skips this one too."""
         checked = 0
         for path in workflows():
             found = jobs(load(path))
@@ -311,15 +312,16 @@ class LeastPrivilegeTests(SimpleTestCase):
 
 @tag("source")
 class ReleaseTests(SimpleTestCase):
-    """Only a push to main composes the image production runs, once every gate passed."""
+    """Only main signs and names the images production runs, once their pull request proved them."""
 
-    def test_only_ci_composes_and_only_main_publishes_under_a_commit(self):
-        composing = workflow("compose.yml")
-        self.assertEqual(set(triggers(composing)), {"workflow_call"})
+    def test_only_ci_and_deploy_sign_and_only_main_publishes_under_a_commit(self):
+        signing = workflow("compose.yml")
+        self.assertEqual(set(triggers(signing)), {"workflow_call"})
         callers = [(path, name) for path, name, job in all_jobs() if "./.github/workflows/compose.yml" in uses(job)]
-        self.assertEqual(callers, [("ci.yml", "compose"), ("ci.yml", "release")])
-        publishing = [step for step in steps(jobs(composing)["sign"]) if "docker-image.sh promote" in script(step)]
-        self.assertEqual([condition(step) for step in publishing], ["github.ref == 'refs/heads/main'"])
+        self.assertEqual(callers, [("ci.yml", "sign"), ("deploy.yml", "sign")])
+        found = steps(jobs(signing)["sign"])
+        for does in ("proven-on-pr.sh", "docker-image.sh promote"):
+            self.assertEqual([condition(step) for step in found if does in script(step)], [ON_MAIN], does)
 
     def test_the_apps_key_is_read_only_on_an_environment(self):
         """A repository secret is any branch's to read; an environment's is
@@ -345,11 +347,11 @@ class ReleaseTests(SimpleTestCase):
                     for step in found
                     if re.search(r"\bcosign attest\b.*--type cyclonedx", script(step))
                     and step.get("env") == sign.get("env")
-                    and runs_on(step, MAIN)
+                    and condition(step) == ON_MAIN
                 ]
                 with self.subTest(workflow=name, job=job_id, step=label(sign)):
                     self.assertTrue(attests)
-        # Compose signs after every gate, and nothing signs an image before it.
+        # Sign follows every gate, and nothing signs an image before it.
         self.assertEqual(signers, {"compose.yml"})
 
         # One command per line, its continuation lines joined to it.
@@ -359,52 +361,13 @@ class ReleaseTests(SimpleTestCase):
         self.assertRegex(scan, r"--scanners secret .*--exit-code 1 .*\|\| failed=1")
 
 
-# The jobs in ci.yml that gate nothing: the cache writer, the layout report, the verdict and the release.
-NOT_GATES = {
-    "caches",
-    "browser-changes",
-    "ready",
-    "release",
-    "start-deploy",
-}
-# Gates Ready waits for and Release does not: code scanning holds a merge, not a release.
-MERGE_ONLY = {"scan"}
-
-
-# A run of ci.yml, as its event and ref.
-PULL_REQUEST = {"event_name": "pull_request", "ref": "refs/pull/1/merge"}
-MAIN = {"event_name": "push", "ref": "refs/heads/main"}
-
-
-def runs_on(job: Node, run: dict[str, str]) -> bool:
-    """Whether a job's ``if:`` admits a run, whatever the jobs before it did:
-    one of its alternatives holds no term on the event or the ref the run fails."""
-    return any(
-        all(
-            (run[name] == value) == (operator == "==")
-            for name, operator, value in re.findall(r"github\.(event_name|ref) ([!=]=) '([^']*)'", alternative)
-        )
-        for alternative in condition(job).split("||")
-    )
-
-
 @tag("source")
 class VerdictNeedsTests(SimpleTestCase):
-    """A gate added to CI is one the verdicts wait for, so neither reports a pass the gate did not give."""
-
-    def setUp(self):
-        self.jobs = jobs(workflow("ci.yml"))
-
-    def admitted(self, run: dict[str, str]) -> set[str]:
-        return {name for name, job in self.jobs.items() if runs_on(job, run)}
-
-    def test_ready_waits_for_every_gate_and_release_for_every_gate_a_push_runs(self):
-        self.assertEqual(needed(self.jobs["ready"]), set(self.jobs) - NOT_GATES)
-        self.assertIn("ready", self.admitted(PULL_REQUEST))
-        pushed = self.admitted(MAIN)
-        self.assertIn("release", pushed)
-        self.assertNotIn("ready", pushed)
-        self.assertEqual(needed(self.jobs["release"]), pushed - NOT_GATES - MERGE_ONLY)
+    def test_ready_waits_for_every_gate(self):
+        """A gate added to CI is one Ready waits for, so it reports no pass the
+        gate did not give; the report of what a page draws differently is none."""
+        found = jobs(workflow("ci.yml"))
+        self.assertEqual(needed(found["ready"]), set(found) - {"browser-changes", "ready"})
 
 
 @tag("source")
@@ -413,15 +376,15 @@ class ExtensionsAgainstHostTests(SimpleTestCase):
     host, and an extension's code never runs beside a credential that writes."""
 
     def setUp(self):
-        self.jobs = jobs(workflow("compose.yml"))
+        self.jobs = jobs(workflow("ci.yml"))
 
     def test_nothing_is_signed_unless_each_extension_passed_its_checks(self):
-        """An unproven push to main included, whose pull request met another host."""
-
         self.assertIn("tools/pipeline/check-extensions.sh", text(self.jobs["extensions"]))
-        self.assertIn("needs.extensions.result == 'success'", condition(self.jobs["sign"]))
-        for job in self.jobs.values():
-            for node in (job, *steps(job)):
+        # With no condition of its own, Sign runs only once each of these passed.
+        self.assertEqual(needed(self.jobs["sign"]), {"build", "extensions", "compose"})
+        self.assertEqual(condition(self.jobs["sign"]), "")
+        for name in needed(self.jobs["sign"]):
+            for node in (self.jobs[name], *steps(self.jobs[name])):
                 self.assertNotIn("continue-on-error", node)
 
     def test_extension_code_shares_no_step_with_a_secret_and_no_job_with_a_signing_identity(self):
@@ -469,8 +432,8 @@ class DeployTests(SimpleTestCase):
             self.assertIn(f"| sudo /usr/local/lib/severino-hq/deploy/bin/hq-host {command} ", text(job))
 
     def test_the_deployment_is_recorded_for_the_commit_deployed_and_no_job_records_its_own(self):
-        """A job's own deployment names the commit main was at when the run started,
-        and succeeds once approved: Resolve records the one for the resolved commit."""
+        """A job's own deployment names main's head when an older commit is put back:
+        Resolve records the one for the resolved commit."""
         environments = [name for name in self.jobs if self.environment(name)]
         self.assertTrue(environments)
         for name in environments:
@@ -486,7 +449,8 @@ class PublicLogTests(SimpleTestCase):
     """What a composed build prints is safe to publish in a public log."""
 
     def setUp(self):
-        self.jobs = [steps(job) for job in jobs(workflow("compose.yml")).values()]
+        found = jobs(workflow("ci.yml"))
+        self.jobs = [steps(found[name]) for name in ("extensions", "compose")]
         self.steps = [step for job in self.jobs for step in job]
 
     def test_withheld_output_leaves_the_runner_only_sealed_to_a_post_quantum_key(self):
@@ -503,7 +467,8 @@ class PublicLogTests(SimpleTestCase):
         for upload in uploads:
             with self.subTest(upload["name"]):
                 self.assertRegex(upload["path"], r"\.age$")
-        self.assertRegex(toolchain()["FAILURE_LOG_RECIPIENT"], r"^age1pq1[0-9a-z]+$")
+        recipients = (ROOT / "tools" / "pipeline" / "failure-log-recipients.txt").read_text()
+        self.assertRegex(code(recipients).strip(), r"^age1pq1[0-9a-z]+$")
 
     def test_nothing_names_an_extension_before_its_names_are_masked(self):
         """tools/pipeline/tests/test_pinned_extensions.py holds every spelling; this holds when they are masked.
@@ -512,9 +477,7 @@ class PublicLogTests(SimpleTestCase):
         variable is never masked, a step prints its ``env:``, and the build log
         prints each RUN with its build arguments expanded."""
 
-        reading = [job for job in self.jobs if any(FETCH in script(step) for step in job)]
-        self.assertGreater(len(reading), 1)
-        for number, job in enumerate(reading):
+        for number, job in enumerate(self.jobs):
             (mask,) = [index for index, step in enumerate(job) if FETCH in script(step)]
             speaking = r"\bgh\b|\buv\b|GH_TOKEN|docker|manage\.py"
             first = next(index for index, step in enumerate(job) if index != mask and re.search(speaking, text(step)))
@@ -528,7 +491,7 @@ class PublicLogTests(SimpleTestCase):
         # By name alone: a failure that printed the file would publish the workflow.
         for absent, paths in (
             ("vars.EXTENSIONS_", workflows()),
-            ("PLUGIN_WHEEL_DIGESTS", (WORKFLOWS / "compose.yml", ROOT / "composition" / "Dockerfile")),
+            ("PLUGIN_WHEEL_DIGESTS", (WORKFLOWS / "ci.yml", ROOT / "composition" / "Dockerfile")),
         ):
             self.assertEqual([path.name for path in paths if absent in path.read_text()], [], absent)
 

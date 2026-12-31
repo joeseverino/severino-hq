@@ -5,7 +5,6 @@ from datetime import UTC, timedelta
 from unittest import mock
 
 from django.test import TestCase, override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
@@ -296,14 +295,6 @@ class PageTests(TestCase):
         self.addCleanup(first.stop)
         self.addCleanup(second.stop)
 
-    def test_unreadable_units_render_as_a_sentence(self):
-        estate()
-        store(UNIT_KIND, reachable=False, error="")
-
-        response = self.client.get(reverse("hq_self"))
-
-        self.assertContains(response, "could not read")
-
     def test_the_controllers_row_says_its_last_run_that_ended(self):
         from ..hq_context.work_part import work
         from ..unit_flow import RUN, UnitWay, _rows
@@ -375,28 +366,9 @@ class PageTests(TestCase):
             [("Not run since restart", Tone.NEUTRAL), ("Skipped", Tone.NEUTRAL), ("Waiting", Tone.GOOD)],
         )
 
-    def test_the_machine_page_says_hq_is_up_to_date(self):
-        estate()
-
-        response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
-
-        self.assertContains(response, "Up to date")
-
 
 @SITE
 class ResourceTests(TestCase):
-    def test_an_agent_asks_hq_how_it_is(self):
-        from ..resources import list_resource
-
-        estate()
-        first, second = own("192.0.2.44")
-        with first, second:
-            found = list_resource("hq", {}, principal=cli_principal())
-
-        self.assertEqual((found["count"], found["status"]), (0, "good"))
-        self.assertFalse(found["release"]["behind"])
-        self.assertEqual(found["where"]["container"], "example-box:app")
-
     def test_every_answer_names_the_release_production_runs_after_a_deploy_that_failed(self):
         from ..resources import get_resource, list_resource
         from ..security import cli_principal

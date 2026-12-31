@@ -142,12 +142,6 @@ class ReleaseRecord(ReleaseItem):
         str, Describe("Why no page of its rehearsal was kept; empty where pages were, or nothing was kept.")
     ]
     previous: Annotated[ReleaseLink | None, Describe("The release production ran before it; null for none.")]
-    history: Annotated[
-        list[HistoryRecord],
-        Describe(
-            f"The {CHARTED} releases production ran last, or around an older one, whose readings HQ kept, newest first."
-        ),
-    ]
 
 
 @dataclass(frozen=True)
@@ -387,7 +381,7 @@ def judged(commit: str) -> Judged:
 
 def get_release(commit: str) -> ReleaseRecord:
     """One release by its commit, or the prefix of one, beside the release
-    production ran before it, and the history of the releases around it."""
+    production ran before it."""
 
     found = judged(commit)
     taken = found.taken
@@ -401,7 +395,6 @@ def get_release(commit: str) -> ReleaseRecord:
         "pages": release_verdicts.rows(taken),
         "pages_unread": taken.pages_unread if taken is not None else "",
         "previous": link(found.before) if found.before is not None else None,
-        "history": history(found.item["commit"]),
     }
 
 

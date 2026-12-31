@@ -4,7 +4,7 @@ Every setting HQ relies on is stated here, Django's defaults included, so no
 default can move underneath it. A value comes from the environment only where
 it differs per deployment or is secret, through the env_* readers below. Every
 variable, and what production needs of it, is in the table in
-docs/Deployment.md#configuration, which a test holds to this file.
+docs/Settings.md, which a test holds to this file.
 """
 
 import contextlib
@@ -88,7 +88,7 @@ DEBUG = env_bool("DJANGO_DEBUG", default=False)
 # mise task that runs Django sets both.
 _STARTED_WRONG = (
     "Locally, run Django through a mise task, which sets it: `mise run manage -- <command>`, "
-    "or `mise run dev:scratch` and `mise run manage --scratch -- <command>` for the scratch server."
+    "or `mise run dev` and `mise run manage --scratch -- <command>` for the scratch server."
 )
 
 SECRET_KEY = env_secret("DJANGO_SECRET_KEY")
@@ -145,12 +145,11 @@ CSRF_COOKIE_NAME = "__Host-csrftoken" if CSRF_COOKIE_SECURE else "csrftoken"
 # tightening it, and so the connection page can report a value HQ chose.
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
-# How long a signed-in session lasts. Django's default is two weeks, and the
-# group allowlist in `core.oidc.verify_claims` runs at sign-in and nowhere
-# else, so disabling an account or revoking a passkey would change nothing for
-# a fortnight. Absolute rather than sliding: a write per request shows up in
-# the flat-query budgets, and HQSessionRenewal below is what asks the
-# provider again.
+# The longest a signed-in session lasts, whatever renews it. HQSessionRenewal
+# below repeats every check of a single sign-on session each time it is due, so
+# a person removed at the provider is out long before this. A password's
+# session is never renewed, and this alone ends it. Absolute rather than
+# sliding: a write per request shows up in the flat-query budgets.
 SESSION_COOKIE_AGE = 12 * 60 * 60
 CSRF_COOKIE_HTTPONLY = False  # Django needs JS access for the token header
 # A stale form is answered on HQ's own refusal page, in the site's frame.
@@ -691,7 +690,7 @@ SEVERINO_SEAL_PUBLIC_KEY = env_secret("SEVERINO_SEAL_PUBLIC_KEY")
 #     people. `hq-host` refuses a public address in either setting.
 SEVERINO_MCP_ALLOWED_NETWORKS = env_list("SEVERINO_MCP_ALLOWED_NETWORKS", default=NETWORKS_LET_IN)
 SEVERINO_MCP_ALLOWED_ORIGINS = env_list("SEVERINO_MCP_ALLOWED_ORIGINS")
-# How much one agent may ask, on /mcp/ and the machine API alike
+# How much one agent may ask, on /api/mcp/ and the machine API alike
 # (application.agent_limits): calls at once, its own and every agent's
 # together, and a rate with the burst it may spend at once. An agent past one
 # is answered "later" and nothing it asked runs.

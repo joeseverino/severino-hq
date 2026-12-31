@@ -2,15 +2,21 @@ name: Publish
 
 # Run by hand, to offer a version other people install: a GitHub release and its
 # tag, on the commit production runs, so what is offered has run somewhere
-# first. It is named YYYY.M.N, its page carries docs/Install.md's two blocks
-# with its digest in them, and `latest` is moved to it last. A run that stopped
-# after the release was made is finished by a new one.
+# first. Its page carries docs/Install.md's two blocks with its digest in them,
+# and what changed since the last version. The release is made last and every
+# step before it can be repeated, so a run that failed is run again.
 #
-# Nothing is built or signed here. The image is the one Compose signed on main
+# Nothing is built or signed here. The image is the one Sign signed on main
 # (compose.yml), checked again by the signature and commit a host checks, and
 # installed on a new server as the page says (Install) before it is offered.
+run-name: Publish ${{ inputs.version }}
+
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: The version, YYYY.M.N, past every one before it.
+        required: true
 
 permissions: {}
 
@@ -20,7 +26,7 @@ concurrency:
 
 jobs:
   choose:
-    name: Choose
+    name: Check the image production runs
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -32,17 +38,30 @@ jobs:
     outputs:
       image: ${{ steps.choose.outputs.image }}
       commit: ${{ steps.choose.outputs.commit }}
-      version: ${{ steps.choose.outputs.version }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      # Every commit without its files, to order two of them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
+      # Again before anything is named, since an old run's jobs can be run again.
+      - &past-the-last
+        name: The version is past the last one
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          last=$(gh release list --limit 1000 --json tagName --jq '.[].tagName | select(test("^[0-9]{4}[.][0-9]+[.][0-9]+$"))' | sort -V | tail -n 1)
+          newest=$(printf '%s\n' "$last" "$VERSION" | sort -V | tail -n 1)
+          if ! [[ "$VERSION" =~ ^[0-9]{4}\.[0-9]+\.[0-9]+$ ]] || [ "$VERSION" = "$last" ] || [ "$newest" != "$VERSION" ]; then
+            echo "::error title=Not a new version::Give YYYY.M.N, past ${last:-none}."
+            exit 1
+          fi
+          echo "version=$last" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/host-tool
         with:
           host: .
@@ -54,38 +73,18 @@ jobs:
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Choose the image production runs
         id: choose
+        env:
+          LAST: ${{ steps.last.outputs.version }}
         run: |
           set -euo pipefail
-          nothing() {
-            echo "::notice title=Nothing released::$1"
-            exit 0
-          }
-          commit=$(python3 -m tools.pipeline.production running --if-live)
-          [ -n "$commit" ] || nothing "no release of HQ is live."
-          last=$(gh release list --limit 1000 --json tagName --jq '[.[].tagName | select(test("^[0-9]{4}[.][0-9]+[.][0-9]+$"))][0] // ""')
-          released=
-          if [ -n "$last" ]; then
-            released=$(gh api "repos/$GH_REPO/commits/$last" --jq .sha)
-            # Production rolled back behind it, and nobody is offered an older release.
-            git merge-base --is-ancestor "$released" "$commit" || nothing "production runs a commit older than $last."
-          fi
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          named() { docker buildx imagetools inspect "$image:$1" --format '{{.Manifest.Digest}}'; }
-          if ! digest=$(named "$commit" 2>"$RUNNER_TEMP/unread"); then
-            ! grep -q 'not found$' "$RUNNER_TEMP/unread" || nothing "production runs $commit, which has no public image."
-            cat "$RUNNER_TEMP/unread" >&2
+          commit=$(python3 -m tools.pipeline.production running)
+          # Production may have rolled back behind it, and nobody is offered an older release.
+          if [ -n "$LAST" ] && [ "$(gh api "repos/$GH_REPO/compare/$LAST...$commit" --jq .status)" != ahead ]; then
+            echo "::error title=Nothing newer::Production runs nothing newer than $LAST."
             exit 1
           fi
-          if [ "$released" = "$commit" ]; then
-            # `latest` moves last, so a release it does not name yet is finished.
-            [ "$(named latest)" != "$digest" ] || nothing "production runs $last."
-            version=$last
-          else
-            # Past the month's highest tag, which a withdrawn release leaves behind.
-            month=$(date -u +%Y.%-m)
-            highest=$(git tag --list "$month.[0-9]*" | cut -d. -f3 | sort -n | tail -n 1)
-            version="$month.$((${highest:-0} + 1))"
-          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          digest=$(docker buildx imagetools inspect "$image:$commit" --format '{{.Manifest.Digest}}')
           image="$image@${digest:?}"
           issuer=$(jq -er .signer.issuer deploy/outcomes.json)
           workflow=$(jq -er .signer.workflow deploy/outcomes.json)
@@ -100,7 +99,6 @@ jobs:
           {
             echo "commit=$commit"
             echo "image=$image"
-            echo "version=$version"
           } >> "$GITHUB_OUTPUT"
 
   # A new server walks docs/Install.md by its own blocks, on each distribution
@@ -110,7 +108,6 @@ jobs:
   walk:
     name: Install (${{ matrix.distro }}, ${{ matrix.way }})
     needs: choose
-    if: ${{ !cancelled() && needs.choose.result == 'success' && needs.choose.outputs.image != '' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 50
     permissions:
@@ -138,7 +135,6 @@ jobs:
   publish:
     name: Publish
     needs: [choose, walk]
-    if: ${{ !cancelled() && needs.walk.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     # HQ's app key, on an environment only main's workflows can name.
@@ -152,11 +148,12 @@ jobs:
     env:
       IMAGE: ${{ needs.choose.outputs.image }}
       COMMIT: ${{ needs.choose.outputs.commit }}
-      VERSION: ${{ needs.choose.outputs.version }}
+      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - *past-the-last
       - *registry
       - name: Mint a token that can write the release
         id: app
@@ -167,27 +164,17 @@ jobs:
           permission-contents: write
           # GitHub asks it of a tag on a commit whose workflows are not main's.
           permission-workflows: write
+      - name: Name the image by its version, and move latest to it
+        # docker-image.sh pushes the signed bytes themselves under each name.
+        run: tools/pipeline/docker-image.sh promote "$IMAGE" "${IMAGE%@*}:$VERSION" "${IMAGE%@*}:latest"
       - name: Release it
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
+          LAST: ${{ steps.last.outputs.version }}
         run: |
           set -euo pipefail
-          made=$(gh release view "$VERSION" --json targetCommitish --jq .targetCommitish) || made=
-          newest=$({ echo "$VERSION"; gh release list --limit 1000 --json tagName --jq '.[].tagName | select(test("^[0-9]{4}[.][0-9]+[.][0-9]+$"))'; } | sort -V | tail -n 1)
-          if [ "$newest" != "$VERSION" ] || [ "${made:-$COMMIT}" != "$COMMIT" ]; then
-            # An old run, run again: its names would move back.
-            echo "::error title=Not released::A later run released HQ. Start a new Publish run."
-            exit 1
-          fi
-          if [ -z "$made" ]; then
-            python3 -m tools.pipeline.install_blocks "$IMAGE" --repository "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
-            gh release create "$VERSION" --target "$COMMIT" --title "$VERSION" --latest --notes-file "$RUNNER_TEMP/notes.md"
-          fi
-      # After the release, so neither names an image no page says how to install.
-      - name: Name the image by its version, then move latest to it
-        run: |
-          set -euo pipefail
-          # docker-image.sh pushes the signed bytes themselves under each name.
-          tools/pipeline/docker-image.sh promote "$IMAGE" "${IMAGE%@*}:$VERSION" "${IMAGE%@*}:latest"
+          python3 -m tools.pipeline.install_blocks "$IMAGE" --repository "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
+          gh release create "$VERSION" --target "$COMMIT" --title "$VERSION" --latest \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes ${LAST:+--notes-start-tag "$LAST"}
           echo "Released \`$IMAGE\` as $VERSION." >> "$GITHUB_STEP_SUMMARY"

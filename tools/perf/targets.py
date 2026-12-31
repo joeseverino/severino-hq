@@ -1,9 +1,9 @@
 """The servers a report measures, each started, signed in to and stopped by its own block.
 
-`Scratch` is a checkout's `mise run dev:scratch`, seeded with a named data set
+`Scratch` is a checkout's `mise run dev`, seeded with a named data set
 (hq/platform/core/seeds.py); `Image` is a built image, run as
 image:verify:healthy runs it and seeded the same way. Each signs in with `manage.py dev_session`, the session
-dev:scratch hands a developer, and stops everything it started however the
+dev hands a developer, and stops everything it started however the
 block ends: a server runs in a process group of its own, which goes whole.
 """
 
@@ -158,7 +158,7 @@ def scratch_env(tree: Path, *, trusted: bool, alone: bool, named: dict[str, str]
     extension set it names is not inherited either, so the server composes the host alone."""
 
     env = clean_env(**(trusted_mise(tree, tree.parent / MISE_STATE) if trusted else {}), **(named or {}))
-    # dev:scratch runs with DEBUG on, which compiles every template on every request; perf measures
+    # dev runs with DEBUG on, which compiles every template on every request; perf measures
     # what production serves, so its servers cache templates as production does.
     env["DJANGO_TEMPLATE_CACHE"] = "1"
     if alone:
@@ -168,7 +168,7 @@ def scratch_env(tree: Path, *, trusted: bool, alone: bool, named: dict[str, str]
 
 
 class Scratch:
-    """`mise run dev:scratch --seed <seed>` in ``tree``, on a port of its own."""
+    """`mise run dev --seed <seed>` in ``tree``, on a port of its own."""
 
     measured = SCRATCH_MEMORY
 
@@ -187,10 +187,9 @@ class Scratch:
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.server: subprocess.Popen | None = None
-        # A ref's own dev:scratch says whether it keeps its database unless told to begin anew.
-        begins_anew = 'flag "--keep"' in (tree / "mise.toml").read_text(encoding="utf-8")
-        self.anew: tuple[str, ...] = () if begins_anew else ("--fresh",)
-        self.again: tuple[str, ...] = ("--keep",) if begins_anew else ()
+        # A base may be from before `dev` was this server's name.
+        named_dev = '[tasks."dev:live"]' in (tree / "mise.toml").read_text(encoding="utf-8")
+        self.task = "dev" if named_dev else "dev:scratch"
 
     def _mise(self, *args: str) -> list[str]:
         return ["mise", "-C", str(self.tree), "run", *args]
@@ -198,7 +197,7 @@ class Scratch:
     def _start(self, *flags: str) -> None:
         with self.log.open("a", encoding="utf-8") as sink:
             self.server = subprocess.Popen(
-                self._mise("dev:scratch", "--port", str(self.port), *flags),
+                self._mise(self.task, "--port", str(self.port), *flags),
                 env=self.env,
                 stdout=sink,
                 stderr=subprocess.STDOUT,
@@ -212,7 +211,7 @@ class Scratch:
     def __enter__(self) -> Scratch:
         self.log.write_text("", encoding="utf-8")
         try:
-            self._start(*self.anew, "--seed", self.seed)
+            self._start("--fresh", "--seed", self.seed)
             wait_ready(self.url, FIRST_BOOT_S, self._alive)
         except BaseException:
             self.stop()
@@ -261,7 +260,7 @@ class Scratch:
 
         self.stop()
         started = time.monotonic()
-        self._start(*self.again)
+        self._start()
         wait_ready(self.url, BOOT_S, self._alive)
         return (time.monotonic() - started) * 1000
 
@@ -348,7 +347,7 @@ class Image:
         return self._docker(*where, "python", "manage.py", *args)
 
     def _seed(self) -> None:
-        """The set, owned by the operator, as dev:scratch --seed makes it, written before the web
+        """The set, owned by the operator, as dev --seed makes it, written before the web
         boots: the web's boot writes records of its own, which a seed refuses to merge with."""
 
         # A composed image's extensions write their demos only in a development

@@ -67,43 +67,22 @@ FILTER_BAR = Part(
     purpose=Purpose.RECORDS,
     name="filter_bar",
     rules="""
-    **One filter bar.** `{% filter_bar filtered=... clear=... shown=... total=... %}` draws the page's
-    controls in one order: the search, then its selects, then its toggles. The search is the bar's
-    own: `search=` the words it is named by and shows empty, `query=` what was asked, sent as `q`, and
-    `autofocus=True` where it is the page's first act. Then come Clear filters back to `clear` when
-    anything is set, and the summary at the row's end. Every bar asks its own page in place: as a
-    choice is made, as typing pauses, and as the keyboard leaves a moment's fields, the address
-    following. So what it narrows is one of the page's `data-fragment-entries`, as `page_sections` and
-    a list draw it, and the one button that sends it (Filter, or the bar's own `verb=`) shows only
-    where no script runs. A bar given `action=` asks another page, by its button. A bar with a search puts what follows it after
-    `{% choices %}`: those choices, with the button that sends them and Clear, stand on the search's
-    row while it holds them all, and otherwise fold behind one Filters control, a popover panel under
-    the bar that sends without a script. There that button reads Apply unless the bar names its own verb,
-    so Filter never stands beside Filters. The control counts the choices that narrow (a select off its
-    "Any", a table's filter with a box ticked, a set of toggles with one off, a ticked toggle), so a
-    folded bar never hides that its list is narrowed. The panel's id is drawn from the names its
-    choices send, and from the bar's `id=` where a page draws two bars sending the same names, as a
-    page of maps does.
+    `{% filter_bar filtered=... clear=... shown=... total=... %}` draws every control that narrows a
+    page: the search, then its selects, then its toggles, then Clear filters and the count. A list's
+    table toolbar is the same bar.
 
-    The fold is the layout's own measure, never a width written for one page: the bar's sizer, an
-    inert copy of the row unfolded, takes the room the row needs, and the choices fold exactly when
-    what is left is none, which is where the row would otherwise wrap. The bar asks beside its summary
-    only the room of the search and the Filters control, so the summary shares the row where it fits,
-    as Notifications' count does at a phone. The panel is drawn as the header's sections are: inline
-    while there is room, a popover once there is none (base.css). A bar with no search, or nothing
-    after it, keeps its controls in a box of their own, and the button that sends them with Clear is
-    one line: beside the controls' last line where the row holds both whole, else under them, so a
-    control is never cut beside it and the two never part.
-
-    The summary is the part's words: "`shown` of `total` shown.", unsaid where `total` is none or
-    where nothing narrows and every one shows. Then, while some are left out, comes the one link that
-    shows every one (`more=`), as the map's main lanes leave out its context. Last are the page's own
-    facts about what shows (`{% summary %}`, "1 needs a look."), never a count of its own. A page passes counts and links, never
-    the sentence. A list's table toolbar is the same bar, its count its pager's. A state no control
-    holds is the bar's `keep=`, the query's other fields as the view hands them, each sent again while
-    it has a value. The search takes the line's room; every other control is as wide as what it says,
-    a select its longest option. A control the script shows only once it has something to act on is
-    drawn `hidden` in the bar and stays so.
+    - `search=` names the search, `query=` is what was asked, sent as `q`, and `autofocus=True` is for a
+      page whose first act it is.
+    - What follows the search goes after `{% choices %}`. It folds behind one Filters control where the
+      row has no room, which counts the choices that narrow.
+    - A bar asks its own page in place as a choice is made, so what it narrows is one of the page's
+      `data-fragment-entries`. Its button shows only with no script. `verb=` renames it, and `action=`
+      sends the bar to another page.
+    - The page passes counts, never the sentence: the bar says "`shown` of `total` shown.", and nothing
+      where every one shows. `more=` links to every one. `{% summary %}` adds the page's own fact ("1
+      needs a look."), never a count.
+    - `keep=` is a state no control holds, sent again while it has a value.
+    - `id=` tells apart two bars on one page that send the same names.
     """,
     partial=FILTER_BAR_PARTIAL,
     parts=("content", "choices", "summary"),

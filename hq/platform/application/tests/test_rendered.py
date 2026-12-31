@@ -8,7 +8,8 @@ them. The plugin check crawls the pages an extension reaches the same way
 (``installed_pages``).
 
 Every page it reaches must answer, and each must have one heading, no form inside a form, no id used
-twice, a place for each link and control that names one, and no em dash or count that disagrees with its noun ("1 resources",
+twice, a place for each link and control that names one, a dialog for each control that opens one,
+no problem loose between its cards, no record kind said by its id, and no em dash or count that disagrees with its noun ("1 resources",
 "account(s)") in what it says. No template asks a record for a name it has not got, which Django
 draws as nothing. No answer, a fragment's included, writes a style: HQ's policy takes one only from
 a sheet of its own origin.
@@ -17,8 +18,11 @@ Drawing them runs every derivation the host declares, each refused a table it di
 (``SEVERINO_STRICT_READS``), and each answer is stored, read back equal and held until the clock it
 read would move it.
 
+Each installed extension answers its part of the shared pages from what is stored.
+
 A viewer then opens each address that crawl asked, and each their own pages
-link to: every one answers, if only to refuse them, and every link they are drawn opens.
+link to: every one answers, if only to refuse them, and every link they are drawn opens. So do they
+in a demo, where none holds a private value (``test_private_fields.told_in_a_demo``).
 """
 
 import logging
@@ -43,19 +47,24 @@ from django.urls import resolve, reverse
 from django.utils import timezone
 from django.views.generic.base import TemplateResponseMixin
 
+from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.api.testing import ContractClient
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
-from hq.platform.core import derived_cache, revisions, seeds
+from hq.platform.core import derived_cache, page_costs, revisions, seeds
 from hq.platform.core.example_estate.agents import example_viewer
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import SignedInTestCase
 
 from .. import answer_clock, automation_sources, derivations, derived_store, expiry, moments
+from ..calendar import calendar_sources
 from ..pages import Page
+from ..plugin_testing import HALF_A_YEAR, providers_derived_again
+from ..plugins import installed_plugins
 from ..projection import projection_scope
 from ..record_pages import RecordListMixin, RecordPageMixin
 from ..routes import routed
 from .addresses import address
+from .test_private_fields import told_in_a_demo
 
 # Routes that are not pages: machine endpoints, downloads, polled status, and
 # anything that acts when fetched.
@@ -104,6 +113,10 @@ NOT_PLURAL = frozenset(
 _CELLS = frozenset({"th", "td", "dt", "dd", "li", "h1", "h2", "h3", "h4", "p"})
 ONE_PLURAL = re.compile(r"(?<![\d.,:/-])\b1 ([a-z]+s)\b")
 BRACKETED = re.compile(r"[a-z]\((?:s|es|ies)\)")
+# A record kind as code names it, which a page says by its label.
+KIND = re.compile(rf"\b(?:{'|'.join(re.escape(kind) for kind in sorted(PROVIDERS) if '.' in kind)})\b")
+# The tables a stored answer and its freshness are kept in.
+STORE = ("hq_derived", "core_revision")
 
 
 def _routes():
@@ -147,11 +160,14 @@ class _Page(HTMLParser):
         self.named: dict[str, str] = {}
         self.text: list[str] = []
         self._hidden = 0
-        # Open elements, each marked when it is a sideways scroll container.
-        self._open: list[tuple[str, bool]] = []
+        # Open elements, each with its classes.
+        self._open: list[tuple[str, list[str]]] = []
         self.unwrapped_tables = 0
+        # Whether a card has opened, less the problems' own place above the page,
+        # and how many problems stand outside every card, after one.
+        self._carded = False
+        self.loose = 0
         # Whether it names the pages it opens from.
-        self.trail = False
         # Each element that writes a style the policy refuses.
         self.styled: list[str] = []
         # Each stop for the keyboard that no reader sees.
@@ -165,17 +181,16 @@ class _Page(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         classes = (attrs.get("class") or "").split()
-        if tag == "table" and "data-table" in classes and not any(scroll for _tag, scroll in self._open):
+        if tag == "table" and "data-table" in classes and not self._within("table-scroll"):
             self.unwrapped_tables += 1
         if tag not in _VOID:
-            self._open.append((tag, "table-scroll" in classes))
+            self._open.append((tag, classes))
         if tag in {"script", "style", "template"}:
             self._hidden += 1
         if tag == "template":
             self._templates.append("shadowrootmode" in attrs)
         if any(self._templates):
             return
-        self.trail |= "page-trail" in classes
         if tag == "style":
             self.styled.append("<style>")
         elif "style" in attrs:
@@ -187,6 +202,8 @@ class _Page(HTMLParser):
             self.nested_forms += self.form_depth > 1
         if tag == "h1":
             self.h1 += 1
+        self._carded = self._carded or ("card" in classes and attrs.get("id") != "problems-here")
+        self.loose += "data-notification-row" in attrs and self._carded and not self._within("card")
         if attrs.get("id"):
             self.ids[attrs["id"]] = self.ids.get(attrs["id"], 0) + 1
         if tag == "a" and attrs.get("href"):
@@ -194,6 +211,11 @@ class _Page(HTMLParser):
         # What a closed control opens may be drawn only as it opens.
         if attrs.get("aria-expanded") != "false":
             self.named.update((name, f"<{tag} {by}>") for by in _POINTS for name in (attrs.get(by) or "").split())
+            if opens := attrs.get("data-modal-open"):
+                self.named[f"modal-{opens}"] = f"<{tag} data-modal-open>"
+
+    def _within(self, css: str) -> bool:
+        return any(css in classes for _tag, classes in self._open)
 
     def handle_endtag(self, tag):
         # A cell's words end with it, so a heading's count never reads as the
@@ -388,6 +410,26 @@ def _answers_held(problems: list[str]) -> Iterator[Counter[str]]:
     problems.extend(sorted(found))
 
 
+def _answers_of_extensions() -> Iterator[str]:
+    """Each part of a shared page an installed extension does not answer from
+    what is stored, and each calendar source that reads its rows one at a time
+    or names an event twice."""
+
+    for plugin in installed_plugins():
+        yield from (f"{plugin.id}: {again}" for again in providers_derived_again(plugin.id))
+    today = timezone.localdate()
+    named: Counter[str] = Counter()
+    for _domain, source in calendar_sources():
+        derivations.forget()
+        with projection_scope(), page_costs.sending() as sent:
+            named.update(event.id for event in source.events(today - HALF_A_YEAR, today + HALF_A_YEAR))
+            # Keeping its answer is the store's own work, a few statements for each thing kept.
+            again = [sql for sql in page_costs.repeats(sent) if not any(table in sql for table in STORE)]
+        if again:
+            yield f"calendar {source.id}: a statement for each event, where one reads the window's rows: {again[0]}"
+    yield from (f"calendar event {event}: named {times} times" for event, times in named.items() if times > 1)
+
+
 # The machine API configured, so the guide to adding an agent is drawn whole.
 @tag("walk")
 @override_settings(OIDC_ISSUER=ISSUER, SEVERINO_API_RESOURCE=RESOURCE)
@@ -458,6 +500,10 @@ class RenderedPageTests(Crawl, SignedInTestCase):
                 for name, by in page.named.items()
                 if name not in page.ids
             )
+            if page.loose:
+                problems.append(f"{path}: {page.loose} problems outside a card, below one")
+            if said := KIND.search(text):
+                problems.append(f"{path}: says the kind {said.group()}, not its label")
             if "\u2014" in text:
                 at = text.index("\u2014")
                 problems.append(f"{path}: em dash in {text[max(at - 30, 0) : at + 30]!r}")
@@ -484,6 +530,9 @@ class RenderedPageTests(Crawl, SignedInTestCase):
                 for address in seeds.demo_pages()
                 if address not in asked and (answered := self.client.get(address).status_code) != 200
             )
+            problems.extend(_answers_of_extensions())
+            problems.extend(f"in a demo, {each}" for each in told_in_a_demo(self, asked))
+            # Last, once the demo's edits have left runs of records a viewer is told of nowhere.
             self.client.force_login(example_viewer())
             problems.extend(f"as a viewer, {each}" for each in self.failing(asked))
         self.assertEqual([*problems, *sorted(missing)], [])

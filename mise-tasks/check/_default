@@ -1,0 +1,11 @@
+#!/bin/sh
+#MISE description="Run everything CI runs"
+#USAGE long_about "Every gate CI runs, one at a time: lint, test, browser, build and scan. It goes on past a failure and ends on each gate that failed and the command that reruns it."
+#MISE raw=true
+set -eu
+
+uv run python -m hq.platform.core.heavy "all of this"
+# The gates hold heavy runs, which each would stop on its own.
+export HQ_RUN_HEAVY=1
+# One gate at a time: each suite starts a worker per core, and two at once exhaust a small machine.
+exec uv run python -m tools.gate.verdict check mise run -c -j 1 lint ::: test ::: browser ::: build ::: scan

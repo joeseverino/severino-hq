@@ -397,7 +397,7 @@ class CapabilityCommandForm(forms.Form):
 
     @property
     def primary_fields(self):
-        drawn_elsewhere = {CONFIRMATION, "next", self.switch}
+        drawn_elsewhere = {CONFIRMATION, self.switch}
         return tuple(field for field in self.visible_fields() if field.name not in drawn_elsewhere)
 
     @property
@@ -646,7 +646,7 @@ def _command_page_controls(
     target_options: tuple[CommandTargetOption, ...] | None,
 ) -> dict[str, forms.Field]:
     """What the command's own page draws beside its fields: the record it acts
-    on, when it acts on one, and where to go once it ran."""
+    on, when it acts on one."""
 
     if spec.target:
         # A list of the records it may act on says what to choose; only a typed
@@ -666,4 +666,4 @@ def _command_page_controls(
             # Filled from the record a chosen target loads, so a write over a
             # change made since is refused.
             controls[STALE_WRITE_KEYWORD] = ReadAt()
-    return {**controls, "next": forms.CharField(required=False, widget=forms.HiddenInput())}
+    return controls

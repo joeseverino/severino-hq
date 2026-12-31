@@ -6,9 +6,9 @@
 #                       since gates run at once and one's first install
 #                       rebuilds the shims another would start from
 #   mise run fast       the inner loop: only what the change touches
-#   mise run check      every gate CI runs; --release before a release
+#   mise run check      every gate CI runs; check:release before a release
 #   mise run <job>      one of CI's jobs: lint, test, browser, build, scan
-#   mise run <gate>     one gate a verdict names, e.g. `mise run lint:ruff`
+#   mise run <gate>     one gate a verdict names, e.g. `mise run lint:mypy`
 #   mise tasks          what an agent starts from; --hidden for every task
 #
 # A gate is a task named <job>:<gate>, declared in its job's file under
@@ -32,7 +32,7 @@
 # command to; nothing here needs a virtualenv made by hand. uv itself is one of
 # the tools below.
 
-min_version = "2026.12.21"
+min_version = "2026.12.22"
 
 [settings]
 # The runners, which build the images, the machines gates run on by hand, and
@@ -40,6 +40,9 @@ min_version = "2026.12.21"
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 # Here, in CI and in the images, nothing installs that mise.lock does not record.
 locked = true
+# `mise upgrade --bump` and `mise outdated --bump` offer no younger release. An
+# exact pin is never held, so a security fix is pinned by its version.
+minimum_release_age = "3d"
 # A machine whose first DNS server is silent spends 5 seconds on a new name,
 # past mise's default wait for a tool's release list.
 fetch_remote_versions_timeout = "20s"
@@ -100,14 +103,14 @@ shellcheck = "0.12.0"
 arbitre = "3.1.0"
 # The workflows' security audit (lint:workflows), offline.
 zizmor = "1.33.1"
-# The prose linter: HQ's wording rules, in tools/lint/vale/.vale.ini (lint:prose).
+# The prose linter: HQ's wording rules, in tools/lint/vale/.vale.ini (lint:files).
 vale = "3.33.1"
-# The spelling check, American English, in _typos.toml (lint:spelling).
+# The spelling check, American English, in _typos.toml (lint:files).
 typos = "1.53.0"
-# Structural rules over the source, in tools/lint/ast-grep/ (lint:ast-grep).
+# Structural rules over the source, in tools/lint/ast-grep/ (lint:files).
 ast-grep = "0.51.4"
 # Hands the linters that read a file at a time only the files a change touched
-# (hk.pkl, the hk task template).
+# (hk.pkl, lint:files).
 "aqua:jdx/hk" = "2.18.0"
 yq = "4.55.1"
 jq = "1.8.2"
@@ -115,10 +118,10 @@ uv = "0.14.0"
 # The Scorecard the pinned ossf/scorecard-action builds against (its go.mod).
 # Lazy, as age is: only lint:scorecard runs it.
 scorecard = { version = "5.7.0", lazy = true }
-# Seals a failed Compose run's output (tools/pipeline/seal-failure-logs.sh). Lazy:
+# Seals a failed Production image run's output (tools/pipeline/seal-failure-logs.sh). Lazy:
 # `mise install` leaves it to its first use, held to mise.lock all the same.
 age = { version = "1.4.0", lazy = true }
-# The image scan (image:trivy, here and in Compose) and the Dockerfile checks
+# The image scan (image:trivy, here and in Production image) and the Dockerfile checks
 # (lint:trivy-config). Installed with the toolchain, never lazily: a fast gate
 # in the lint job runs it, and that job must find it whatever ran before.
 trivy = "0.77.0"
@@ -202,19 +205,6 @@ tags = ["derived"]
 usage = 'flag "--fix" help="Rewrite the file instead of checking: mise run fix runs it"'
 run = 'uv run python manage.py {{ vars.command }} $([ "${usage_fix:-}" = true ] || echo --check)'
 
-# A quick gate whose linter reads a file at a time, as hk runs it (hk.pkl):
-# handed files, as fast hands each the files a change touched, the step
-# `vars.step` reads those its glob matches, and `<step>-whole` the whole tree
-# when one of them is a file it names; handed none, `<step>-whole` reads the
-# whole tree. hk.pkl says what each reads, so mise selects it on any change.
-[task_templates.hk]
-tags = ["fast"]
-sources = ["**/*"]
-outputs = []
-# A task's usage is added to this one: a gate whose tool fixes declares --fix.
-usage = 'arg "[files]..." var=#true help="Only these, as fast hands it the files a change touched; none reads the whole tree"'
-run = 'eval "set -- ${usage_files:-}"; mode=$([ "${usage_fix:-}" = true ] && echo --fix || echo --check); if [ "$#" -gt 0 ]; then exec hk check "$mode" --no-stage -S {{ vars.step }} -S {{ vars.step }}-whole -- "$@"; else exec hk check "$mode" --no-stage -S {{ vars.step }}-whole --all; fi'
-
 # A browser gate: django's env, WebKit and the lint tools
 # (axe-core, which the survey runs) installed first, and the test labels its
 # task names in `vars.labels`, which mise renders from the extending task's own vars.
@@ -254,8 +244,9 @@ env = { UV_NO_CACHE = "1", SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1
 # gitignored dev.local.toml (tools/dev/dev.local.example.toml), which no other
 # task reads. The profile's invariants come after the file, so it cannot
 # change them.
-[tasks.dev]
-description = "The operator's long-lived server on real data, behind a TLS proxy with single sign-on and 1Password secrets, with the automation worker beside it and no controller (docs/Development.md, Development servers); an agent runs dev:scratch"
+[tasks."dev:live"]
+hide = true
+description = "The operator's long-lived server on real data, behind a TLS proxy with single sign-on and 1Password secrets, with the automation worker beside it and no controller (docs/Development.md, Development servers)"
 raw = true
 usage = '''
 flag "--fresh" help="Delete its database and migrate a new one"
@@ -264,7 +255,7 @@ flag "--sign-in-key" help="Print the Issuer, Subject, Audience and public key it
 '''
 run = "tools/dev/dev.sh"
 
-[tasks.dev.env]
+[tasks."dev:live".env]
 _.file = "dev.local.toml"
 UVICORN_HOST = { required = "Copy tools/dev/dev.local.example.toml to dev.local.toml and fill it in" }
 UVICORN_PORT = { required = true }
@@ -287,7 +278,7 @@ SEVERINO_HQ_REVISION = "{{ exec(command='git rev-parse HEAD') }}"
 # Loopback, DEBUG on, a database of this checkout's own under var/dev/scratch,
 # so each worktree has its own. Shared by the scratch server and the commands
 # that open its database, which read its throwaway key from secret.env.
-[task_templates."dev:scratch-env".env]
+[task_templates."dev-env".env]
 _.file = "var/dev/scratch/secret.env"
 HQ_DEV_PROFILE = "scratch"
 # The throwaway account a new scratch database is seeded with.
@@ -301,23 +292,24 @@ SEVERINO_EXPORTS_ROOT = "{{ config_root }}/var/dev/scratch/exports"
 SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS = "1"
 SEVERINO_LOG_LEVEL = "WARNING"
 
-[tasks."dev:scratch"]
-extends = "dev:scratch-env"
+[tasks.dev]
+extends = "dev-env"
 raw = true
-description = "To try a change in a browser: a throwaway server on loopback, DEBUG on, its database kept between starts (--seed fills a new one, --fresh begins anew); --demo to browse the saved demo"
+description = "Run HQ locally with example data"
 usage = '''
+long_about "To try a change in a browser: a throwaway server on loopback with DEBUG on. Its database is kept between starts."
 flag "--demo" help="Serve the public demo's static site on loopback instead, built first by demo:build when its sources moved: --seed names which, showcase by default"
 flag "--fresh" help="Delete the scratch database and make a new one; without it, each start opens the last one as it was left"
-flag "--seed <seed>" help="Fill a new database with a data set by its name in SEEDS (hq/platform/core/seeds.py), which manage.py seed holds it to: the example homelab as showcase (advanced security checks) or standard, a state of one mechanism (app-updates, update-merging), empty, or scale (years of records)"
+flag "--seed <seed>" help="Fill a new database with another data set than showcase, by its name in SEEDS (hq/platform/core/seeds.py), which manage.py seed holds it to: the example homelab as showcase (advanced security checks) or standard, a state of one mechanism (app-updates, update-merging), empty, or scale (years of records)"
 flag "--port <port>" help="Another port than 8020, such as beside a server of another checkout; 0 takes any free one"
 flag "--reload" negate="--no-reload" help="Restart on each change to Python or a template, as it does by default; --no-reload serves the code it started with, without the reloader's supervising process and its memory"
-flag "--runner" help="To walk Playbooks end to end, as dev always does: serve the bridge and start the real automation worker as it starts and on each scan or run asked, scanning tools/dev/scratch_playbooks and running each play on this machine alone; a fresh install (the default empty set) walks from Adopt all on Playbooks (docs/Development.md)"
+flag "--runner" help="To walk Playbooks end to end, as dev:live always does: serve the bridge and start the real automation worker as it starts and on each scan or run asked, scanning tools/dev/scratch_playbooks and running each play on this machine alone; a fresh install (--seed empty) walks from Adopt all on Playbooks (docs/Development.md)"
 flag "--plan" help="Print what it would run under and exit"
 '''
 run = "tools/dev/dev.sh"
 
 [tasks."dev:session"]
-extends = "dev:scratch-env"
+extends = "dev-env"
 hide = true
 description = "To reach the scratch server from a script: a signed-in session cookie for it"
 # A program reads the cookie, so stdout is the command's own, unlabeled.
@@ -327,7 +319,7 @@ run = '. ./tools/lib/extension-set.sh && compose_extensions && exec uv run pytho
 # `mise run manage --scratch`: the env is the scratch server's, which mise
 # fixes per task, so the scratch half is a step of its own.
 [tasks."manage:scratch"]
-extends = "dev:scratch-env"
+extends = "dev-env"
 hide = true
 raw = true
 description = "manage.py on this checkout's scratch database, extensions loaded: mise run manage --scratch"
@@ -335,80 +327,37 @@ run = ". ./tools/lib/extension-set.sh && compose_extensions && exec uv run pytho
 
 # ------------------------------------------------------------- aggregates
 # A task that runs gates runs them under tools.gate.verdict, which ends its
-# output on the tasks and tests that failed and keeps that line, and how long
-# each task took, in var/gate/<name>.txt. Those with a body of more than one
-# line are files under mise-tasks/: check, test, browser and build.
+# output on the tasks and tests that failed and keeps that line in
+# var/gate/<name>.txt. Those with a body of more than one line are files under
+# mise-tasks/: check, test, browser and build.
 
 [tasks.fast]
-description = "While editing, in under a minute: the quick gates that read the paths a change touched, the test modules it edits and the one named for each module it changes. GitHub's run on the pushed branch proves a change; a pass here does not"
+description = "Check what you changed, in about a minute"
 extends = "django"
 # The lint tools the quick gates and the stylesheet tests run.
 depends = ["setup:lint-tools"]
-usage = 'arg "[base]" env="CHECK_BASE" help="The ref to diff against; default the branch HEAD lands on"'
+usage = '''
+long_about "It runs the quick gates that read the files you changed, the test modules you edited, and the test module named for each module you changed. A pass does not prove the change: GitHub's run on the pushed branch does."
+arg "[base]" env="CHECK_BASE" help="The ref to diff against; default the branch HEAD lands on"
+'''
 run = "uv run python -m tools.gate.fast"
 
-# fast's tests, beside its quick gates in one run of mise (tools/gate/fast.py). Its
-# own output setting outranks the summary of that run's config (mise.fast.toml), so
-# the tests print as they run, where the verdict reads which failed. The walks (over
-# every page, seed, rule or kind) are CI's.
+# fast's tests, beside its quick gates in one run of mise (tools/gate/fast.py).
+# The walks (over every page, seed, rule or kind) are CI's.
 [tasks."fast:tests"]
 description = "fast's test run: mise run fast"
 hide = true
 extends = "django"
-output = "prefix"
 usage = 'arg "<labels>..." var=#true help="The test modules fast picked"'
-# The tests' own mise runs read the checkout's config alone.
-run = 'eval "set -- ${usage_labels}"; exec env -u MISE_ENV uv run python manage.py test --noinput --parallel auto --exclude-tag walk --exclude-tag heavy "$@"'
+run = 'eval "set -- ${usage_labels}"; exec uv run python manage.py test --noinput --parallel auto --exclude-tag walk --exclude-tag heavy "$@"'
 
 [tasks.lint]
-description = "After editing, or when fast is not enough: CI's lint job, every lint:* gate: lint, types, structure, dependencies, security, derived files"
+description = "Run every linter and static check"
+usage = 'long_about "Every lint:* gate, as CI runs them: lint, types, structure, dependencies, security and derived files."'
 run = "uv run python -m tools.gate.verdict lint mise run -c 'lint:*'"
-# What a pull request's Lint job reads, which tools/pipeline/legs.py matches
-# its change against (docs/Development.md, What a pull request runs).
-# Lint reads every tracked file: the source tests walk the tree and lint:patch
-# reads the whole change. So these name each top-level path, and a new one no
-# leg names runs every leg until it is placed here and in each leg it reaches.
-sources = [
-  ".github/**/*",
-  "composition/**/*",
-  "controller/**/*",
-  "demo/**/*",
-  "deploy/**/*",
-  "docs/**/*",
-  "examples/**/*",
-  "hq/**/*",
-  "hq_bridge/**/*",
-  "hq_runner/**/*",
-  "hq_sdk/**/*",
-  "mise-tasks/**/*",
-  "static/**/*",
-  "templates/**/*",
-  "tests/**/*",
-  "tools/**/*",
-  "worker/**/*",
-  ".editorconfig",
-  ".gitattributes",
-  ".gitignore",
-  ".worktreeinclude",
-  "AGENTS.md",
-  "CLAUDE.md",
-  "Dockerfile",
-  "Dockerfile.dockerignore",
-  "LICENSE",
-  "README.md",
-  "_typos.toml",
-  "hk.pkl",
-  "manage.py",
-  "mise.fast.toml",
-  "mise.lock",
-  "mise.toml",
-  "osv-scanner.toml",
-  "pyproject.toml",
-  "uv.lock",
-]
-outputs = []
 
 [tasks.scan]
+hide = true
 description = "To reproduce what CI's scan job raised: gitleaks finds no secret in the history, and in CI no CodeQL alert is open on GitHub for the analyzed ref"
 run = "uv run python -m tools.gate.verdict scan mise run -c 'scan:*'"
 

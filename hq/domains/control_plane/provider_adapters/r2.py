@@ -2,7 +2,7 @@
 
 Declaration-only beside its reading: HQ declares no record in the bucket. The
 controller uploads the host's newest archive when the bucket lacks it and
-reads back the newest copy (docs/Backup.md, Off-site copy).
+reads back the newest copy (docs/Backup.md, The off-site copy).
 """
 
 from ..connection_shapes import S3_BUCKET

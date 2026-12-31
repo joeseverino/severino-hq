@@ -7,7 +7,7 @@ description: >-
 # itself, so a pull request's checks list carries no row that only passes
 # values along. A local run reads the same files through `mise run`.
 #
-# The caches are restored here and written by one job, CI's Caches on main,
+# The caches are restored here and written by one job, Save caches on main (main.yml),
 # which every branch can read: a job that only restores leaves no entry of its
 # own behind. That job saves each cache this action missed, by the keys and
 # paths below. A cache is found only at the path it was saved from, the hosted
@@ -23,7 +23,7 @@ inputs:
     required: false
     default: "false"
   save:
-    description: Start from nothing rather than an older lock's cache, for the Caches job, which saves what it leaves.
+    description: Start from nothing rather than an older lock's cache, for the Save caches job, which saves what it leaves.
     required: false
     default: "false"
 

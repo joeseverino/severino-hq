@@ -36,6 +36,7 @@ from ..held_answer import pending
 from ..host_recap import InSync
 from ..instance_rows import asker, by_id, handed, newest, rows as every_row, under_way, way
 from ..instances import beside, filed_for, opened
+from ..projection import projected
 from ..record_errors import HostRefusal, RecordNotFound
 from ..security import INTERNAL_INTERFACE, Principal
 from ..sequence_reads import addressed, get_sequence, list_instances, list_sequences
@@ -78,6 +79,13 @@ def way_of(name: str, reader: Principal) -> Sequence | None:
 
 class Promises:
     """The promises of the walk ``Workflows``, asked of what it reads of HQ."""
+
+    @staticmethod
+    @projected
+    def _instances() -> tuple[WorkflowInstance, ...]:
+        """Every instance with its work, oldest first, in one read for every promise of a judgment."""
+
+        return tuple(every_row())
 
     def _runs_are_their_claimants(self) -> None:
         """A run is renewed and reported by the worker that claimed it, until it says how it ended, and nobody else."""
@@ -127,7 +135,7 @@ class Promises:
         that went on to, and is not asked for again once that setup changes nothing."""
 
         setups = OperationRequest.objects.filter(input__operation=HOST_APPLY.id, result__then__has_key="run")
-        for row in every_row().filter(workflow="app_update"):
+        for row in (each for each in self._instances() if each.workflow == "app_update"):
             merge = next((run for run in row.runs if handed(run).get("setups") and run.completed_at), None)
             if merge is None or merge != row.runs[0]:
                 continue
@@ -157,7 +165,7 @@ class Promises:
         other = self.test.other_agent
         notified = readable_notifications(other)
         told, hidden, own = [notified, list_sequences(principal=other)], set(), set()
-        for row in every_row().filter(approvals__isnull=False).distinct():
+        for row in filter(attrgetter("requests"), self._instances()):
             asked = [held for held in row.requests if held.requested_actor == other.actor]
             own |= {held.decision_note for held in asked}
             theirs = [held for held in row.requests if held not in asked]
@@ -423,7 +431,7 @@ class Promises:
         """A path says a run applied it exactly where one set its machine up at a commit that holds it."""
 
         spec = named_spec("firewall")
-        for row in filter(attrgetter("runs"), every_row().filter(workflow=spec.name)):
+        for row in (each for each in self._instances() if each.workflow == spec.name and each.runs):
             save = next((run for run in row.runs if run.state == OperationRequest.State.SUCCEEDED), None)
             steps = way(spec, row, self.test.person).steps
             done = [step for step in steps if step.title.startswith("Apply on ") and step.standing.state == "done"]
@@ -460,7 +468,7 @@ class Promises:
         queued = OperationRequest.objects.filter(action="publish", state=OperationRequest.State.QUEUED)
         assert not queued.filter(resource=None).exists(), "a server's work waits with nothing to act on"
         spec = named_spec("site")
-        for row in filter(attrgetter("runs"), every_row().filter(workflow=spec.name, key=SITE)):
+        for row in (each for each in self._instances() if each.name == f"{spec.name}:{SITE}" and each.runs):
             undone = [step for step in way(spec, row, self.test.person).steps if step.standing.note == "Never applied"]
             now, over = row.runs[-1].input["now"], row.ended_at or self.clock.at
             # The same port may be served again once it was taken back, by a later change.
@@ -509,7 +517,7 @@ class Promises:
     def _a_head_names_each_server_that_loaded(self) -> None:
         """Once the loads a head's approval let through ended, its step names each server that loaded, and no other."""
 
-        for row in every_row().filter(workflow="head_apply"):
+        for row in (each for each in self._instances() if each.workflow == "head_apply"):
             steps = way(named_spec(row.workflow), row, self.test.person).steps
             for step in (each for each in steps if each.title == "Caddy files" and each.standing.state == "done"):
                 loaded = {each.title for each in step.parts if each.standing.state != "failed"}
@@ -521,9 +529,9 @@ class Promises:
         already applied, and each replaced names the head that took its place."""
 
         open_heads: dict[str, list[WorkflowInstance]] = {}
-        for row in WorkflowInstance.objects.filter(workflow="head_apply").order_by("opened_at"):
+        for row in (each for each in self._instances() if each.workflow == "head_apply"):
             playbook = row.key.rpartition("@")[0]
-            if row.ended_at is None and row.operations.filter(input__has_key="check").exists():
+            if row.ended_at is None and any("check" in run.input for run in row.runs):
                 open_heads.setdefault(playbook, []).append(row)
             elif "/workflows/" in (last := row.steps[-1] if row.steps else {}).get("url", ""):
                 assert row.ended_as == "superseded", f"{row} was replaced and ended {row.ended_as}"
@@ -533,8 +541,9 @@ class Promises:
                 assert row.key not in last["url"], f"{row} was replaced by itself"
         for rows in open_heads.values():
             for left in rows[:-1]:
-                acted = left.operations.exclude(input__has_key="check")
-                assert acted.exists(), f"{left} waits though {rows[-1]} was previewed after it"
+                assert any("check" not in run.input for run in left.runs), (
+                    f"{left} waits though {rows[-1]} was previewed after it"
+                )
 
     def _a_person_decides_what_is_adopted(self) -> None:
         """Each scan adopted was one a person pressed Adopt on, or one the
@@ -587,8 +596,8 @@ class Promises:
         never a run nobody presses again, nor a head whose playbook ended
         well at a later one, or is gone."""
 
-        for row in every_row().filter(ended_at=None):
-            if not row.runs or row.runs[0].state != OperationRequest.State.FAILED:
+        for row in self._instances():
+            if row.ended_at or not row.runs or row.runs[0].state != OperationRequest.State.FAILED:
                 continue
             run = row.runs[0]
             assert row.workflow != "change", f"{row} failed for good and is open"
@@ -680,8 +689,8 @@ class Promises:
         # What an instance's earlier work came to leaves as any outcome does while a
         # request made in it since waits: that has a row of its own, where it is decided.
         decided = {item["asked"] for item in notified if {link.capability for link in pressable(item)} & {*DECISIONS}}
-        gone = every_row().filter(pk__in=self.listed - {each.row.pk for each in listed.values()})
-        for row in gone.exclude(asked_by=""):
+        gone = self.listed - {each.row.pk for each in listed.values()}
+        for row in (each for each in self._instances() if each.pk in gone and each.asked_by):
             left = way(named_spec(row.workflow), row, self.test.person)
             assert left is None or left.unread or settled(left) or left.at.held in decided - {""}, (
                 f"{row.name} left Notifications with a step left: {left.at}"

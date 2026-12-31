@@ -28,7 +28,7 @@ from hq.platform.application.provider_forms import (
 from hq.platform.application.references import Kind
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.security import as_opened, opened_from, web_principal
 from hq.platform.application.short_lists import short_list
 from hq.platform.application.site_flow import site_presses
 from hq.platform.application.site_servers import NAME_KIND, server_of
@@ -70,7 +70,9 @@ class ResourceKindView(PageMixin, TemplateView):
                     (
                         Cell(
                             provider["label"],
-                            with_query(reverse("control_plane:create"), {"kind": provider["kind"]}),
+                            as_opened(
+                                self.request, with_query(reverse("control_plane:create"), {"kind": provider["kind"]})
+                            ),
                         ).beside(
                             provider["summary"],
                             Phrase("Visible on the internet", Tone.ATTENTION) if provider["public_effect"] else None,
@@ -167,12 +169,24 @@ class ResourceFormView(PageMixin, CapabilityCommandMixin, FormView):
         }
 
     @override
+    def home(self):
+        """The record's page, or for a new one the page of what it is added to
+        (its domain or its site), else the list."""
+
+        if self.resource:
+            return page_url(Kind.RESOURCE, self.resource.key)
+        asked = self.request.GET
+        if PROVIDERS[self.kind].created_from == "zone":
+            zone = asked.get("zone", "").strip()
+            return page_url(Kind.ZONE, zone) if zone else reverse("zones:index")
+        return page_url(Kind.SERVICE, asked.get("hostname", "").strip()) or reverse("control_plane:list")
+
+    @override
     def went_to(self, answer):
-        saved = answer["resource"]["key"]
-        # Back where the operator was working. Publishing a service takes
-        # two or three declarations, and landing on each one's own page
-        # after saving would make the next step a navigation problem.
-        return _after_save(self.request, self.kind, self.resource, saved)
+        home = self.home()
+        if home == reverse("control_plane:list"):
+            home = page_url(Kind.RESOURCE, answer["resource"]["key"])
+        return opened_from(self.request, home) or home
 
     @property
     def verb(self) -> str:
@@ -204,7 +218,7 @@ class ResourceFormView(PageMixin, CapabilityCommandMixin, FormView):
             Form(
                 self.form,
                 self.verb,
-                cancel=_cancel_url(self.request, self.kind, self.resource),
+                cancel=self.home(),
                 fields="control_plane/_resource_fields.html",
                 note=_apply_note(self.kind),
             ),
@@ -224,60 +238,6 @@ def _apply_note(kind: str) -> str:
     if applies:
         return APPLIES_ONCE_SAVED
     return explanation
-
-
-def _after_save(request, kind: str, resource, saved: str) -> str:
-    """Where saving lands: back at whatever this was being added to.
-
-    Same rule as Cancel, and for the same reason: the surface an operator came
-    from is the one that knows what is still missing.
-    """
-
-    returning = _return_to(request)
-    if returning:
-        return returning
-    if resource is None:
-        origin = _cancel_url(request, kind, None)
-        if origin != reverse("control_plane:list"):
-            return origin
-    return page_url(Kind.RESOURCE, saved)
-
-
-def _return_to(request) -> str:
-    """The page that sent the operator here, if it said so and is ours.
-
-    A form is reached from wherever the thing appears (a service, a domain, a
-    list), so the origin is carried explicitly rather than read from Referer, which
-    is absent, stale or forged too often to navigate by, and checked, since an
-    unvalidated redirect target from a query string is an open redirect.
-    """
-
-    return safe_next(request)
-
-
-def _cancel_url(request, kind: str, resource) -> str:
-    """Where "Cancel" belongs: back where the operator came from.
-
-    The page that linked here wins, because it is the only one that actually
-    knows. Failing that, editing returns to the resource and creating returns
-    to the surface the provider says offered it, so a record added from a
-    domain goes back to that domain rather than to the resource registry.
-    """
-
-    returning = _return_to(request)
-    if returning:
-        return returning
-    if resource:
-        return page_url(Kind.RESOURCE, resource.key)
-    if PROVIDERS[kind].created_from == "zone":
-        zone = request.GET.get("zone", "").strip()
-        if zone:
-            return page_url(Kind.ZONE, zone)
-        return reverse("zones:index")
-    service = page_url(Kind.SERVICE, request.GET.get("hostname", "").strip())
-    if service:
-        return service
-    return reverse("control_plane:list")
 
 
 def _derived_spec(resource) -> dict:

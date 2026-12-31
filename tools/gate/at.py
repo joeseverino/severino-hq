@@ -9,7 +9,6 @@ reads what it parsed. What `--at` and `--keep` do is the task's help
 import fnmatch
 import json
 import os
-import re
 import shlex
 import signal
 import sys
@@ -20,8 +19,7 @@ from typing import Self
 
 from hq.config.sandbox import DATABASE, isolate
 from hq.platform.application.ui import counted
-from tests.mise_tasks import mise_tasks
-from tools.gate.verdict import FAILED_IMPORT, REPORTS, FailedTest, Gate, Step, run
+from tools.gate.verdict import FAILED_IMPORT, REPORTS, Gate, Step
 from tools.task import (
     RefError,
     Usage,
@@ -41,8 +39,6 @@ TEST = ["manage.py", "test", "--noinput", "--parallel", "auto"]
 UV_RUN = ["uv", "run", "--group", "browser", "--group", "fuzz", "python"]
 IMPORT_ERROR = "ImportError: Failed to import test module:"
 UNIMPORTED = 3
-# CPython's ImportError for a name a module lacks, which ends with the file it read.
-CANNOT_IMPORT = re.compile(r"cannot import name '[^']*' from '[^']*' \((?P<path>[^)]+)\)")
 # Imports the module each label names, as written, in the ref's environment
 # before its suite starts. The suite imports lazily (hq/config/imports.py), so a
 # name a label's module imports that the ref lacks raises only once a test, or
@@ -98,10 +94,10 @@ GO_TEST = [
 # Where gotestsum writes the go test events it renders (`go doc cmd/test2json`).
 GO_EVENTS = "GOTESTSUM_JSONFILE"
 # The shell suites, each run through the task lint:shell runs them with, which
-# says which shells a suite runs under (mise-tasks/lint/shell/suites).
+# says which shells a suite runs under (mise-tasks/lint/shell).
 SHELL_SUITES = "tests/shell"
 SHELL_SUITE = "test-*.sh"
-SHELL_TASK = "lint:shell:suites"
+SHELL_TASK = "lint:shell"
 MISE = ["mise"]
 # A folder of fixtures a test reads by path, from any tree: Go's convention, which go build skips
 # (`go help packages`), and a Python test may read another tree's (a case table the controller shares).
@@ -179,8 +175,8 @@ class Layout:
     """What the ref's worktree takes from this tree, and the test files it keeps as the ref has them.
 
     The summary names apart the support whose copy at the ref this tree's replaced, since a run that
-    replaced the code a test holds tests this tree's code, not the ref's; a pass runs again with it kept
-    at the ref. Which support is that code and which a fixture the new test needs is the developer's to
+    replaced the code a test holds tests this tree's code, not the ref's,
+    and may pass for it. Which support is that code and which a fixture the new test needs is the developer's to
     say (``--keep``): a fixture held at the ref fails the new test for a reason the fix never touched,
     which reads as the proof it is not. A test module is kept the same way, so a new test can run beside
     a test module whose fakes or helpers the fix changed."""
@@ -193,14 +189,11 @@ class Layout:
     # Support this tree adds, which the ref has no copy of.
     new: list[str] = field(default_factory=list)
 
-    def replaced(self) -> list[str]:
-        """The support laid over a copy the ref has, which a second run keeps at the ref."""
-
-        return [path for path in self.support if path not in self.new]
-
     def summary(self) -> str:
         modules = len(self.present) + len(self.deleted) - len(self.support)
-        replaced = [f"{path} (deleted here)" if path in self.deleted else path for path in self.replaced()]
+        replaced = [
+            f"{path} (deleted here)" if path in self.deleted else path for path in self.support if path not in self.new
+        ]
         said = counted(modules, *self.module) + " from this tree"
         if replaced:
             said += f"; not test modules, laid over the ref's own: {', '.join(replaced)} (--keep <path> runs the ref's)"
@@ -258,13 +251,9 @@ class Suite:
     module: tuple[str, str]
     flags: tuple[str, ...]
     outcome: str
-    unrun: Callable[[Step, str, list[str], Path], str | None]
+    unrun: Callable[[Step, list[str], Path], str | None]
     # The variable that names a file the command writes its events to, which ``unrun`` is handed.
     events: str = ""
-    # Whether a pass with support laid over the ref's own runs again with that support kept at the ref.
-    # A suite whose run can't tell a fixture it lacks from a failing test would read that run's failure
-    # as the proof it is not, so it never runs one.
-    held_again: bool = True
     # The command that imports the labels in the ref's worktree before the suite runs, or None for none.
     imports: Callable[[list[str], Path], list[str] | None] = lambda *_: None
 
@@ -306,8 +295,7 @@ def go_suite() -> Suite:
 
 def shell_suite() -> Suite:
     """The suites the arguments name, the ref's own scripts under them; a suite reaches nothing it could
-    fail to load, so every failure is the suite's. Its support is the fakes and fixtures it reads, so a
-    pass is not run again with them kept at the ref: a fake the new test needs would fail it there."""
+    fail to load, so every failure is the suite's."""
 
     return Suite(
         command=shell_command,
@@ -317,7 +305,6 @@ def shell_suite() -> Suite:
         flags=(),
         outcome="FAILED",
         unrun=lambda *_: None,
-        held_again=False,
     )
 
 
@@ -334,14 +321,11 @@ def shell_run(typed: Typed) -> bool:
     return True
 
 
-def python_unrun(step: Step, commit: str, labels: list[str], _events: Path) -> str | None:
-    if not unimported(step):
-        return None
-    newer = "".join(f"; {each}" for each in newer_packages(commit, labels))
-    return newer + unproven(shlex.join(["mise", "run", "test", *labels]))
+def python_unrun(step: Step, labels: list[str], _events: Path) -> str | None:
+    return unproven(shlex.join(["mise", "run", "test", *labels])) if unimported(step) else None
 
 
-def go_unrun(_step: Step, _commit: str, _labels: list[str], events: Path) -> str | None:
+def go_unrun(_step: Step, _labels: list[str], events: Path) -> str | None:
     """The packages go test could not build, from the FailedBuild of its fail events."""
 
     unbuilt = sorted(set(unbuilt_packages(events)))
@@ -381,92 +365,27 @@ def run_at(ref: str, keep: list[str], args: list[str], suite: Suite | None = Non
         events = tree.parent / "events.json"
         if suite.events:
             os.environ[suite.events] = str(events)
-        step = run_suite(gate.name, suite, args, labels, tree)
-        unrun = suite.unrun(step, commit, labels, events)
-        held = laid.replaced() if suite.held_again and step.ok and unrun is None else []
-        fixtures: list[str] = []
-        if held:
-            # The pass ran this tree's support, so the ref's own copies go back for a run that tests the ref.
-            git("--literal-pathspecs", "checkout", commit, "--", *held, root=tree)
-
-            def again() -> tuple[Step, str | None]:
-                done = run_suite(gate.name, suite, args, labels, tree)
-                return done, suite.unrun(done, commit, labels, events)
-
-            kept, held, fixtures = run_kept(again, tree, held, present)
-            if kept is not None:
-                step, unrun = kept
-            laid = layout(present, deleted, [*keep, *held], labels, suite.is_module, suite.module, laid.new)
-    said = laid.summary()
-    if fixtures:
-        said += (
-            f"; laid over again, since the tests import from each a name the ref's copy lacks: {', '.join(fixtures)}"
-        )
+        step = run_suite(gate, suite, args, labels, tree)
+        unrun = suite.unrun(step, labels, events)
     keeps = (word for path in laid.kept for word in ("--keep", path))
     at_ref = ["mise", "run", "test", "--at", ref, *keeps, *suite.flags]
-    rerun = shlex.join(at_ref)
     # A run that names no test reruns as typed.
     step.command = [*at_ref, *args]
-    first = f"with this tree's {', '.join(held)} laid over instead" if held else ""
+    said, rerun = f"with {laid.summary()}", shlex.join(at_ref)
     if unrun is not None:
-        failed = f"{unrun}; with {said}"
-        if held:
-            # That run reached no test, so it is no proof: support the new test needs is missing at the ref.
-            failed += f"; {first}, it passed, so they hold a fixture the new test needs: --keep only what holds the fix"
-        gate.close([step], failed=failed, outcome=suite.outcome, tests=rerun)
+        gate.close([step], failed=f"{unrun}; {said}", outcome=suite.outcome, tests=rerun)
         return UNIMPORTED
-    gate.close(
-        [step],
-        passed=f", with {said}" + (f"; and {first}" if held else ""),
-        failed=f"; with {said}" + (f"; {first}, it passed" if held else ""),
-        tests=rerun,
-    )
+    gate.close([step], passed=f", {said}", failed=f"; {said}", tests=rerun)
     return step.code
 
 
-def run_suite(name: str, suite: Suite, args: list[str], labels: list[str], tree: Path) -> Step:
+def run_suite(gate: Gate, suite: Suite, args: list[str], labels: list[str], tree: Path) -> Step:
     """The suite's run in the ref's worktree, or the import of its labels when one of them does not import
     there. An import that fails for another reason (the ref's settings) leaves the verdict to the suite."""
 
-    if (imports := suite.imports(labels, tree)) and (step := run(name, imports, cwd=tree)).unimported:
+    if (imports := suite.imports(labels, tree)) and (step := gate.run(gate.name, imports, cwd=tree)).tests:
         return step
-    return run(name, suite.command(args, tree), cwd=tree)
-
-
-def run_kept(
-    run: Callable[[], tuple[Step, str | None]], tree: Path, held: list[str], present: list[str]
-) -> tuple[tuple[Step, str | None] | None, list[str], list[str]]:
-    """``run`` with ``held`` kept at the ref in ``tree``, again for as long as a failed import names one of them:
-    (its step and what ``unrun`` said, or None once every one was laid over again), the files still kept, and
-    the ones laid over again.
-
-    A kept file the tests import a name from that its copy at the ref lacks, as a module loads or as a test
-    runs, is a fixture the new test needs, never the fix, so it is laid over again and the rest stay at the
-    ref. Once none is left, the pass with them all laid over was the ref's own."""
-
-    fixtures: list[str] = []
-    while True:
-        step, unrun = run()
-        needed = [] if step.ok else imported_from(step, tree, [path for path in held if path in present])
-        if not needed:
-            return (step, unrun), held, fixtures
-        overlay(tree, needed, (), ROOT)
-        fixtures += needed
-        held = [path for path in held if path not in needed]
-        if not held:
-            return None, held, fixtures
-
-
-def imported_from(step: Step, tree: Path, paths: list[str]) -> list[str]:
-    """Each of ``paths`` a failed import in ``step`` named as the file that lacks the name asked of it."""
-
-    root = tree.resolve()
-    named = set()
-    for failed in step.tests:
-        for found in CANNOT_IMPORT.finditer(f"{failed.exception}\n{failed.traceback}"):
-            if Path(found["path"]).resolve().is_relative_to(root):
-                named.add(Path(found["path"]).resolve().relative_to(root).as_posix())
-    return [path for path in paths if path in named]
+    return gate.run(gate.name, suite.command(args, tree), cwd=tree)
 
 
 def unproven(run: str) -> str:
@@ -492,10 +411,7 @@ def at_commit(commit: str, path: str) -> bool:
 
 
 def unimported(step: Step) -> bool:
-    """Whether a label's module raised on import at the ref; its name then stands for the module the loader tried.
-
-    A ref whose runner writes no failure record still prints the loader's
-    line, so the module is named from that."""
+    """Whether a label's module raised on import at the ref; its name then stands for the module the loader tried."""
 
     failed = [
         each for each in step.tests if each.test.startswith(FAILED_IMPORT) and each.exception.startswith(IMPORT_ERROR)
@@ -503,40 +419,7 @@ def unimported(step: Step) -> bool:
     step.tests = [
         replace(each, test=each.test.removeprefix(FAILED_IMPORT)) if each in failed else each for each in step.tests
     ]
-    if not step.tests and step.unimported:
-        step.tests = [FailedTest(module, f"{IMPORT_ERROR} {module}") for module in step.unimported]
-        return True
     return bool(failed)
-
-
-def newer_packages(commit: str, labels: list[str]) -> list[str]:
-    """For each label in a package of this tree the ref does not have, the
-    package and the commit that adds it: the oldest ref the label runs at, since
-    before it the label names a layout the ref's code does not share."""
-
-    said = []
-    for package in sorted({path for label in labels if (path := missing_package(commit, label))}):
-        added = git("log", "-1", "--format=%h %s", "--diff-filter=A", "HEAD", "--", f"{package}/__init__.py", root=ROOT)
-        dotted = package.replace("/", ".")
-        if added:
-            sha, _, subject = added[0].partition(" ")
-            said.append(f"{dotted} is not at the ref; the oldest ref it runs at is {sha} ({subject[:60]})")
-        else:
-            said.append(f"{dotted} is not at the ref, and no commit adds it yet, so no ref before this tree runs it")
-    return said
-
-
-def missing_package(commit: str, label: str) -> str | None:
-    """The outermost package of this tree on the label's path that the ref does not have, as a path."""
-
-    parts = label.split(".")
-    for end in range(1, len(parts) + 1):
-        package = "/".join(parts[:end])
-        if not (ROOT / package / "__init__.py").is_file():
-            return None
-        if not at_commit(commit, f"{package}/__init__.py"):
-            return package
-    return None
 
 
 @dataclass(frozen=True)
@@ -579,7 +462,7 @@ def run_here(argv: list[str], *, go: bool = False, shell: bool = False) -> int:
     else:
         command = [sys.executable, *TEST, *argv]
     try:
-        step = run("test", command)
+        step = gate.run("test", command)
     except KeyboardInterrupt:
         return 130
     step.command = ["mise", "run", "test", *(["--go"] if go else []), *argv]
@@ -587,50 +470,8 @@ def run_here(argv: list[str], *, go: bool = False, shell: bool = False) -> int:
     return step.code
 
 
-def names_code(label: str) -> bool:
-    """Whether a label names something of this tree: a path, or a module or package a dotted label starts with."""
-
-    parts = [part for part in re.split(r"[/.]", label.removesuffix(".py")) if part]
-    return Path(ROOT, label).exists() or any(
-        Path(ROOT, *parts[:end]).with_suffix(".py").is_file() or Path(ROOT, *parts[:end]).is_dir()
-        for end in range(1, len(parts) + 1)
-    )
-
-
-def tasks_named(args: list[str]) -> list[str]:
-    """Each label that names a mise task and nothing of this tree: a gate typed where a test goes.
-    A word after an option is that option's value (``--tag browser``), never a label."""
-
-    words = [
-        arg
-        for at_word, arg in enumerate(args)
-        if not arg.startswith("-")
-        and not (at_word and args[at_word - 1].startswith("-") and "=" not in args[at_word - 1])
-        and not names_code(arg)
-    ]
-    return [word for word in words if word in mise_tasks()] if words else []
-
-
-def refuse_tasks(typed: Typed) -> bool:
-    """Refuse, before any run, a label that names a task: the test task takes tests, and a gate runs by its name."""
-
-    if typed.go or not (tasks := tasks_named(typed.args)):
-        return False
-    where, on = ("mise run test", "") if typed.at is None else (f"test --at {typed.at}", f" on {typed.at}'s code")
-    runs = " and ".join(f"`mise run {task}`" for task in tasks)
-    print(
-        f"{where}: {', '.join(tasks)} names a task, not a test. It runs tests by dotted label (hq.x.tests.test_y)"
-        f" or shell suites by path (tests/shell/test-x.sh){on}, so name the tests that hold the gate's check;"
-        f" the gate itself runs here as {runs}",
-        file=sys.stderr,
-    )
-    return True
-
-
 def main(typed: Typed) -> int:
     signal.signal(signal.SIGTERM, stop)
-    if refuse_tasks(typed):
-        return 2
     try:
         shell = shell_run(typed)
     except ValueError as error:

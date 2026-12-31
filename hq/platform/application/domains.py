@@ -4,7 +4,7 @@ A host section is declared in ``host_sections`` as an extension is by its
 manifest, and one a person disabled is not here, as an extension that is
 not installed is not. Nav and every surface that composes domains derive from
 this registry; nothing downstream keeps a list of its own. Group labels arrive from installed manifests at runtime, so
-nothing here names an extension (``test_domains`` holds it).
+nothing here names an extension (``test_plugins`` holds it).
 """
 
 import itertools

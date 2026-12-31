@@ -1,6 +1,6 @@
 #!/bin/sh
 # A development server in the profile its mise task names (HQ_DEV_PROFILE):
-# `secure` for `mise run dev`, `scratch` for `mise run dev:scratch`. The task's
+# `secure` for `mise run dev:live`, `scratch` for `mise run dev`. The task's
 # env says where it listens and what it opens; this refuses what env cannot,
 # then serves the production ASGI path, with reload unless `--no-reload` asks
 # for the lighter server without the reloader's supervising process.
@@ -20,7 +20,7 @@ die() {
     exit 2
 }
 
-profile=${HQ_DEV_PROFILE:?run it as mise run dev or mise run dev:scratch}
+profile=${HQ_DEV_PROFILE:?run it as mise run dev:live or mise run dev}
 host=${UVICORN_HOST:?}
 port=${usage_port:-${UVICORN_PORT:?}}
 database=${SEVERINO_DATABASE_PATH:?}
@@ -116,7 +116,7 @@ fi
 
 if [ "$profile" = secure ] \
     && [ "$(git rev-parse --path-format=absolute --git-dir)" != "$(git rev-parse --path-format=absolute --git-common-dir)" ]; then
-    die "The proxied server runs from the main checkout, never a linked worktree. Use mise run dev:scratch."
+    die "The proxied server runs from the main checkout, never a linked worktree. Use mise run dev."
 fi
 
 # A server already on this database would lose it to --fresh, and two servers on one database answer as one estate that is two.
@@ -150,9 +150,9 @@ if [ "$profile" = secure ]; then
 fi
 
 if [ "$profile" = scratch ] && [ -z "$kept" ]; then
-    echo "Making a scratch database with the ${usage_seed:-empty} set." >&2
+    echo "Making a scratch database with the ${usage_seed:-showcase} set." >&2
     # The trial the image runs, on this checkout's database.
-    uv run python -m hq.config.trial make "$state" "${usage_seed:-empty}" --owner "${HQ_DEV_ACCOUNT:?}"
+    uv run python -m hq.config.trial make "$state" "${usage_seed:-showcase}" --owner "${HQ_DEV_ACCOUNT:?}"
 else
     [ -z "$kept" ] || echo "Opening the scratch database as the last start left it (--fresh deletes it for a new one)." >&2
     uv run python manage.py migrate --noinput --verbosity 0

@@ -37,39 +37,17 @@ LAYOUT = Part(
     purpose=Purpose.FRAME,
     name="layout",
     rules="""
-    A run of sibling sections or cards (the sections that close a thing's page, the connection panel's
-    identity, link and route, a page's run of cards) is one `{% layout %}`, the flow. It lays as many
-    to a row as keep each at least `--flow-basis` wide (22rem), and one to a row where that is the whole
-    width. Four to six sections are counted
-    into rows as a band's cells are, so none stands alone under a fuller row: four stand four across,
-    two over two or one to a row, five three over two or one to a row. A row's last ones share what it
-    leaves, and each stands on a row as tall as the tallest, a
-    section's foot at its frame's bottom, a closed fold inside one included. While a member's fold is
-    open on a table (a chart's data), or a split holds a table of nine rows or more, each member stands
-    at its own height, so a partner is never stretched into an empty box. Every member grows into what its row leaves and none caps its
-    width, so every row ends at the flow's end. It is measured against the box it sits in, so the same
-    sections pair in a dialog and on a page. A part that needs more room before it shares a row sets a
-    wider basis on itself (the connection panel's route), which stays its least width in a counted
-    row, and a flow holding a route, a chart or a table of two or three columns lays every member at
-    the width those need, 29rem. A wide one (a table of four columns or more, a fold) goes across the row.
+    A run of sibling sections or cards is one `{% layout %}`, the flow. It lays as many to a row as keep
+    a readable width, and four to six in even rows. No page writes a layout's class or an auto-fit grid
+    of its own (`lint:css`). An empty layout draws nothing.
 
-    The flow paints its members in the order the markup holds them, so what is read aloud and where the
-    keyboard goes is what is drawn (WCAG 1.3.2, 2.4.3): nothing reorders them. A page therefore writes
-    its wide ones ahead of its short ones, which collect after them to share rows rather than one
-    standing beside the gap a wide one leaves. A section a view declares says which it is
-    (`Section.spans_row`), so a page of them is laid out by `{% page_sections %}`.
-
-    Content with a narrower companion is `kind="split"`: the two share a row while both keep a readable
-    width and wrap to a column when they cannot. A month as the main takes the room, its companion
-    keeping its basis beside it; a run of sections in a companion is a flow with `aside=True`, so wrapped
-    under the main they pair up.
-
-    A part's own line of small things is `kind="row"`, and needs no rule in a sheet.
-
-    A layout's gap separates its members, and a
-    member is as narrow as its track. No page writes a layout's class or an auto-fit grid of its own:
-    the classes are this part's, and `lint:css` refuses `repeat(auto-fit` and `repeat(auto-fill` outside
-    the parts that lay out something else inside themselves. A layout with nothing in it draws nothing.
+    - Members are drawn in the order written, which is also the order they are read aloud. Write wide
+      ones first, so the short ones after them share rows.
+    - A table of four columns or more, or a fold, takes the whole row.
+    - `kind="split"` sets content beside a narrower companion while both stay readable. A run of
+      sections in the companion is a flow with `aside=True`.
+    - `kind="row"` is a part's own line of small things.
+    - Sections a view declares are laid out by `{% page_sections %}`.
     """,
     example=(
         '{% layout %}{% section "Example identity" %}<p>An example line.</p>{% endsection %}'

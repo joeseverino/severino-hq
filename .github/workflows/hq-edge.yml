@@ -5,8 +5,7 @@ name: HQ Edge
 # when a push to main moves that version (edge.Version), which lint:edge-version
 # has move with the receiver's code. Any controller code may be that code, so
 # each push of some runs it, and a run that finds the version released already
-# ends there. docs/Deployment.md, Remote targets, says how a server gets it and
-# proves it.
+# ends there. docs/Caddy.md says how a server gets it.
 #
 # The file keeps its name: each attestation is signed by it, and what installs
 # the receiver may pin this path.
@@ -94,4 +93,4 @@ jobs:
         # Latest is HQ's own release (publish.yml), which docs/Install.md links.
         run: >-
           gh release create "$TAG" var/hq-edge/* --target "$GITHUB_SHA" --title "$TAG" --latest=false
-          --notes "The receiver HQ manages a server's Caddy through. How to install and prove it: docs/Deployment.md, Remote targets."
+          --notes "The receiver HQ manages a server's Caddy through. How to install it: docs/Caddy.md."

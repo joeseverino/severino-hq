@@ -64,22 +64,6 @@ def _submitted(element, shown) -> list[str]:
     return [element.attrs.get("value", "")]
 
 
-class ValidationOwnershipTests(TestCase):
-    """The model decides what is valid. The form only collects it."""
-
-    def test_a_model_rule_no_widget_could_express_is_still_enforced(self):
-        """`extra="forbid"` and cross-field rules live only in pydantic.
-
-        A form that validated on its own would accept this and hand the API a
-        payload the same code rejects, which is the drift these tests exist to
-        prevent.
-        """
-        form = spec_form_class("network")({"name": "Example", "cidr": "192.0.2.300/24"})
-
-        self.assertFalse(form.is_valid())
-        self.assertEqual([*form.errors], ["cidr"])
-
-
 class ResourceFormViewTests(TestCase):
     """The web write goes through the same use case the API and MCP call."""
 

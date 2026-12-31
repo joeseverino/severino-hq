@@ -22,6 +22,8 @@ class SweptLayoutTests(LayoutBrowserTests):
     """A sweep of one family of the stress estate's pages (``family``), which
     renders only the pages its share reads (``own_share``), never the rest."""
 
+    traced = False
+
     @classmethod
     def family(cls):
         raise NotImplementedError

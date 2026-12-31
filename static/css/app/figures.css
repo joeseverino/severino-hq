@@ -294,10 +294,9 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .change > *, .change-to > * { min-width: 0; }
 .change-arrow { flex: none; color: var(--muted-2); font-weight: 400; }
 .change:has(> code) .change-arrow { font-family: var(--font-mono); font-size: .88em; }
-/* Held in a cell's clamp (cuts.css), on its row or its open line, the value before it is laid in the clamp's own lines, whose count a flex box and its blocks would escape; what it changes to stays one box of one line, set apart from the words before it by the part's own gap, which ends the value's last line so a wrapped one starts flush. Opening the row keeps these boxes, so it moves no column. */
+/* Held in a cell's clamp (cuts.css), on its row or its open line, the value before it is laid in the clamp's own lines, whose count a flex box and its blocks would escape; what it changes to stays one box of one line, set apart from the words before it by the part's own gap. Opening the row keeps these boxes, so it moves no column. */
 .cell-clamp :is(.change, .change > :not(.change-to)) { display: inline; }
-.cell-clamp .change > :not(.change-to) { margin-inline-end: var(--change-gap); }
-.cell-clamp .change-to { display: inline-flex; flex-wrap: nowrap; vertical-align: top; max-inline-size: 100%; }
+.cell-clamp .change-to { display: inline-flex; flex-wrap: nowrap; margin-inline-start: var(--change-gap); max-inline-size: 100%; }
 /* A chip in a cell is a box of its own, which would leave a break after it, so its link lays chip and arrow out as one row: the chip gives way, the arrow stays. */
 :is(td, th) .external-link:has(> code:only-child) { display: inline-flex; align-items: baseline; max-width: 100%; }
 :is(td, th) .external-link:has(> code:only-child) > * { min-width: 0; }
@@ -532,9 +531,9 @@ a:not(.btn) > .icon:first-child { vertical-align: -0.15em; }
 .fact-shown > .stack-list { margin: 0; }
 /* In a table's cell its items are the cell's own lines, read at the row's rhythm: one that opens the cell starts on the row's first line. A link on one is a target tall by its padding (cuts.css), so its words keep their line height wherever it wraps, and an item holding something to press stands from its neighbors by what a target stands past its line, so links one to a line are a target apart; the cell's padding holds it at the list's ends. */
 .data-table :is(td, th) .stack-list { gap: 0; margin: 0; }
-.data-table :is(td, th) .stack-list > li:has(a[href], [tabindex]) { margin-block: calc((var(--target-min) - 1lh) / 2); }
-.data-table :is(td, th) .stack-list:first-child > li:first-child { margin-block-start: 0; }
-.data-table :is(td, th) .stack-list:last-child > li:last-child { margin-block-end: 0; }
+.data-table :is(td, th) .stack-list > li:where(:has(a[href], [tabindex])) { --above: round(up, calc((var(--target-min) - 1lh) / 2), 1px); --beneath: round(up, calc((var(--target-min) - 1lh) / 2), 1px); margin-block: var(--above) var(--beneath); }
+.data-table :is(td, th) .stack-list:first-child > li:first-child { --above: 0px; }
+.data-table :is(td, th) .stack-list:last-child > li:last-child { --beneath: 0px; }
 /* A block moved to the open line whole (`row-below`) keeps the rhythm its parts are drawn at elsewhere: an item holding something to press is a target tall. */
 .data-table .row-below .stack-list > li:has(a[href], [tabindex]) { line-height: var(--target-min); }
 

@@ -1,290 +1,50 @@
-name: Compose
+name: Sign
 
-# Builds HQ, the one image production runs: this host plus every extension its
-# tree pins (composition/extensions.json), verified as one application.
+# Signs a release's three images: the host image, which is the composition of
+# no extensions, the automation worker's and the composition. It is the one job
+# of the pipeline that holds a signing identity, and it builds and runs nothing.
 #
-# CI calls it with the images it built in the same run, and it signs all three:
-# the host image, which is the composition of no extensions, the automation
-# worker's and the composition. On a pull request it is a job Ready reads, and
-# signs them as that pull request's, which no deploy accepts (Source.Signer,
-# controller/host/deploy.go). On main it follows the gates and signs them as
-# main's, which is what a deploy requires, so the host image's one signature
-# says every gate passed.
+# CI calls it with the images a pull request built and tested, and it signs them
+# as that pull request's, which no deploy accepts (Source.Signer,
+# controller/host/deploy.go). Deploy calls it on main, where it takes the images
+# the merged pull request proved (tools/pipeline/proven-on-pr.sh), signs them as
+# main's, which is what a deploy requires, and names them for the commit. So
+# main's signature says every gate passed, and nothing is built twice.
 #
-# The composed suite runs once per release, on the pull request. The tree names
-# everything a composition is made of, so a push whose tree its pull request
-# proved (tools/pipeline/proven-on-pr.sh) hands that composition's digest here
-# and Sign alone runs; anything less builds and verifies in full.
-#
-# The file keeps its name: each image is signed by it, and what verifies one
-# (hq-host, by deploy/outcomes.json's signer, and tools/pipeline/proven-on-pr.sh)
-# pins this path.
+# The file keeps its name: what verifies an image (hq-host, by
+# deploy/outcomes.json's signer, and proven-on-pr.sh) pins this path.
 
 on:
   workflow_call:
     inputs:
       host-image:
-        description: The host image CI built in this run, by digest.
+        description: On a pull request, the host image its run built, by digest.
         type: string
-        required: true
       runner-image:
-        description: The automation worker's image CI built beside it, by digest.
+        description: The automation worker's image built beside it, by digest.
         type: string
-        required: true
-      proven:
-        description: The composition the merged pull request verified, by digest; blank builds one.
+      composition:
+        description: The composition it verified, by digest.
         type: string
-        required: false
-        default: ""
-    # A tree that pins no extensions needs neither.
-    secrets:
-      EXTENSIONS_REPOSITORY:
-        required: false
-      EXTENSIONS_DEPLOY_KEY:
-        required: false
 
-# Read-only by default; each job declares what it needs beyond this.
 permissions:
   contents: read
 
-env:
-  PYTHONUNBUFFERED: "1"
-  # What a failure withholds from the public log: sealed for the operator by
-  # the last step. Outside the workspace, so no build context can include it.
-  WITHHELD_DIR: /tmp/severino-hq-withheld
-  # The controller's recipient beside the operator's (tools/pipeline/toolchain.env).
-  FAILURE_LOG_CONTROLLER_RECIPIENT: ${{ vars.FAILURE_LOG_CONTROLLER_RECIPIENT }}
-  # The commit the composition is tagged for: a pull request's head, the
-  # branch tip, which the push that merges it looks for.
-  HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-
 jobs:
-  # What an extension's own repository would ask of it, at the pinned commit
-  # and against this host. A job of its own, beside Build HQ rather than ahead
-  # of its suite, and Sign waits for both.
-  extensions:
-    name: Extensions
-    if: inputs.proven == ''
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # And its first parent, the tree whose pin this one's is compared with.
-          fetch-depth: 2
-
-      # Fetched by a script: actions/checkout prints the commit's subject.
-      # Every value that names an extension passes between steps as a file,
-      # since a step's env block is printed in its public log.
-      - &fetch
-        name: Fetch the pinned extensions and mask their names
-        env:
-          EXTENSIONS_REPOSITORY: ${{ secrets.EXTENSIONS_REPOSITORY }}
-          EXTENSIONS_DEPLOY_KEY: ${{ secrets.EXTENSIONS_DEPLOY_KEY }}
-          # Reads GitHub's own host keys.
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -m tools.pipeline.pinned_extensions fetch
-
-      # The host's Python ABI and tools, holding none of this job's
-      # credentials: where extension code is checked and built.
-      - &installer
-        name: Build the extension installer
-        run: docker build -f composition/Dockerfile --target installer-base -t severino-hq-installer .
-
-      - name: Check each extension against this host
-        env:
-          EXTENSIONS_REPOSITORY: ${{ secrets.EXTENSIONS_REPOSITORY }}
-        run: tools/pipeline/check-extensions.sh severino-hq-installer
-
-      - uses: ./.github/actions/host-tool
-        with:
-          host: .
-          tool: uv gitleaks
-
-      - name: No secret in the pinned commit's history
-        # gitleaks reads the commits and runs none of them; its findings name
-        # files, so they are sealed. No event: it names this repository's commits.
-        env:
-          # gitleaks is the one tool the task runs, installed above.
-          MISE_TASK_RUN_AUTO_INSTALL: "false"
-        run: |
-          if [ ! -d extensions/.git ]; then exit 0; fi
-          if ! GITHUB_EVENT_NAME='' mise run scan:secrets extensions >"$WITHHELD_DIR/secret-scan.log" 2>&1; then
-            echo "::error title=Secret scan::The pinned commit's history fails the secret scan; the findings are in this run's sealed failure logs."
-            exit 1
-          fi
-
-      - name: No known vulnerability in a lock the pin brings
-        # An advisory is published on its own day, so locks are read where they
-        # move, as the host's are (lint:audit).
-        run: |
-          set -euo pipefail
-          if git diff --quiet HEAD^1 -- composition/extensions.json; then exit 0; fi
-          failed=0
-          while IFS=$'\t' read -r id package; do
-            tools/pipeline/audit.sh "extensions/$package" >"$WITHHELD_DIR/audit-$id.log" 2>&1 || failed=$((failed + 1))
-          done < <(python3 -m tools.pipeline.pinned_extensions list)
-          if [ "$failed" -gt 0 ]; then
-            echo "::error title=Locked dependencies::$failed extensions lock a dependency with a known vulnerability; which is in this run's sealed failure logs."
-            exit 1
-          fi
-
-      - if: failure()
-        uses: ./.github/actions/seal-withheld
-
-  compose:
-    name: Build HQ
-    if: inputs.proven == ''
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    # It runs the extensions' tests, so it holds no signing identity.
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      # The digest alone: GitHub drops a job's output that holds a masked name.
-      digest: ${{ steps.push.outputs.digest }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - *fetch
-      - *installer
-
-      - name: Build each extension's wheel and stage them
-        # In the installer, from the fetched commit. The build lists every
-        # module and template it copies: withheld.
-        env:
-          EXTENSIONS_REPOSITORY: ${{ secrets.EXTENSIONS_REPOSITORY }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$WITHHELD_DIR" wheels
-          chmod -R a+rwX extensions wheels
-          # shellcheck disable=SC2016  # expanded in the container
-          if ! python3 -m tools.pipeline.pinned_extensions list | cut -f2 | xargs -r docker run --rm --network bridge --user 10001:10001 \
-                 --env HOME=/tmp --env UV_PYTHON_DOWNLOADS=never \
-                 --volume "$PWD/extensions:/src" --volume "$PWD/wheels:/out" \
-                 --entrypoint sh severino-hq-installer -euc \
-                 'for package do uv build --python /usr/local/bin/python --no-cache --wheel --out-dir /out "/src/$package"; done' \
-                 build >"$WITHHELD_DIR/wheels.log" 2>&1 ||
-             ! python3 -m tools.pipeline.compose_plugins --wheels wheels --out build/composition 2>"$WITHHELD_DIR/compose-plugins.log"; then
-            echo "::error title=Composition refused::The pinned extensions do not build or do not compose. The reason is in this run's sealed failure logs."
-            exit 1
-          fi
-
-      # Once, for every registry read and the push at the end.
-      - &registry
-        name: Log in to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-
-      - name: Build the composed image
-        id: build
-        env:
-          HQ_IMAGE: ${{ inputs.host-image }}
-        run: |
-          set -euo pipefail
-          image="ghcr.io/$GITHUB_REPOSITORY/composition:pr-$HEAD_SHA"
-          # Read apart: a read that fails inside an argument would compose no extension.
-          references=$(cat build/composition/references)
-          docker build -f composition/Dockerfile \
-            --build-arg HQ_IMAGE="${HQ_IMAGE:?}" \
-            --build-arg SEVERINO_HQ_PLUGIN_REFERENCES="$references" \
-            --build-arg HQ_REVISION="$HEAD_SHA" \
-            --label "org.opencontainers.image.base.name=${HQ_IMAGE%@*}" \
-            --label "org.opencontainers.image.base.digest=${HQ_IMAGE#*@}" \
-            -t "$image" .
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-
-      # The scan's vulnerability database, which CI's Caches job keeps by the day.
-      - name: Restore the vulnerability database
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.cache/trivy
-          key: cache-trivy-${{ github.run_id }}
-          restore-keys: cache-trivy-
-      - uses: ./.github/actions/host-tool
-        with:
-          host: .
-          tool: trivy
-      # The boot and the scan run beside the suite, which takes minutes. Each is
-      # a background step rather than part of one `parallel` group, so it stays a
-      # step of its own to the tests that read this file.
-      - name: The composed image comes up healthy
-        background: true
-        # As production boots it, before anything is published: the suite
-        # runs the code, this runs the container.
-        env:
-          IMAGE: ${{ steps.build.outputs.image }}
-        run: tools/pipeline/image-health.sh "$IMAGE"
-
-      - name: Scan the composed image and the worker's
-        background: true
-        # A finding is named by its ID, never by the package table
-        # (mise-tasks/image/trivy).
-        env:
-          IMAGE: ${{ steps.build.outputs.image }}
-          RUNNER_IMAGE: ${{ inputs.runner-image }}
-          TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
-          # Trivy is the one tool this task runs, installed above.
-          MISE_TASK_RUN_AUTO_INSTALL: "false"
-        run: |
-          set -euo pipefail
-          for image in "$IMAGE" "$RUNNER_IMAGE"; do mise run image:trivy "$image"; done
-
-      - name: Verify the composition as one application
-        # Each extension's own checks prove it against the host in isolation.
-        # Only the assembled image can expose duplicate routes or capabilities,
-        # migration conflicts, missing host-owned dependencies, or a test that
-        # wrongly assumes its plugin is the only contributor to a global surface.
-        #
-        # The log gets totals and failing host test ids only: an extension's
-        # tests name its models, routes and fixtures (tools/pipeline/composed-suite.sh).
-        env:
-          IMAGE: ${{ steps.build.outputs.image }}
-        run: tools/pipeline/composed-suite.sh "$IMAGE"
-
-      # Before the push, and before a failure's logs are sealed.
-      - name: The boot and the scan passed
-        wait-all:
-
-      # Under a tag no release is named by, and unsigned: Sign makes it what
-      # its run may make it, once the extensions' checks passed too.
-      - name: Push what was verified
-        id: push
-        env:
-          IMAGE: ${{ steps.build.outputs.image }}
-        run: |
-          set -euo pipefail
-          pushed=$(tools/pipeline/docker-image.sh push "$IMAGE")
-          echo "digest=${pushed#*@}" >> "$GITHUB_OUTPUT"
-
-      - if: failure()
-        uses: ./.github/actions/seal-withheld
-
-  # The one job of the pipeline that holds a signing identity, and it builds and
-  # runs nothing. A host runs the host image or the composition, and the
-  # automation worker's image either pins, and root checks both signatures.
+  # A host runs the host image or the composition, and the automation worker's
+  # image either pins, and root checks both signatures.
   sign:
-    name: Sign
-    needs: [extensions, compose]
-    if: >-
-      !cancelled() &&
-      (inputs.proven != '' || (needs.extensions.result == 'success' && needs.compose.result == 'success'))
+    name: Sign images
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
+      # To read the merged pull request and its run.
+      actions: read
+      pull-requests: read
       packages: write
       # Keyless signing: the certificate names this file and the ref that ran.
       id-token: write
-    env:
-      IMAGE: ${{ inputs.proven || format('ghcr.io/{0}/composition@{1}', github.repository, needs.compose.outputs.digest) }}
-      HOST_IMAGE: ${{ inputs.host-image }}
-      RUNNER_IMAGE: ${{ inputs.runner-image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -294,13 +54,28 @@ jobs:
         with:
           host: .
           tool: trivy cosign
-      - *registry
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Find the images the merged pull request proved
+        # On main always, whatever a caller names. A tree no pull request proved
+        # fails here, so nothing of it is signed or deployed.
+        id: proven
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/pipeline/proven-on-pr.sh >> "$GITHUB_OUTPUT"
       - name: Sign each image
         # By digest, since a tag can be moved. The worker's first, so no signed
         # image pins an unsigned one.
+        env: &images
+          RUNNER_IMAGE: ${{ steps.proven.outputs.runner || inputs.runner-image }}
+          HOST_IMAGE: ${{ steps.proven.outputs.digest || inputs.host-image }}
+          IMAGE: ${{ steps.proven.outputs.composition || inputs.composition }}
         run: |
           set -euo pipefail
-          for image in "${RUNNER_IMAGE:?}" "${HOST_IMAGE:?}" "$IMAGE"; do cosign sign --yes "$image"; done
+          for image in "${RUNNER_IMAGE:?}" "${HOST_IMAGE:?}" "${IMAGE:?}"; do cosign sign --yes "$image"; done
       - name: Attest each image's SBOM
         # What each holds, as Trivy reads it (Debian packages, Python
         # distributions, extensions included, each Go binary's modules), in
@@ -308,6 +83,7 @@ jobs:
         # it. Trivy needs no vulnerability database for it. On main alone, whose
         # images are the ones released.
         if: github.ref == 'refs/heads/main'
+        env: *images
         run: |
           set -euo pipefail
           for image in "$RUNNER_IMAGE" "$HOST_IMAGE" "$IMAGE"; do
@@ -319,8 +95,9 @@ jobs:
         # Each is the verified manifest byte for byte, under its commit, by which
         # a deploy finds the composition. Publish (publish.yml) moves `latest`.
         if: github.ref == 'refs/heads/main'
+        env: *images
         run: |
           set -euo pipefail
-          tools/pipeline/docker-image.sh promote "$IMAGE" "${IMAGE%@*}:$HEAD_SHA"
-          tools/pipeline/docker-image.sh promote "$HOST_IMAGE" "${HOST_IMAGE%@*}:$HEAD_SHA"
-          echo "Released \`$HOST_IMAGE\` and \`$IMAGE\`." >> "$GITHUB_STEP_SUMMARY"
+          tools/pipeline/docker-image.sh promote "$IMAGE" "${IMAGE%@*}:$GITHUB_SHA"
+          tools/pipeline/docker-image.sh promote "$HOST_IMAGE" "${HOST_IMAGE%@*}:$GITHUB_SHA"
+          echo "Signed \`$HOST_IMAGE\` and \`$IMAGE\`." >> "$GITHUB_STEP_SUMMARY"

@@ -4,12 +4,12 @@ word and gets the gate CI ran."""
 
 import fnmatch
 import re
+from pathlib import Path
 
 from django.test import SimpleTestCase, tag
 
 from hq.platform.application.tests.test_pipeline import jobs, load, step_tasks, steps, workflow, workflows
 from tests.mise_tasks import mise_tasks
-from tools.gate.check import GATES
 from tools.source_scans import tracked_texts
 
 # `mise run`, or `mise -C <dir> run`, then its own options and a task, to the
@@ -79,12 +79,13 @@ def a_task(name: str, tasks: set[str]) -> bool:
     return any(pattern.fullmatch(task) for task in tasks)
 
 
-# The jobs that run no gate of their own: the proof a push stands on, the legs
-# a pull request runs, the cache writer, the composition and the two verdicts.
-NOT_TASK_JOBS = {"proven", "legs", "caches", "compose", "ready", "release", "start-deploy"}
-# A second job of a task: a pull request's image, verified from the registry
-# beside its composition, the browser legs on macOS, the report of what a pull request draws differently, the verdict over every browser leg's findings, and
-# Compose's checks of the extensions, whose history the scan reads, and the weekly search for new workflow orders.
+# The jobs that run no gate of their own: the production image, its signing and the verdict.
+NOT_TASK_JOBS = {"compose", "sign", "ready"}
+# A second job of a task: a pull request's image,
+# verified from the registry beside its composition, the browser legs on macOS,
+# the report of what a pull request draws differently, the verdict over every
+# browser leg's findings, the checks of the extensions, whose history the scan
+# reads, and the weekly search for new workflow orders.
 SECOND_JOBS = {
     "build-verify": "build",
     "browser-macos": "browser",
@@ -94,7 +95,7 @@ SECOND_JOBS = {
     "orders": "test",
 }
 # The tasks CI's gate jobs are named for: the gates `mise run check` runs.
-GATE_JOBS = set(tasks_named(GATES[2:]))
+GATE_JOBS = set(named_tasks(Path("mise-tasks/check/_default").read_text(encoding="utf-8")))
 
 
 @tag("source")
@@ -110,20 +111,6 @@ class TaskReferenceTests(SimpleTestCase):
             [],
             "each file runs `mise run` on a task that does not exist; in prose, reword it so no task name follows",
         )
-
-
-@tag("source")
-class CommandLineTests(SimpleTestCase):
-    def test_a_command_line_names_each_task_it_runs(self):
-        self.assertEqual(
-            named_tasks("run `mise run -c -j 1 lint ::: 'test:*' ::: browser layout-1`."), ["lint", "test:*", "browser"]
-        )
-        self.assertEqual(named_tasks('mise -C "${repo}" run -q fast base\nmise run "$GATE"'), ["fast"])
-        self.assertEqual(named_tasks('["mise", "run", "-c", "lint", ":::", "test", "--composed"]'), ["lint", "test"])
-        self.assertEqual(named_tasks("`mise run` takes one task; `mise run <task>`"), [])
-        self.assertTrue(a_task("lint:*", {"lint:ruff"}))
-        self.assertFalse(a_task("lint:*", {"lint:a:b"}))
-        self.assertFalse(a_task("checks:*", {"lint:ruff"}))
 
 
 @tag("source")

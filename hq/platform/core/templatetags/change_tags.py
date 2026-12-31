@@ -96,24 +96,19 @@ CHANGE_TABLE = Part(
     name="change_table",
     about="What a change moves, each value before and after it, from an `approval_review.ChangePreview`.",
     rules="""
-    A change's before and after is `{% change_table preview %}`, in the section around it. Each
-    value that moves stands under Field, Before and After, how each row stands under Status (its
-    kind of change, or once its request is settled how that stands, `ChangePreview.stands`), or
-    beside its field with no headings where nothing stood before. Each column is as wide as its values, so a
-    value is read beside its field (`DataTable.packed`), and the value replaced is in view at every
-    width: a column where it fits, a line above After on a phone. A redacted value is said only to have changed, and a document
-    that would not parse is shown as its line diff. A comparison of many records of one kind (the
-    adopted playbooks, from `approval_review.grouped`) names each field a record moves by the
-    record and the field ("Empty a cache › Access"), says a record that comes or goes whole on one
-    row (its name and its summary, its fields folded under it), and names the ones that stay on one
-    line under the table. A record a held request's warning names has its rows marked for attention
-    (`data-attention` on the `tr`), and the page does not say the warning again. The rows keep the
-    change's own order. A preview whose rows are part of a larger change (an app update's pins, its files on GitHub) names
-    the whole as `more_label` and `more_url`, a quiet link in its foot. An empty preview says why it is empty (`ChangePreview.nothing`), or
-    draws nothing where its title says all of it. What a row leaves out for its reader is
-    said under its field (`ChangeRow.note`). A value cleared is Empty under After, and one HQ has
-    not read is Not read under Before.
-    A workflow's page and an audit event draw it.
+    A change's before and after is `{% change_table preview %}`, in the section around it, its rows in
+    the change's own order.
+
+    - Status says each row's kind of change, or how it stands once its request is settled
+      (`ChangePreview.stands`). `ChangeRow.note` says under its field what a row leaves out.
+    - A redacted value is said only to have changed. A cleared value is Empty under After, and one HQ
+      has not read is Not read under Before.
+    - Many records of one kind (`approval_review.grouped`) name each field by its record ("Empty a cache
+      › Access"). A record a held request's warning names is marked, so the page does not say the
+      warning again.
+    - `more_label` and `more_url` name the larger change its rows are part of.
+    - An empty preview says why (`ChangePreview.nothing`), or draws nothing where its title says all of
+      it.
     """,
     partial="partials/_change_table.html",
     function=change_table,

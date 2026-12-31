@@ -225,7 +225,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         if watcher is not None:
             capabilities = resource_capabilities(watcher, running=container.verbs)
             actions.extend(
-                verb_action(verb, watcher.key, origin=self.request.get_full_path(), primary=verb == "start")
+                verb_action(verb, watcher.key, primary=verb == "start")
                 for verb in capabilities.page_verbs
                 if verb in LIFECYCLE_VERBS
             )
@@ -292,20 +292,19 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         with none to walk, why, and what was read of it."""
 
         exposure, service = self.record["exposure"], self.service
-        here = "" if read_only else self.request.get_full_path()
         routes = routes_for(service, self.request)
         held: list[Body] = []
         for route in routes:
             # Two answers of one kind (an A and an AAAA record) are two routes via the same DNS, so each says its answer too.
             to = f" to {route.hops[0].name}" if route.hops and route.hops[0].name else ""
-            way = Way(walked(service, route, self.held, here=here))
+            way = Way(walked(service, route, self.held, edits=not read_only))
             held.append(Section(f"Via {route.via_phrase}{to}", way) if len(routes) > 1 else way)
         if not routes:
             held = [
                 Cell(muted=True, parts=Listed(*(Cell(capfirst(gap)) for gap in self.record["path"]["unread"]))),
                 *(self._read(hop) for hop in service.path.observed),
             ]
-        if apart := off_the_path(service, self.held, here=here):
+        if apart := off_the_path(service, self.held, edits=not read_only):
             held.append(Section("Not on the path", apart) if routes else apart)
         gated = Listed("login only at", Listed(*map(Code, exposure["path_gates"])), join="spaced")
         return Section(

@@ -1,11 +1,11 @@
 # Severino HQ
 
-[![CI](https://github.com/joeseverino/severino-hq/actions/workflows/ci.yml/badge.svg)](https://github.com/joeseverino/severino-hq/actions/workflows/ci.yml)
+[![Deploy](https://github.com/joeseverino/severino-hq/actions/workflows/deploy.yml/badge.svg)](https://github.com/joeseverino/severino-hq/actions/workflows/deploy.yml)
 &nbsp;[![Scorecard](https://github.com/joeseverino/severino-hq/actions/workflows/scorecard.yml/badge.svg)](https://github.com/joeseverino/severino-hq/actions/workflows/scorecard.yml)
 &nbsp;![python](https://img.shields.io/badge/python-3.15-blue)
 
-Severino HQ is a self-hosted web app for a person, a household or a small team
-that runs its own servers, containers, domains and services.
+Severino HQ is a self-hosted web app for the servers, containers, domains and
+services you run.
 
 - **It shows what you run.** HQ reads each provider you connect
   ([which ones](#what-it-works-with)) and joins what they say into one picture,
@@ -14,7 +14,7 @@ that runs its own servers, containers, domains and services.
   approve, a container that stopped, each with what fixes it.
 - **It makes changes** (a DNS record, a proxy route, a container update)
   through one path that checks who asks, can wait for approval and records
-  what was done, the same for a person, a script or an AI agent.
+  what was done, the same for a person, a script or [an AI agent](docs/AI.md).
 - **It keeps the rest beside it:** projects, assets, expenses, receipts and an
   index of your documentation, linked to each other.
 
@@ -88,7 +88,7 @@ repository. This one names none of them: it holds the contract they meet at
 Not yet:
 
 - **A git host other than github.com for more than sites.** On Forgejo HQ keeps your sites, and no other file. It works with neither GitLab nor GitHub Enterprise Server.
-- **Single sign-on other than through Pocket ID.** Without it, people sign in with a password and agents have no MCP.
+- **Single sign-on other than through Pocket ID.** Without it, people sign in with a password, and no agent or API client connects.
 - **A reverse proxy other than Caddy.** HQ neither reads nor changes its sites.
 - **Containers with no Portainer in front of them**, or on Kubernetes.
 - **DNS records outside Cloudflare and AdGuard Home.**
@@ -105,14 +105,14 @@ Not yet:
 | Secrets | encrypted on the host by `systemd-creds`, or one 1Password vault read through Connect on loopback; rendered to a `noswap` tmpfs |
 | Host | one Linux machine: systemd runs the container, the controller and the scheduled work |
 | Toolchain | [mise](https://mise.jdx.dev) pins every tool by checksum and runs every gate as a task, the same on a laptop, in an agent's worktree and in CI; uv locks Python; Renovate moves the pins |
-| Delivery | GitHub Actions: CI, Compose (host plus extensions, signed with Sigstore), Deploy on a self-hosted runner after approval |
+| Delivery | GitHub Actions: CI on the pull request, then Sign (Sigstore) and Deploy on a self-hosted runner after approval |
 | Tests | Django's runner in parallel, Playwright on WebKit for layout and navigation, and on Chromium in CI, Go tests, shell suites, CodeQL, Scorecard, Trivy |
 
 ## Security
 
 - Reached over your tailnet, or a private network you name. No public route,
-  registration, or Django admin. Every URL but sign-in, health probes, browser
-  policy reports and static files needs a session, or a token for the API and MCP.
+  registration or Django admin. Every page but sign-in needs a session, and the
+  API and MCP a token.
 - One write path. Every mutation is a capability: authorized in the
   application layer, schema-validated, atomic, audited, and idempotent for
   machines. Agents can be held for approval or paused globally.
@@ -121,7 +121,7 @@ Not yet:
   environment never enter it, and it reaches HQ only over a Unix socket that
   checks the peer's uid.
 - A strict CSP with nonces and Trusted Types; no inline scripts or handlers.
-- The deployed image is the one Compose signed: the host verifies the
+- The deployed image is the one Sign signed: the host verifies the
   signature as root before running it, and the runner holds one sudo rule
   and no Docker access.
 
@@ -138,84 +138,82 @@ its source, with what breaks if that step fails.
 mise run check
 ```
 
-runs every gate CI runs, at the same pinned versions; `mise tasks info check`
-names them.
+runs CI's lint, test, browser, build and scan gates, at the same pinned
+versions.
 
 - The host/extension boundary is tested in both directions:
   the extension check's Ruff `banned-api` rejects an extension importing
   anything of the host's but `hq_sdk`, and `hq/platform/application/tests/test_plugins.py` fails when a
   host file names an installed extension.
-- Architecture rules (no view writes a model, MCP reads no model, one table
-  engine) are tests in
-  `hq/platform/application/tests/test_architecture.py`, listed in
-  [New Domain](docs/New-Domain.md).
+- Architecture rules (MCP reads no model, no view writes one) are import
+  contracts in `pyproject.toml` and tests, listed in
+  [New Domain](docs/New-Domain.md#rules).
 - A composition's signature checks against the one identity `hq-host deploy`
   requires, the signer in `deploy/outcomes.json`; each live release's Deploy
   summary prints the `cosign verify` command for its image.
 - [Scorecard](https://github.com/joeseverino/severino-hq/actions/workflows/scorecard.yml)
   and CI's scan job publish to code scanning; the ruleset holds a merge on an alert.
 
-## Repository
+## How a change reaches production
 
-```text
-hq/            the Django application: config, platform layers, domains
-hq_sdk/        the supported import surface for extensions
-controller/    Go: the controller, hq-host and hq-secrets
-templates/     server-rendered pages and shared partials
-static/        CSS, scripts and pinned vendor bundles
-deploy/        systemd units, tmpfiles rule, remote targets, host.json shape,
-               the GitHub App permissions CI's writes use
-composition/   the composed image
-demo/          the static demo site built from HQ's own pages
-mise-tasks/    mise tasks: one per CI job, its gates in a TOML file of its name, and their scripts
-tools/         development and CI programs, never in the image
-tests/         synthetic extension fixtures, the SDK consumer, property
-               tests and shell suites
-docs/          architecture, operations and guides
+```mermaid
+flowchart LR
+  pr["Pull request:<br/>build the image, test it"] --> sign["Merge:<br/>sign that image"]
+  sign --> rehearse["Rehearse on a copy of<br/>production's data"]
+  rehearse --> approve["A person<br/>approves"]
+  approve --> deploy["Deploy, or roll back<br/>if unhealthy"]
 ```
+
+A change is built and tested once, on its pull request. Merging signs that same
+image, and the server tries it on a copy of its own data. Once a person approves,
+the server checks the signature and the approval itself, then switches to it.
+See [every deploy](https://github.com/joeseverino/severino-hq/actions/workflows/deploy.yml)
+and [how it works](docs/Deployment.md).
 
 ## Working on it
 
 ```sh
 git clone https://github.com/joeseverino/severino-hq.git && cd severino-hq
 mise trust && mise install
-mise run dev:scratch --seed showcase
+mise run dev
 ```
 
 It ends on an `Open:` link, and each start opens the data the last one left;
 `--fresh` deletes it and begins anew.
 
-`mise tasks` lists every verb, each with when to reach for it. People and agents
-alike work to [`AGENTS.md`](AGENTS.md), the engineering contract.
+`mise tasks` lists the tasks to start from; a task's `--help` says when to use it. People and
+agents work to [`AGENTS.md`](AGENTS.md), the engineering contract.
 
 ## Documentation
 
 | | |
 | :--- | :--- |
 | [Install](docs/Install.md) | HQ on a server of yours, in two pasted blocks |
+| [AI and HQ](docs/AI.md) | what an AI agent can do in HQ, and how you hold it |
 | [Install without Tailscale](docs/Install-Without-Tailscale.md) | the same on a private network, over HTTPS at a name of yours |
 | [Forgejo](docs/Forgejo.md) | a private git host for HQ on your own server |
 | [Single Sign-On](docs/Single-Sign-On.md) | signing in through Pocket ID, with passkeys |
 | [Provider Events](docs/Provider-Events.md) | hearing from providers as things change |
-| [Connections](docs/Connections.md) | what to create for each provider, and the 1Password item it goes in |
+| [Connections](docs/Connections.md) | what to create for each provider, and how to give it to HQ |
+| [Settings](docs/Settings.md) | every setting HQ reads, yours first |
+| [Caddy](docs/Caddy.md) | having HQ manage a server's Caddy, and its sites from git |
 | [Glossary](docs/Glossary.md) | the words these docs use for HQ's own parts |
 | [Architecture](docs/Architecture.md) | one application core, every interface, and the infrastructure control plane |
+| [Playbooks](docs/Playbooks.md) | writing, adopting, running and applying Ansible playbooks |
 | [Derived Facts](docs/Derived-Facts.md) | readings, joins, relationships, adoption |
 | [API](docs/API.md) | the machine API: tokens, routes, errors, safe retries |
 | [Plugins](docs/Plugins.md) | the extension contract, admission and composition |
 | [New Domain](docs/New-Domain.md) | adding a host domain, and the tests that hold its rules |
 | [Design](docs/Design.md) | the UI's rules that hold across parts |
 | [Development](docs/Development.md) | setup, gates, browser checks, repository layout |
-| [AI and HQ](docs/AI.md) | how agents build HQ, and how they operate it |
 | [Dependencies](docs/Dependencies.md) | where every pin lives and how to move one |
 | [Structural Gate](docs/Structural-Gate.md) | what the duplication gate fails, and asking the code graph |
-| [Deployment](docs/Deployment.md) | the pipeline, the host, `hq-host`, a new host |
-| [Secrets](docs/Secrets.md) | the vault, the renderer, connections and credentials |
+| [Deployment](docs/Deployment.md) | how a change reaches production, and how the host is set up and checked |
+| [Secrets](docs/Secrets.md) | where each credential is kept, and how to add, rotate and revoke one |
 | [Security](docs/Security.md) | the security design and the production checklist |
 | [Security checks](docs/Security-Checks.md) | the checks every HQ enforces, and those it can be held to |
 | [Backup](docs/Backup.md) | the nightly backup and a restore |
 | [Blueprint Setup](docs/Blueprint-Setup.md) | running images from your own copy, and every value it changes |
-| [Roadmap](docs/Roadmap.md) | what is next, and what is not planned |
 
 ## License
 

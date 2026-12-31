@@ -1,4 +1,4 @@
-# ast-grep's project for lint:ast-grep: structural rules over every Python
+# ast-grep's project for lint:files: structural rules over every Python
 # module in the repository, one file each under rules/, and each rule's cases
 # under rule-tests/. A rule's scope is its own files: and ignores:, globs from
 # the repository root in which `*` crosses directories. A rule for code HQ

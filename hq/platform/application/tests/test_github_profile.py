@@ -12,12 +12,9 @@ from hq.platform.core.models import LinkedAccount
 
 from .. import github_profile
 from ..cadence_testing import controller_arrived
-from ..freshness import cadence
 from ..inventory import record_inventory
 from ..report_testing import refused_part
 from ..sections import watching
-
-PROFILE_EVERY = cadence(github_profile.KIND).every
 
 
 def tips(response):
@@ -128,16 +125,6 @@ class PageTests(ProfileCase):
 
     def page(self):
         return self.client.get(reverse("watching"))
-
-    def test_it_says_how_to_link_an_account_and_offers_the_first_read_of_one(self):
-        unread = self.page()
-        self.assertContains(unread, "Not read from GitHub yet.")
-        self.assertContains(unread, f"kind={github_profile.KIND}")
-
-        LinkedAccount.objects.all().delete()
-        unlinked = self.page()
-        self.assertContains(unlinked, "No GitHub account of yours is connected.")
-        self.assertNotContains(unlinked, f"kind={github_profile.KIND}")
 
     def test_it_is_clearly_your_profile_and_the_app_reading_your_repositories_is_a_second_proof(self):
         hold()

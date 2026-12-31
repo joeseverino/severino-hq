@@ -25,6 +25,7 @@ from .command_fields import Describe
 from .command_target import Addressed
 from .effects import Effect
 from .integration_specs import CapabilitySpec
+from .projection import projected
 from .reading_due import owe, own
 from .record_errors import HostRefusal, worded
 from .references import Kind
@@ -111,6 +112,7 @@ def letting(server: str, caddyfiles: str) -> QuerySet[OperationRequest]:
     return asks.filter(hosts__host=server, input__approved=caddyfiles)
 
 
+@projected
 def waiting(repository: str) -> tuple[Any, ...]:
     """The change each server of ``repository`` waits to have approved: the one
     judged last there, whose difference is the whole of what an approval loads.

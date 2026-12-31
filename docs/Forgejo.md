@@ -1,7 +1,7 @@
 # A git host of your own
 
 HQ keeps the files your server's Caddy runs in git, where each change is a
-commit you can read and take back ([Sites from git](Deployment.md#sites-from-git)).
+commit you can read and take back ([Sites from git](Caddy.md#sites-from-git)).
 This puts that git on your own server: [Forgejo](https://forgejo.org), in one
 container, with no account anywhere else. HQ does not install, run or update it.
 
@@ -9,7 +9,7 @@ container, with no account anywhere else. HQ does not install, run or update it.
 
 - **HQ installed** on the server ([Install](Install.md)), with Docker Compose.
 - **A Caddy in Docker**, in a container named `caddy` on the host's network
-  (`network_mode: host`), [set up for HQ](Deployment.md#connecting-a-caddy-server)
+  (`network_mode: host`), [set up for HQ](Caddy.md#connecting-a-caddy-server)
   and connected under the server's name, here `box`. The server has `git` and
   `openssh-client`, which read the repository and check its signatures.
 - **A name for it**, `git.` and your domain, that the server and your devices find
@@ -40,7 +40,7 @@ it stops, run it again: it goes on from there.
 | `hq`, HQ's account | reads and writes the one repository, with a token for each |
 | `operator/servers`, a private repository | its `main` changes only by a pull request, squashed, which you or HQ merge |
 | `reverse-proxy/box` in it | the server's `Caddyfile`, with those sites, and the list of sites HQ changes, `sites.caddy`, empty at first |
-| `/etc/severino-hq-edge.json` and `.allowed_signers` | what tells the [receiver](Deployment.md#installing-the-receiver) on this server to take its files from there, and whose signature to ask for |
+| `/etc/severino-hq-edge.json` and `/etc/severino-hq-edge.allowed_signers` | what tells the [receiver](Caddy.md#installing-the-receiver) on this server to take its files from there, and whose signature to ask for |
 
 Forgejo signs each commit it makes with a key it alone holds. The passwords and
 tokens are files in `/opt/forgejo/secrets`, which only root may read. Move your

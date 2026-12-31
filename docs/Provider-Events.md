@@ -1,14 +1,14 @@
 # Provider Events
 
-HQ reads its providers on a schedule, and hears at once from those that send
-events. It is optional, and takes a Cloudflare zone and [your own copy of the
+HQ reads providers on a schedule. With this, those that send events are read
+within seconds. It needs a Cloudflare zone and [your own copy of the
 repository](Blueprint-Setup.md), whose workflow deploys the Worker.
 
 ## Setting it up
 
 Providers' webhooks reach a Cloudflare Worker on a name of your own
-zone, never HQ, and HQ's listener dials out to it, so what changed is read
-in seconds ([Security](Security.md#the-inbound-events-worker)).
+zone, never HQ, and HQ's listener dials out to it
+([Security](Security.md#the-inbound-events-worker)).
 
 Run these from a checkout of your repository, with `gh` and `op` signed in.
 They keep `OWNER/REPO`, `events.example.com` for the name on your zone the
@@ -27,7 +27,8 @@ and item names for you to fill in.
 
 2. Mint the Worker's deploy token, Workers Scripts Write alone, into an API
    Credential item of its own. The bootstrap token is one that may create API
-   tokens ([Secrets](Secrets.md#minting-observer-credentials)):
+   tokens ([Secrets](Secrets.md#minting-a-credential)). The deploy token
+   lasts 90 days, so mint it again and repeat 3's third command before then:
 
    ```sh
    op item create --vault 'Example Vault' --category 'API Credential' --title 'example worker deploy'
@@ -38,7 +39,7 @@ and item names for you to fill in.
    ```
 
 3. Create the `inbound-worker` environment, deploying from `main` alone, and
-   give it the token, the account and the hostname. Deploy Worker runs there
+   give it the token, the account and the hostname. Deploy's Events Worker job runs there
    once each release is live, and deploys nothing until they are set:
 
    ```sh

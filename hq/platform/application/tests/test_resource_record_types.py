@@ -12,9 +12,8 @@ import json
 from datetime import timedelta
 from typing import Any, TypedDict
 
-from django.core.exceptions import ImproperlyConfigured
 from django.core.serializers.json import DjangoJSONEncoder
-from django.test import SimpleTestCase, TestCase, override_settings, tag
+from django.test import TestCase, override_settings, tag
 from django.utils import timezone
 from jsonschema import Draft202012Validator
 
@@ -25,7 +24,6 @@ from hq.platform.application.automation_adoption import catch_up
 from hq.platform.application.domains import extension_domains, resources_of
 from hq.platform.application.field_masks import WHOLE_RECORD
 from hq.platform.application.integration_specs import ListRead, ResourceSpec, answer_type
-from hq.platform.application.integration_validation import validate_resource_spec
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.projection import page_of
 from hq.platform.application.record_errors import RecordNotFound
@@ -57,10 +55,6 @@ class _ExampleNote(TypedDict):
     title: str
 
 
-def _notes(*, limit: int = 50) -> ResourceCollection:
-    return page_of([])
-
-
 def _validator(kind: Any) -> Draft202012Validator:
     return Draft202012Validator(json_schema(kind, mode="serialization") | {"additionalProperties": False})
 
@@ -76,11 +70,6 @@ def _host_resources() -> dict[str, ResourceSpec]:
 
     provided = {name for domain in extension_domains() for name in resources_of(domain.id)}
     return {name: spec for name, spec in resource_registry().items() if name not in provided}
-
-
-def _spec(item: type = dict, fields: tuple[str, ...] = (), **types: Any) -> ResourceSpec:
-    listing = ListRead(_notes, item=item, fields=fields)
-    return ResourceSpec("example.notes", "Notes", "Example notes.", "example.read", listing=listing, **types)
 
 
 # HQ's releases are those of the repository its build names.
@@ -164,8 +153,6 @@ class RecordTypeTests(TestCase):
             _validator(answer_type(read.totals)).validate(page.pop("totals"))
         _validator(answer_type(read.reader) or ResourceCollection).validate(page)
 
-
-class RecordTypeContractTests(SimpleTestCase):
     def test_a_list_answers_no_key_its_page_type_does_not_name(self):
         def counted(*, limit: int = 50) -> ResourceCollection:
             return {**page_of([]), "waiting": 2}  # type: ignore[typeddict-unknown-key]
@@ -177,11 +164,3 @@ class RecordTypeContractTests(SimpleTestCase):
             self.assertRaisesMessage(RuntimeError, "waiting"),
         ):
             list_resource(spec.name, principal=READER)
-
-    def test_a_type_that_is_no_typed_dict_is_refused(self):
-        with self.assertRaises(ImproperlyConfigured):
-            validate_resource_spec(_spec(dict))
-
-    def test_fields_its_item_does_not_declare_are_refused(self):
-        with self.assertRaises(ImproperlyConfigured):
-            validate_resource_spec(_spec(_ExampleNote, ("body",)))

@@ -42,7 +42,7 @@ from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND, W
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.platform.application.inventory_testing import store
-from hq.platform.core.database import read_version
+from hq.platform.core import revisions
 from hq.platform.core.example_estate.sweep import amend
 from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.models import AuditLog
@@ -61,7 +61,7 @@ from ..head_moves_testing import ACCOUNT, github_account_of, move, ran_at
 from ..held_answer import pending
 from ..instance_rows import close_ended, handed, named_by, rows as every_row, steps_said
 from ..instances import OUTCOME_SHOWN, instances, opened
-from ..projection import projection_scope
+from ..projection import projected, projection_scope
 from ..read_requests import ASKED_OF
 from ..record_errors import HostRefusal, Refused
 from ..repository_forms import SEND, forms_due
@@ -1059,11 +1059,10 @@ if HYPOTHESIS:
         # Reading HQ.
 
         def _stands(self) -> tuple:
-            """Everything the promises are read from: this connection's writes
-            and rollbacks, whichever table they are to, the clock and the
-            playbooks supplied."""
+            """Everything the promises are read from: each table's revision,
+            the clock and the playbooks supplied."""
 
-            return read_version(), self.clock.at, automation_adoption.generation()
+            return revisions.read(), self.clock.at, automation_adoption.generation()
 
         def _presses(self) -> set[str]:
             """Each press the operator's rows offered as the last step left them, by its address."""
@@ -1119,6 +1118,7 @@ if HYPOTHESIS:
             return lease.expires_at if lease is not None and lease.expires_at <= self.clock.at else None
 
         @staticmethod
+        @projected
         def _previews() -> list[OperationRequest]:
             """Each preview of the playbook HQ previews at each head, oldest first."""
 
@@ -1183,10 +1183,15 @@ if HYPOTHESIS:
             return f"example-{self.asked}"
 
         def _acting(self, act):
-            # No two acts are at one moment, so the newest work is one.
+            # No two acts that change a row are at one moment, so the newest work is one;
+            # after one that changed none, HQ stands where it was last judged.
+            stood = self._stands()
             self.clock.shift(timedelta(seconds=1))
             with self.test.captureOnCommitCallbacks(execute=True):
-                return act()
+                answer = act()
+            if self._stands()[0] == stood[0]:
+                self.clock.at = stood[1]
+            return answer
 
         def _ask(self, capability: str, payload: dict, asker: Principal | None = None, **named):
             """A call of ``capability`` by an agent's credential, or ``asker``'s."""

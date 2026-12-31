@@ -29,6 +29,7 @@ from schemathesis.specs.openapi.checks import (
     response_schema_conformance,
     status_code_conformance,
 )
+from werkzeug.test import Client
 
 from hq.domains.projects.models import Project
 from hq.platform.api.tests.tokens import _token
@@ -218,6 +219,9 @@ class APILinkTests(InProcessAPITestCase):
         token = _token(AGENT, scope=" ".join(self.scopes), exp=timezone.now() + timedelta(hours=1))
         headers = {"Authorization": f"Bearer {token}", **UNCOMPRESSED}
         answered = set()
+        # What the workflows derive is stored once here, or each scenario would derive it and roll it back.
+        workflows = f"/api/v2/resources/{SEQUENCES}/"
+        Client(get_wsgi_application()).get(workflows, headers=headers, environ_overrides=LOOPBACK)
         schema = schemathesis.openapi.from_wsgi(
             DOCUMENT, get_wsgi_application(), config=CONFIG, headers=headers, environ_overrides=LOOPBACK
         ).include(

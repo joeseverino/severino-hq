@@ -125,7 +125,8 @@ class Keeper:
         if not self.running:
             return
         for duty in duties:
-            duty.wakes = self._asked
+            # Settled as it starts, whatever an earlier keeper left it waiting for.
+            duty.wakes, duty.at = self._asked, -math.inf
         self.duties = duties
         if self._thread is not None:
             self.wake()

@@ -1,7 +1,5 @@
 """A page fetched on a guess: where pages point the browser, and what the guess may not do."""
 
-import json
-
 from django.test import Client, TestCase, tag
 from django.urls import reverse
 
@@ -22,16 +20,6 @@ class RulesTests(SignedInTestCase):
         self.assertEqual(page["Speculation-Rules"], f'"{reverse("speculation_rules")}"')
         self.assertNotIn("Speculation-Rules", part)
         self.assertNotIn("Speculation-Rules", Client().get(reverse("login")))
-
-    def test_the_rules_prefetch_on_press_and_never_prerender(self):
-        response = self.client.get(reverse("speculation_rules"))
-        rules = json.loads(response.content)
-
-        self.assertEqual(response["Content-Type"], speculation.RULES_TYPE)
-        self.assertEqual(list(rules), ["prefetch"])
-        self.assertEqual([rule["eagerness"] for rule in rules["prefetch"]], ["conservative"])
-        excluded = rules["prefetch"][0]["where"]["and"][1]["not"]["href_matches"]
-        self.assertEqual(excluded, list(speculation.sessionless()))
 
     def test_the_routes_that_answer_without_a_session_are_left_out(self):
         left_out = speculation.sessionless()

@@ -21,6 +21,10 @@ dev = [
     "ruff==0.17.8",
 ]
 
+[tool.uv]
+# uv locks no release younger than this, a lock-only package's included.
+exclude-newer = "3 days"
+
 [tool.ruff]
 line-length = 120
 

@@ -3,6 +3,6 @@ bridge, holds its lease while ansible-runner runs it, and reports a redacted
 outcome.
 
 It imports nothing of HQ and ships in its own image, so the web process holds
-no playbook, inventory or machine credential (docs/Architecture.md, "The
-automation worker").
+no playbook, inventory or machine credential (docs/Playbooks.md, "The
+worker and its logins").
 """

@@ -79,7 +79,7 @@ WRITABLE = Need("connection-writes", _connection, ONLY_READS)
 def _public_dns(_record) -> Reading:
     if settings.SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS:
         return Reading.met()
-    return Reading.unmet(fix_url=docs_url("Deployment.md", "configuration"))
+    return Reading.unmet(fix_url=docs_url("Settings.md", "yours-to-set"))
 
 
 PUBLIC_DNS = Need(

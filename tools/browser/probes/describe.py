@@ -121,8 +121,7 @@ const textShown = (node) => {
 # between) or clamps its lines (`-webkit-line-clamp` on a `-webkit-box`), and
 # no box around that draws no mark of its own cuts that box in turn.
 # Text kept from sight on purpose (`unseen`, a decoration hidden from
-# assistive technology) is never cut. tables.js's `cutsIn` reads cut the same
-# way, to mark a row and title what it cuts.
+# assistive technology) is never cut.
 CUTS = (
     TEXT_SHOWN
     + r"""

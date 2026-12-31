@@ -1,7 +1,7 @@
 #!/bin/sh
 #MISE description="mise.toml and the task files in mise-tasks/ are formatted as `mise fmt` writes them"
 #MISE hide=true
-#MISE tags=["fast"]
+#MISE tags=["fix"]
 #MISE sources=["pyproject.toml", "uv.lock", "mise.toml", "mise.lock", "mise-tasks/*.toml", "tools/pipeline/toolchain.env"]
 #MISE outputs=[]
 #USAGE flag "--fix" help="Write each file as mise fmt does instead of checking: fast runs it first"

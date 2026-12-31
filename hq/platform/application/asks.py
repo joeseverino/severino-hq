@@ -45,7 +45,7 @@ lazy from .record_errors import Refused
 lazy from .refusal_codes import Code
 lazy from .refusal_status import refusal_response
 lazy from .resource_operations import ASKED_ACTION
-lazy from .security import safe_next
+lazy from .security import opened_from
 lazy from .web_writes import run_posted, scripted
 lazy from .work_runs import Problem, asked_operation
 
@@ -468,11 +468,9 @@ class AskMixin:
         return reverse(self.back_to)
 
     def went_back(self, request: HttpRequest) -> str:
-        """The page it was pressed on, never the page that asked for it (a
-        confirmation drawn at its own address), which ``back`` stands for."""
+        """The page it was pressed on, or the one its confirmation was opened from."""
 
-        went = safe_next(request, fallback=self.back())
-        return self.back() if urlsplit(went).path == request.path else went
+        return opened_from(request) or self.back()
 
     def payload(self) -> dict[str, Any]:
         return {}

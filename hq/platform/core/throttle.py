@@ -66,9 +66,9 @@ def lockout(username: str, ip: str) -> Lockout:
     recent = list(failures.order_by("-created_at").values_list("created_at", flat=True))
     if len(recent) < threshold:
         return Lockout(locked=False)
-    # The lock runs from the most recent failure, so continuing to hammer the
-    # form extends it rather than waiting it out.
-    elapsed = (timezone.now() - recent[0]).total_seconds()
+    # The lock lifts as the failure that makes the threshold leaves the window,
+    # so each new one puts that off.
+    elapsed = (timezone.now() - recent[threshold - 1]).total_seconds()
     remaining = settings.SEVERINO_LOGIN_WINDOW_SECONDS - elapsed
     if remaining <= 0:
         return Lockout(locked=False)

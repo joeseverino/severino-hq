@@ -13,6 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from functools import wraps
+from inspect import unwrap
 from typing import Any, cast, overload
 
 from django.conf import settings
@@ -154,6 +155,13 @@ def projected[**P, T](load: Callable[P, T]) -> Callable[P, T]:
         return _read((load, args, tuple(kwargs.items())), lambda: load(*args, **kwargs))
 
     return read
+
+
+def shares(read: Callable[[], Any]) -> bool:
+    """Whether the projection in progress holds what the ``projected`` ``read`` answers, so asking it reads nothing."""
+
+    scope = _current()
+    return scope is not None and _version(scope) == scope.version and unwrap(read) in scope.values
 
 
 def read_once[T](key: str, loader: Callable[[], T]) -> T:

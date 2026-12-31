@@ -85,7 +85,7 @@ class Plan:
         """What is served, as the run's file and its closing line name it."""
 
         if not self.image:
-            return "dev:scratch"
+            return "dev"
         return "image:composed" if self.extensions else "image"
 
     def key(self) -> dict[str, Any]:

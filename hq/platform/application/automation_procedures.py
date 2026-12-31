@@ -2,8 +2,7 @@
 what its sidecar declares, what Ansible says of it, and the files its adoption
 binds.
 
-How a commit is judged and what an adoption binds: docs/Architecture.md,
-"Adopting the playbooks".
+How a commit is judged and what an adoption binds: docs/Playbooks.md, "Adopting".
 """
 
 import json

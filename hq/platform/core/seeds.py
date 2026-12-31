@@ -837,7 +837,7 @@ SEEDS: dict[str, Seed] = {
     ),
     **{
         f"deploy-{at}": _on_estate(seeded_updates.deploying(state))
-        for at, state in (("running", "running"), ("failed", "failed"), ("live", ""))
+        for at, state in (("running", "running"), ("failed", "ended"), ("live", ""))
     },
     # HQ's next release waiting on production's reviewer.
     "deploy-held": _on_estate(lambda _owner: example_estate.work.awaiting_deploy()),

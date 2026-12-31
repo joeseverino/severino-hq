@@ -1,7 +1,6 @@
 # Install
 
-Two pasted blocks take a Linux server to an HQ you are signed in to. HQ makes
-its own keys and derives the rest from one answer, its address.
+Two pasted blocks take a Linux server to an HQ you are signed in to.
 
 ## What you need
 
@@ -45,9 +44,9 @@ sudo hq-host install ghcr.io/joeseverino/severino-hq@sha256:DIGEST
 ```
 
 It first names everything the machine lacks at once, each with what puts it
-right, such as the library a server with a TPM needs. Then it asks for HQ's address,
-where Enter takes the name Tailscale gives this server, and for the name and
-password you will sign in with, 12 characters or more. The rest takes a few minutes:
+right. Then it asks for HQ's address, where Enter takes the name Tailscale gives
+this server, and for the name and password you will sign in with, 12 characters
+or more. The rest takes a few minutes:
 
 ```text
 This server is ready: systemd 257, Docker 29.10.2, 41 GB free, Tailscale running.
@@ -69,9 +68,9 @@ dashboard, lists what a new HQ can do next, and each step goes once it is done.
 
 ## 4. Connect a provider
 
-For each provider, **Connections** says which credential to make and which
-permissions to tick. Then give it to HQ on the server, which tries it and keeps
-it encrypted:
+HQ's **Connections** page, and [Connections](Connections.md), say which
+credential to make and which permissions to tick. Then give it to HQ on the
+server, which tries it and keeps it encrypted:
 
 ```sh
 sudo hq-host connect tailscale
@@ -90,10 +89,9 @@ One line for each thing it checks. One marked `FAIL` says what to do.
 
 ## Updates
 
-`sudo hq-host install` with a later release's digest updates HQ. It checks the
-signature, tries the release on a copy of your data, switches to it, and goes
-back where it does not become healthy. A release older than the one running is
-refused.
+Paste the second block of a later release. It checks the signature, tries the
+release on a copy of your data, switches to it, and goes back where it does not
+become healthy. A release older than the one running is refused.
 
 ## When you want more
 

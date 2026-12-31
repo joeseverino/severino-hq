@@ -62,10 +62,10 @@ MUTED = Part(
     purpose=Purpose.VALUES,
     name="muted",
     rules="""
-    Words in the muted voice that name nothing (a context line beside a value, a sentence under it)
-    are `{% muted %}...{% endmuted %}`, a line among other words, or a paragraph with `element="p"`;
-    `css` adds the classes of where it stands (`narrow-more`, `row-more`). What names a
-    value (`.fact-label`, a tile's label, a `<dt>`) is the same voice, drawn by its own part.
+    Quiet words that name nothing (a context line, a sentence under a value) are
+    `{% muted %}...{% endmuted %}`, or a paragraph with `element="p"`. `css` adds the classes of where
+    it stands (`narrow-more`, `row-more`). What names a value (a `<dt>`, a tile's label) is drawn by its
+    own part.
     """,
     classes=("muted",),
     partial="partials/_muted.html",
@@ -103,38 +103,31 @@ STEPS = Part(
     purpose=Purpose.PROBLEMS,
     name="steps",
     rules="""
-    Steps done in order (`{% steps %}`, each a `{% step %}`) are laid out in rows of as many columns as fit, up to three,
-    so a short run fills a wide frame and no column stands empty beside a long step; each step's number stands on its
-    title's baseline. A check's result is a `{% check_rung %}`, never a step. A step an operator takes, a press (a `Press`, its control's `place` beside it),
-    a command on their own machine (a `ByHand`) or words (a `Do`), each with its notes, is
-    `partials/_operator_step.html` given `step`: HQ never runs what it hands out, and it carries no secret.
-    A command stands without its label where a control beside it already says it, and never says why
-    it is the person's: the command itself shows what to do.
+    Steps done in order are `{% steps %}`, each a `{% step %}`. A check's result is a
+    `{% check_rung %}`, never a step.
 
-    A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
-    which encloses nothing: one column read top to bottom at every width in the workflow's order,
-    never in columns, so nothing in it moves sideways as a step opens or gains a
-    line, and the room a wide frame leaves beside it stays empty, each step led
-    by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
-    in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
-    its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`), then when it finished (`Standing.ended`) and how long it took, as a failed step's word is. An approval names who gave it. The
-    step it stands at says its word where the word is more than its state, and its sentence under it:
-    why a step stopped is said once wherever it is drawn.
-    A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
-    ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
-    its place does not say ("Once it is due"). The press that takes the person's step (`Sequence.yours`)
-    is drawn once on a page, by its row or in the page's head, offered or refused, never in the step's
-    line: where the head offers it (`listed`), the step says "Waiting for you", and one with no words of
-    its own that this reader may not take, "Waiting for an operator". The line a page
-    leads a workflow with names its subject, never the step state its steps draw. While it may
-    move (`Sequence.moves`) it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
-    key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and
-    two ways on one page are each drawn again alone. A step made of parts (a check, an app) is one
-    line, how many stand where, folding its parts (`{% section line=True %}`): each on a line of its
-    own, its mark and state in its tone, its name linked, then the step's own title linked to the page
-    that holds it, where one does, since the line is the fold's toggle and holds no link. A failed
-    part opens the fold as it is drawn. A part an event told HQ of since its record was read says who
-    told it, until the next read replaces it.
+    A step an operator takes is `partials/_operator_step.html` given `step`: a press (a `Press`, its
+    control's `place` beside it), a command on their own machine (a `ByHand`) or words (a `Do`), each
+    with its notes. HQ never runs what it hands out, and it carries no secret. A command never says why
+    it is the person's.
+
+    A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`, which
+    encloses nothing. It is drawn again as its read set commits (`Sequence.follows`), so no page says
+    when it is live.
+
+    - A step says in words only what its mark and its place cannot (`Step.words`), and says it once. A
+      done step is its title, linked to the page that holds it, and at most one fact (`2 of 2 passed`),
+      then when it finished and how long it took. An approval names who gave it.
+    - The step it stands at gives its sentence: what it waits on, or why it stopped.
+    - A step not reached yet (`Sequence.later`) is its title alone. A `StepSpec` declares `waiting`
+      words only for what its place does not say ("Once it is due"), never the order ("After you
+      approve").
+    - The press that takes the person's step (`Sequence.yours`) is drawn once on a page, by its row or
+      in the page's head, never in the step's line. Where the head offers it (`listed`) the step says
+      "Waiting for you".
+    - The line a page leads a workflow with names its subject, never the state its steps draw.
+    - A step made of parts (a check, an app) is one line saying how many stand where, folding its parts
+      (`{% section line=True %}`). That line is the fold's toggle, so it holds no link.
     """,
     example="{% steps %}{% step %}Register an example client.{% endstep %}{% endsteps %}",
     partial="partials/_steps.html",
@@ -164,9 +157,8 @@ BUTTON_ROW = Part(
     name="button_row",
     rules="""
     A row of buttons that stands on its own (a confirmation's, a card's decisions, a page's way on) is
-    `{% button_row %}`, which a form's closing row draws through too. A sentence beside its buttons
-    is `{% muted %}`, and a folded section in it (`{% section ... fold=True %}`) is one of its
-    items while closed, opening onto a line of its own the row's whole width.
+    `{% button_row %}`. A sentence beside them is `{% muted %}`. A folded section may be one of its
+    items.
     """,
     partial="partials/_button_row.html",
     about="A row of buttons that stands on its own: a form's closing row, a card's decisions, a page's way on.",
@@ -180,10 +172,6 @@ slotted(
     part=Part(
         purpose=Purpose.FRAME,
         name="page_main",
-        rules="""
-        base.html draws every page's content in it, and the component catalog draws each of its entries
-        in the same part, so an entry stands where a page's content does.
-        """,
         example=tags.PAGE_MAIN,
         partial="partials/_page_main.html",
         about="The content column every page and each catalog entry is drawn in, a region answered in place.",
@@ -194,24 +182,16 @@ CARD = Part(
     purpose=Purpose.FRAME,
     name="card",
     rules="""
-    `{% card css="example" heading="example-heading" %}...{% endcard %}` frames what it encloses. It
-    draws a section unless `element=` names an article, figure or div. `heading` is its
-    heading's id, or `label` its name when it has no heading, and `busy` marks it while its content
-    is still coming. `alone` makes it the whole of a page that stands outside the page frame (the
-    sign-in): centered at a dialog's width, a picture leading it over its own title, and an action
-    alone on its line the card's width. Each `data_*` option is a
-    `data-` attribute (True draws it bare). A state of the card is a `data_*` option the stylesheet
-    reads, never a class written inside an `{% if %}`. No template writes `class="card"` itself
-    (`test_only_the_tag_draws_a_card`). A card is never wider than the column or track it is placed in
-    (`.card { min-inline-size: 0 }`), so on a phone what it holds wraps inside it. A card holding only
-    a table region (a thing's problems, the dashboard's short list) has no inset at its sides, so the
-    table's rows reach them as a section's do (`:has()` in surfaces.css decides; a page picks
-    nothing).
+    `{% card css="example" heading="example-heading" %}...{% endcard %}` frames what it encloses. No
+    template writes `class="card"` itself.
 
-    A band draws no box of its own: a box is the card around it (`{% card element="div" %}`). A card
-    holding the band alone is its frame and nothing more: its facts keep their own padding and draw
-    their edges as every band does. A card holding nothing but a line of facts is a strip of counts,
-    with a narrower inset and its words a size under its values.
+    - It draws a section unless `element=` names an article, figure or div.
+    - `heading` is its heading's id, or `label` its name when it has no heading. `busy` marks content
+      still coming.
+    - `alone` makes it the whole of a page outside the page frame, as the sign-in is.
+    - Each `data_*` option is a `data-` attribute, and True draws it bare. A state of the card is one of
+      these, never a class written inside an `{% if %}`.
+    - The box around a band of facts is `{% card element="div" %}`.
     """,
     partial="partials/_card.html",
     about="The frame a page's content is grouped in; a titled part of a page is a `{% section %}`.",

@@ -2,7 +2,7 @@
 
 Cached files keep everything running while a renderer fails, so nothing else
 notices: a rotated credential never arrives and a revoked one keeps working.
-The reading and each finding: docs/Secrets.md#how-hq-reads-it.
+What to do about each failure: docs/Secrets.md#when-a-refresh-fails.
 """
 
 from dataclasses import dataclass

@@ -24,7 +24,7 @@ from typing import Any, override
 
 import griffe
 
-from tools.gate.forks import ROOT, answered, merge_base, released_fork
+from tools.gate.landing import ROOT, answered, merge_base, released_fork
 from tools.pipeline.plugin_identity import PLUGINS, plugin_api_version, spoken
 
 PACKAGE = "hq_sdk"
