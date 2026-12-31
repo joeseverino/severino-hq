@@ -156,10 +156,14 @@ SMALL_TARGETS = (
     return over.left <= x && x <= over.right && over.top <= y && y <= over.bottom;
   };
   // What the boxes that cut a target leave of it: a pointer reaches no more, and what they cut is over no neighbor.
+  // One that scrolls brings the rest into reach, so nothing around it cuts that way.
   const uncut = (el, {left, top, right, bottom}) => {
+    const ways = [true, true];
     for (const [up, style, holds] of holders(el)) {
       if (up === el || !holds) continue;
-      const [x, y] = [style.overflowX, style.overflowY].map((value) => value === 'hidden' || value === 'clip');
+      const flows = [style.overflowX, style.overflowY];
+      const [x, y] = flows.map((value, way) => ways[way] && (value === 'hidden' || value === 'clip'));
+      flows.forEach((value, way) => { ways[way] &&= value !== 'auto' && value !== 'scroll'; });
       const b = up.getBoundingClientRect();
       if (x) [left, right] = [Math.max(left, b.left), Math.min(right, b.right)];
       if (y) [top, bottom] = [Math.max(top, b.top), Math.min(bottom, b.bottom)];
