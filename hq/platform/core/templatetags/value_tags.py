@@ -557,10 +557,12 @@ slotted(
         name="dot",
         rules="""
         A dot between two parts of a line is `{% dot %}` and a link's onward arrow `{% arrow %}`, each
-        written against its part with no space before it, since it draws its own that no line breaks at,
-        and a reader never hears it. A run of whole parts is `{% list kind="dots" %}`; any other mark is
-        the text of an `aria-hidden` element. Text built in Python joins its parts with `dotted(...)`
-        (`hq_sdk.ui`), and markup built in Python joins with `dotted_html(...)`.
+        written against its part with no space before it. A reader never hears either.
+
+        - A run of whole parts is `{% list kind="dots" %}`. Any other mark is the text of an `aria-hidden`
+          element.
+        - Text built in Python joins its parts with `dotted(...)` (`hq_sdk.ui`), and markup with
+          `dotted_html(...)`.
         """,
         about="The middle dot between two parts of one line, written after the first.",
         function=dot,

@@ -86,32 +86,23 @@ slotted(
         purpose=Purpose.VALUES,
         name="status",
         rules="""
-        **A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`status_pill`
-        from Python) says the state in sentence case (`labels.capfirst`), whatever its source wrote:
-        Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
-        `Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
-        `TonedChoices`): any other words are drawn in their tone, never a pill. A state
-        is drawn only in the tone of the words it leads with: words from data carry theirs, a `Phrase` or a
-        `Toned` member (`{% status sight.said %}`). `tone=` is written only as one value with the words:
-        a quoted tone beside quoted words (`{% status "Problem" tone="attention" %}`), or the tone of the
-        value the words are read from (`{% status verdict.label tone=verdict.tone %}`), as an answer's part
-        holds both. The tag refuses any other: a tone set on words from data, or read from another value. Several parts are one label (`{% status "HQ
-        expects" desired tone="serious" %}`); `href`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
-        line height (cards.css), so it is one height wherever it stands, in a cell or beside a run of links
-        whose line is a target tall; that line keeps its height around it. With `chip=True` it is one of
-        a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no
-        tone, so no template writes a `.tag` by hand. With `pill=False` a declared state is its words in
-        its tone, as a headline or a line of text says a state. The sentence that says what a state means
-        takes the same tone beside it. A drifted record's title line is its state and what changed, both
-        in its tone, as parts of one `.dot-list`, so the sentence shares the state's line where it fits and
-        wraps under it where it does not. With `icon=` a mark (`partials/_icon.html`)
-        leads those words in their tone. So a table cell says its state by its mark as well as its
-        color, as a container's standing does ("1 serious" after a shield). With `ink="context"` only the
-        mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its words said only
-        to a screen reader, as a certificate's check after the name it serves is. A first part that is `Code` (a key, a hostname, a version) or `Quoted` is said as written. A cell
-        that is a state is `Cell.state(member)`: a note its state needs is a line under it, which
-        wraps between its words and never inside one. *Catalog:*
-        `status/icon`.
+        A state is a pill, `{% status row.state %}` (`status_pill` from Python). No template or module
+        writes one by hand.
+
+        - A pill holds one declared state, a `Toned` member with its words and tone (a machine's
+          `MachineState`, a model's `TonedChoices`). Any other words are drawn in their tone, never as a
+          pill.
+        - Words from data carry their tone, as a `Phrase` or a `Toned` (`{% status sight.said %}`). `tone=`
+          goes only beside quoted words (`{% status "Problem" tone="attention" %}`), or is the tone of the
+          value the words are read from (`{% status verdict.label tone=verdict.tone %}`). The tag refuses
+          any other.
+        - Several parts are one label: `{% status "HQ expects" desired tone="serious" %}`.
+        - It says the state in sentence case. A first part that is `Code` or `Quoted` stays as written.
+        - `chip=True` is one of a record's names (a technology, a domain, a role), with no tone.
+          `pill=False` says a declared state as words in its tone, for a headline or a line of text.
+        - `icon=` leads the words with a mark, so a cell says its state by more than color. `ink="context"`
+          tones only the mark. `shown=False` leaves the mark alone, its words for a screen reader.
+        - A cell that is a state is `Cell.state(member)`, any note it needs on the line under it.
         """,
         about="One short state, drawn in its tone and said in sentence case, the one way a page draws a state.",
         function=status,

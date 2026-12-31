@@ -14,12 +14,9 @@ slotted(
         purpose=Purpose.CONTROLS,
         name="command",
         rules="""
-        Text to paste somewhere else is `{% command %}`, its Copy button in the code's corner. A command
-        is `{% command text=... %}`, one tag with no end. A block of code (a container's compose change)
-        is `{% command %}` holding its code, then `{% title %}` (where it goes, over the code), `{%
-        detail %}` (the words under it) and `{% notes %}` (`<li>`s, drawn as a stack list), in that order.
-        The code wraps rather than scrolls, so a long path stays on screen; with no code the notes stand
-        alone.
+        Text to paste somewhere else, with its Copy button. A command is `{% command text=... %}`, one tag
+        with no end. A block of code is `{% command %}` holding its code, then `{% title %}` (where it
+        goes), `{% detail %}` (the words under it) and `{% notes %}` (`<li>`s), in that order.
         """,
         example='{% command text="example-cli status" %}',
         partial="partials/_command.html",

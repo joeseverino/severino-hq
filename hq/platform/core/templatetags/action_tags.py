@@ -646,41 +646,34 @@ slotted(
         purpose=Purpose.CONTROLS,
         name="button",
         rules="""
-        Primary for the one thing a page is for; default for the rest; `ghost` for link-like actions that
-        sit inline; `danger` in red text on the same surface as its neighbors, loud only in its
-        confirmation; `compact` for one that stands in a row, a list or a head, a line tall; `glyph` for a
-        square that holds a glyph or an `icon` alone (a row's order and mark, a page's links on a notification
-        row with `ghost`), its words heard and unseen; `link` for one among words, drawn as a link; `quiet`
-        for one among words in their muted voice, a section head's link onward or an inline edit, a page
-        action's through `_page_action.html` with `extra="quiet"` so a refused one keeps its reason; `menu`
-        for a row of a menu; `bar` for a control of the site header's bar, on the bar's ground. `link`,
-        `quiet` and `menu` draw no box, so `button_classes` drops a look that paints one beside them, and a
-        destructive row keeps only its red.
+        Every control that looks like a button is `{% button label url look="primary compact" %}`, or
+        `ui.button_classes` for Python's parts.
 
-        Every control that looks like a button is `{% button label url look="primary compact" %}`, the
-        one writer of `.btn` (`ui.button_classes` for Python's parts): a link, with `outside=True` one out
-        of HQ drawn as `{% outside_link %}` draws it, with an `offer` one that posts, with `submit=True`
-        its form's own, and with neither and no url one a script acts on (`data_*`, `popovertarget`,
-        `command`). Its words may open with an `icon`, close with a `count` or end with an `arrow`; one with
-        a glyph or no words is named aloud by its `heard`, else its title. A `<button>` may be a toggle
-        (`pressed`), a switch drawn with its track (`checked`) or a disclosure (`expanded`). A post
-        is only ever an offer's: a `Press` drawn by `PageAction.of`, which is None for a reader who
-        may not run the command, or a `RowOrder`'s or `RowMark`'s press, so a page has no way to draw a
-        press its reader would be refused. `_page_action.html` draws one; a confirmation's is
-        `Press(..., confirms=True)`, loud where it destroys. A toggle that posts is a button
-        with `post` and `pressed`; the calendar's sources are a list of them, each in its series color
-        (`partials/_calendar_sources.html`). What holds a button (a post's own form, an ask) draws no
-        box, so every kind of control is the same box in any container, and a container's rule reaches
-        the `.btn` through it, never the element a kind is drawn as.
+        | `look` | For |
+        | --- | --- |
+        | `primary` | the one thing a page is for |
+        | none | the rest |
+        | `ghost` | link-like actions that sit inline |
+        | `danger` | what destroys: red text, loud only in its confirmation |
+        | `compact` | one in a row, a list or a head |
+        | `glyph` | a square holding a glyph or an `icon` alone, its words heard |
+        | `link` | one among words, drawn as a link |
+        | `quiet` | one among words in their muted voice: a section head's link onward, an inline edit |
+        | `menu` | a row of a menu |
+        | `bar` | a control of the site header's bar |
 
-        The push button is `.btn`, and a `<button>` with no class of its own; a button with a class (a
-        menu row, a toggle, a close mark) starts from nothing painted (`base.css`) and draws itself, so no
-        rule takes the push button's look back off. A label keeps its line, from the button rule alone
-        (`page.css`): one too long for the room beside it moves whole to the next line, and one too long
-        for a phone is shortened where it is declared. Words that carry data (the permissions a change
-        needs) are a link in a sentence, which wraps, never a button. A control drawn smaller than a
-        target asks for its area with `hit=True`. *Gates:* `one line` in the
-        layout survey.
+        - With a `url` it is a link, and with `outside=True` one out of HQ. With an `offer` it posts, and
+          with `submit=True` it sends its form. With none of these a script or the browser acts on it
+          (`data_*`, `popovertarget`, `command`).
+        - A post is only ever an offer's: a `Press` drawn by `PageAction.of`, which is None for a reader who
+          may not run the command, or a `RowOrder`'s or `RowMark`'s press. A confirmation's is
+          `Press(..., confirms=True)`.
+        - Its words may open with an `icon`, close with a `count` or end with an `arrow`. One with a glyph
+          or no words is named by its `heard`, else its title.
+        - `pressed` makes it a toggle, `checked` a switch with its track, and `expanded` a disclosure.
+        - A label keeps its line, so one too long for a phone is shortened where it is declared. Words that
+          carry data (the permissions a change needs) are a link in a sentence, never a button.
+        - A control drawn smaller than a target takes `hit=True`.
         """,
         about=(
             "Every control that looks like a button: a link, a post through the page's one shared form, its "
@@ -709,10 +702,9 @@ slotted(
         name="live_region",
         about="Lets one part of a page refresh itself when the records it shows change.",
         rules="""
-        The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
-        `data_fragment_live` is; its set is one `derived_inputs` declares (`hand_drawn`'s live-region shape).
-        `until` writes `data-fragment-until`, the seconds until the region reads otherwise with no change
-        to hear, when the page asks for it again (an ask's `Standing.left`).
+        Writes the `data-fragment-live` of a region drawn by hand, for a set `derived_inputs` declares.
+        `until` is the seconds until the region reads otherwise with no change to hear (`Standing.left`),
+        when the page asks for it again.
         """,
         function=live_region,
         example=Example('<div{% live_region "estate" at="" %}>An example line.</div>'),
@@ -725,9 +717,8 @@ slotted(
         name="ask_button",
         about="The button of an ask: a posting `button` the page's script may answer in place.",
         rules="""
-        An ask's button is drawn by `partials/_ask.html` alone, around its note. While its work is live it
-        is `aria-disabled`, which keeps its focus, and its title says what the work said, where a cell
-        shows only its word. Refused, it is `aria-disabled` too and described by the words that say why (`said_by`).
+        `partials/_ask.html` alone draws an ask's button, around its note. `said_by` is the id of the words
+        that say why a refused one is refused.
         """,
         function=ask_button,
         example=Example(

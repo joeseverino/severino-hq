@@ -515,7 +515,7 @@ PAGE_BODIES = Part(
     about="Bodies with no card of their own, as a dialog holds them.",
     rules="""
     A dialog's body is the `Body` parts a section takes, drawn one under another by
-    `{% page_bodies body %}` inside the frame it already is (`partials/_modal.html`).
+    `{% page_bodies body %}`. The dialog is their frame.
     """,
     function=page_bodies,
     example=pages.PAGE_BODIES,
@@ -528,9 +528,8 @@ STATUS_LINE = Part(
     name="status_line",
     about="How a page's thing stands, on the line under its title.",
     rules="""
-    A page says how its thing stands in `PageMixin.status`, each part a value: the state in its tone
-    and since when, what it means, how old the reading is. The head draws them as one dots list, so a
-    part wraps whole to the next line.
+    A page says how its thing stands in `PageMixin.status`, each part a value: the state in its tone and
+    since when, what it means, how old the reading is.
     """,
     function=status_line,
     example=pages.STATUS_LINE,
@@ -543,26 +542,24 @@ PAGE_SECTIONS = Part(
     name="page_sections",
     about="A page's whole body, from the sections its view returns.",
     rules="""
-    A page is what its view's `body()` returns, drawn by `page.html`, the one template of every page, or on
-    a list between its toolbar and its table. The page says what its thing holds, in the order it is read, and never how that sits: short
-    sections in a row share it, and a fold, a wide table, a band, steps, a readout or a
-    drawing takes one of its own (`Section.spans_row`). A run is of short sections or of drawings
-    (a chart, `charted`, a calendar or a week's plan, and the lead figures that sum one up), never both
-    (`page_body.shares`). A drawing given its `heading` is the whole section. The facts a page opens with
-    stand under its title, their own heading only said aloud where nothing stands beside it and they are no fold,
-    and what is wrong with the thing stands above them, or under them when they are a band, which sums
-    it up; a page where neither holds places `Problems()` itself. Between sections may stand a
-    `Switch` between its views, a `Notice` with the press that answers it and a value alone, a quiet line. A page that is one table
-    is that `DataTable`, or the `Form` it is, which its title heads, a list something narrows has its `Filters` over it, and one with nothing to show is an `Empty`, filled by
-    the page's own way unless it names one. What may be asked of a
-    section, and what is open about its part of the thing, are its `presses` and `problems`, whose
-    Refresh is the head's. A press is quiet beside its heading, unless what it does asks to be seen (`boxed`),
-    and one rarely asked is behind its `menu`.
-    What cannot be taken back is a `Confirm`: what it does, the one press that does it and the way back.
-    One thing with what is beside it on a wide page is a `Split`.
-    One that `follows` a read set is named in the page's `regions`, and is built alone when it is asked for.
-    So is what a fold holds that costs a read of its own: `PageMixin.asked` draws the link that asks for it
-    until the fold is opened.
+    A page is what its view's `body()` returns, in reading order. The view says what its thing holds,
+    never how that sits.
+
+    - Short sections share a row. A fold, a wide table, a band, steps, a readout or a drawing takes one
+      of its own (`Section.spans_row`). A run holds short sections or drawings, never both
+      (`page_body.shares`).
+    - A drawing given its `heading` is the whole section.
+    - What is wrong with the thing stands above its opening facts, or under them when they are a band. A
+      page where neither fits places `Problems()` itself.
+    - Between sections may stand a `Switch`, a `Notice` with its press, or a value alone, a quiet line.
+    - A page that is one table returns that `DataTable`, and one that is a form its `Form`. A list
+      something narrows has its `Filters` over it. A page with nothing to show returns an `Empty`.
+    - A section's `presses` and `problems` are what may be asked of it and what is open about it. A
+      press is quiet unless `boxed`, and one rarely asked goes in its `menu`. Refresh is the head's.
+    - What cannot be taken back is a `Confirm`: what it does, its one press and the way back.
+    - `Split` sets one thing with what is beside it on a wide page.
+    - A section that `follows` a read set is named in the page's `regions`. What a fold holds that costs
+      a read of its own is drawn through `PageMixin.asked`, which builds it once the fold is opened.
     """,
     function=page_sections,
     example=pages.PAGE_SECTIONS,

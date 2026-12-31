@@ -39,10 +39,9 @@ SWITCH = Part(
     name="switch",
     rules="""
     `{% switch label=... %}{% choice url=... current=... %}...{% endchoice %}{% summary %}...{%
-    endswitch %}`: a row of links to the same view (a window, a status, a tab, a sibling), each a
-    `scope-chip`, the current one `aria-current="page"`, a choice's `count` beside its chip and its
-    `note` and `mark` inside it. A choice of the view's state is a `.scope-chip`, never a chip of
-    places to go.
+    endswitch %}` is a row of links to other views of one thing (a window, a status, a tab, a sibling),
+    the current one marked. A choice may take a `count`, a `note` and a `mark`. Places to go are a
+    `chips` list.
     """,
     example='{% switch label="Example domains" %}{% choice url="/example/one/" current=True %}example.com{% endchoice %}{% choice url="/example/two/" %}example.net{% endchoice %}{% endswitch %}',
     states={

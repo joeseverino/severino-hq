@@ -49,21 +49,18 @@ NOTICE = Part(
     purpose=Purpose.PROBLEMS,
     name="notice",
     rules="""
-        `{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}` is every
-        banner and message a page shows: a callout in its tone, for what needs saying before the content
-        it is about. `tone` is one of Django's message levels, so a message's `level_tag` is its tone as
-        it stands; with none it is neutral. An error is an `alert`, which a screen reader says at once,
-        and any other a `status`. Its `{% title %}` part, written after the body, is its first line, in
-        bold, words and values alike (`{% title %}{{ name }} cannot be used`). Its body is words, so a
-        link in it is underlined as one of them; a place to go that stands alone is a `{% button %}`.
-        `css` and `data_*` are the page's, as a section's are. Among the page's messages (`<ul
-        class="messages">`, base.html) the same part is a toast, set closer; it is never a second part.
-        Drawn with no body it is the frame a script clones and fills: base.html holds one per tone in a
-        `<template data-notice>`. So a line a script adds (`fragment.js`, `demo.js`) is the part the
-        server draws, and no script writes a notice's class. An error page is a page of its own, never
-        this part. A press its words explain the refusal of (`press`, a refused `PageAction` or `Ask`, and
-        nothing else) stands after them and says no reason of its own: the notice is its reason, said once.
-        """,
+    `{% notice tone="warning" %}<p>What to do.</p>{% title %}2 jobs failed{% endnotice %}` is every
+    banner and message a page shows, for what needs saying before the content it is about.
+
+    - `tone` is one of Django's message levels, and with none it is neutral. An error is an `alert`,
+      which a screen reader says at once.
+    - `{% title %}` comes after the body and is drawn first, in bold.
+    - A link in the body is one of its words. A place to go that stands alone is a `{% button %}`.
+    - `press` is a refused `PageAction` or `Ask` whose reason the notice says, and nothing else.
+    - `css` and `data_*` are the page's. An error page is a page of its own, never this part.
+    - A script clones the empty frame base.html holds for each tone (`<template data-notice>`), and
+      never writes a notice's class.
+    """,
     partial=NOTICE_PARTIAL,
     about=(
         "Every banner and message a page shows, in one of its tones; a message among the page's messages is "

@@ -8,11 +8,13 @@ lazy from hq.platform.core import template_contract
 
 HEAD = """# Shared UI
 
-Each shared part's rules, as its `Part` declares them (`rules`), grouped by its
-`purpose`. Written by `manage.py shared_ui_reference`
-(`hq.platform.core.template_contract`), and `lint:drift-shared-ui-reference` fails
-when it falls behind. What a page is made of is in [Plugins](Plugins.md#shared-ui-contract),
-and the rules that hold across parts in [Design](Design.md).
+What each shared part is for, what it takes, and the rules its caller keeps. The
+component catalog draws each one's example and states. What a page is made of is in
+[Plugins](Plugins.md#shared-ui-contract), and the rules that hold across parts in
+[Design](Design.md).
+
+`mise run fix:derived` writes this file from the `rules` each `Part` declares. Change
+them there.
 
 """
 

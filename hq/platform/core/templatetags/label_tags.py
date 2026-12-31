@@ -25,8 +25,8 @@ slotted(
         purpose=Purpose.FORMS,
         name="control_label",
         rules="""
-        A control's visible name is `{% control_label "From" control="id" %}`, the `<label>` of the
-        control with that id; with no `control` it names what follows.
+        A control's visible name is `{% control_label "From" control="id" %}`, the `<label>` of the control
+        with that id. With no `control` it names what follows.
         """,
         example='{% control_label "From" control="example-from" %}<select id="example-from"><option>example-host</option></select>',
         about="The small quiet name over or beside a control, a `<label>` for the control `control` names.",

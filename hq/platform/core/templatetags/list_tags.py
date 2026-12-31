@@ -135,28 +135,17 @@ LIST = Part(
     purpose=Purpose.VALUES,
     name="list",
     rules="""
-    Each item is an `<li>` and nothing stands between them. A list with no item draws nothing, so a page
-    writes each `<li>` under its own test.
+    Each item is an `<li>`, and nothing is written between them. A list with no item draws nothing, so a
+    page writes each `<li>` under its own test.
 
-    A plain list read down (a row's notes, a record's statuses, a section's records) is `{% list %}`.
-    Its `<li>`s each run their parts inline a small gap apart. An item that sets a link among its
-    words ("on example-host-01") is `<li class="prose">`, its link underlined as one of them; a link
-    alone in its item stays the whole of it, in a notice too. In a table's cell its items
-    are the cell's own lines: a status and the line under it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
-    holds a link is a target tall. `below="Label"` makes a `down` list a block the open row shows
-    under that label.
-
-    A run of whole parts read across one line (a fact's links, a row's context line, a band's
-    details) is `{% list kind="dots" %}`, each part an `<li>`, with `muted=True` for one said quietly.
-    The stylesheet draws the dot in the gap before each part, so no template writes a separator and no
-    line opens on one. The facts a page states under its title (a record's state, a machine's
-    addresses) are `{% list kind="dots" muted=True %}`, written by the template its view names as
-    `page_aside`, where the stylesheet sets it small.
-
-    A row of places to go (the dashboard's links, a saved copy's own pages) is `{% list kind="chips"
-    %}`, each item an `<li>` holding one link, `{% entity url|outside label=... %}` for a page outside
-    HQ. Each link is a chip, a target by its frame and never underlined at rest, and an outside one's
-    arrow sits quieter than its name. A run of names inside a line stays a `dots` list.
+    - `{% list %}` is read down: a row's notes, a record's statuses. An item with a link among its words
+      is `<li class="prose">`. In a table's cell, `below="Label"` makes the list a block the open row
+      shows under that label.
+    - `{% list kind="dots" %}` runs whole parts across a line, with `muted=True` for a quiet one. The
+      facts under a page's title are one, in the template its view names as `page_aside`.
+    - `{% list kind="chips" %}` is a row of places to go, each item holding one link,
+      `{% entity url|outside label=... %}` for a page outside HQ. Names inside a line stay a `dots`
+      list.
     """,
     example=Example(
         "{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}"
@@ -358,18 +347,15 @@ LISTED = Part(
     function=listed,
     refuses=(_own,),
     rules="""
-    A run of things or names a view hands over whole (a container's hostnames, a node's tags, the names
-    a credential lacks) is `{% listed items kind=... %}`, never a loop that writes what stands between
-    them: `dots` runs them on one line, `codes` sets names in code, `words` says them in a sentence as
-    "a, b and c" (`last="or"` for "a, b or c", `mark="."` for the sentence's mark, held to the last
-    name). `of="service"` makes each name a link to its page. A name that is a `Phrase` is drawn in
-    its tone, as written. Items each drawn with markup of their
-    own are a `{% list %}`'s `<li>`s. No template chooses a separator of its own.
+    `{% listed items kind=... %}` draws a run of names a view hands over whole. No template loops over
+    them or chooses a separator.
 
-    A sentence of names that grows with what HQ reads (connections it could not read, records left
-    unchanged) takes `counted="connection"`: its first three names stand in the sentence and the rest
-    are said as their count, "a, b, c and 4 more connections", a button whose panel says them. The
-    panel opens over the page, so nothing on the line moves.
+    - `dots` runs them on one line, `codes` sets them in code, and `words` says them in a sentence ("a,
+      b and c"). `last="or"` changes the last join, and `mark="."` ends the sentence.
+    - `of="service"` links each name to its page. A `Phrase` is drawn in its tone.
+    - `counted="connection"` is for a run that grows: three names, then "4 more connections", a button
+      whose panel says the rest.
+    - Items with markup of their own are a `{% list %}`.
     """,
     classes=("names", "names-more", "names-panel", "names-rest"),
     # Links on one line by what each name is, one long enough to wrap on a
