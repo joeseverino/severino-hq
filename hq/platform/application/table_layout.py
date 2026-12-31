@@ -163,12 +163,15 @@ class TableFacts:
     controls: str = ""
 
 
-def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str] = ()) -> TableFacts:
+def lay_out(
+    rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str] = (), wraps: bool = False
+) -> TableFacts:
     """What each cell says of itself that its heading cannot: whether it is
     blank and whether its whole column is, its kind and the width its
     column leaves at, and where a long one is clamped; a group's span; and
     each row's open line. ``unheaded`` are the kinds of the columns of a table with
-    no headings to declare them."""
+    no headings to declare them, and ``wraps`` says what ends a row stands
+    beneath its name where the two do not fit on a line (a short list)."""
 
     table = TableFacts()
     heads = [row.cells for row in rows if row.section == "thead"]
@@ -262,10 +265,8 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
     for at, cell in (placed for row in records for placed in _placed(row) if placed[0] in needs):
         needs[at] = ACROSS if at in does | pressed else max((needs[at], *cell.wide, *cell.narrow))
     share, snug = (min(SHORT, _share(needs.values(), across)) for across in (ACROSS, SNUG))
-    # With no headings, what ends a row stands beneath a name it has no room beside.
-    beside = (
-        [needs[at] for at in needs.keys() - {*_left(levels), *lined, *fielded, *wide, *does, *pressed}] if heads else []
-    )
+    apart = needs.keys() if wraps else {*_left(levels), *lined, *fielded, *wide, *does, *pressed}
+    beside = [needs[at] for at in needs.keys() - apart]
     tight = min(TIGHT, _share(beside, TIGHT + GAP - GAP * len(beside)))
     for row in records:
         _hold(row, kinds, named, set(lined), share, snug, tight)

@@ -182,7 +182,7 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
     facts += [alike.row.facts for alike in shapes.values()]
     facts += [footer.facts] if footer else []
     sorts = table.headed and table.sorted_by is None and not table.keeps_order and not table.region["chart"]
-    laid = lay_out(facts, sorts=sorts, unheaded=[facts.kind for _, facts in headings])
+    laid = lay_out(facts, sorts=sorts, unheaded=[facts.kind for _, facts in headings], wraps="records" in table.data)
     # A row across the table stands in the gutter its names keep, holding no toggle.
     gutter = any("row-gutter" in facts.added for _, facts in headings)
     held = [row for group in table.bodies for row in group.rows] + ([table.footer] if table.footer else [])
