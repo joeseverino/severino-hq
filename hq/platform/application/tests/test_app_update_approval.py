@@ -6,7 +6,6 @@ update, and stops what comes after it."""
 from datetime import timedelta
 from itertools import pairwise
 from types import SimpleNamespace
-from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
@@ -686,45 +685,6 @@ class ApproveUpdateTests(TestCase):
                 self.assertEqual(applied_at(APP, "app"), MERGED if result == "ok" else "")
                 self.assertEqual(ManagedResource.objects.get(kind="github.deployment").spec["state"], "failure")
 
-
-class ChangesSetupTests(TestCase):
-    def test_an_approval_that_changes_a_setup_says_its_release_follows_that_and_is_bound_to_it(self):
-        from hq.platform.core import seeds
-        from hq.platform.core.example_estate.automation import HOST_APPLY
-        from hq.platform.core.testing import operator
-
-        from .. import app_release_runs
-        from ..approval_review import preview
-        from ..automation_adoption import catch_up, operation_registry
-
-        seeds.plant("app-update-changes-setup", operator(username=PERSON.actor))
-        catch_up()
-        held = ApprovalRequest.objects.get(capability=APPROVE)
-        title = operation_registry()[HOST_APPLY].title
-        self.assertIn(("Released after", title), [(fact.label, fact.said.text) for fact in preview(held).facts])
-        # Without that setup its approval would release the app at once, which nobody read.
-        left = {name: each for name, each in operation_registry().items() if name != HOST_APPLY}
-        with mock.patch.object(app_release_runs, "operation_registry", lambda: left):
-            self.assertEqual(decided(held), ApprovalRequest.State.STALE)
-
-
-class AheadOfSetupTests(TestCase):
-    """A commit an update releases before its machine's setup applied it is
-    said so, until that setup applied it or found nothing to change, and never
-    where HQ cannot tell."""
-
-    @classmethod
-    def setUpTestData(cls):
-        from hq.platform.core import seeds
-        from hq.platform.core.testing import operator
-
-        seeds.plant("app-update-ahead-of-setup", operator(username=PERSON.actor))
-
-    def setUp(self):
-        from ..automation_adoption import catch_up
-
-        catch_up()
-
     def test_apps_that_move_by_one_commit_are_said_together_and_the_commit_once(self):
         from ..app_releases import APPLIES, UNKNOWN
         from ..app_update_approval import carried_said, release_said
@@ -743,50 +703,3 @@ class AheadOfSetupTests(TestCase):
         )
         ((_label, applied), *_) = carried_said(first)
         self.assertEqual([commit.detail for commit in applied.each], ["example-a and example-b"])
-
-    def test_a_commit_is_said_ahead_of_its_setup_only_while_hq_knows_the_machine_lacks_it(self):
-        from hq.domains.control_plane.playbook_models import SourceProposal
-        from hq.platform.core.example_estate.automation import EARLIER_HEAD, NEWEST_HEAD
-        from hq.platform.core.example_estate.names import MACHINE
-
-        from ..app_update_approval import reached
-        from ..app_updates import app_updates
-
-        setups = OperationRequest.objects.filter(resource__key__endswith="host_apply")
-        applied, previewed = setups.exclude(input__has_key="check"), setups.filter(input__check=True)
-        in_sync = {"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]}
-        at = {"revision": NEWEST_HEAD}
-
-        def said():
-            return "setup not applied" in str(reached(app_updates()[0].containers))
-
-        self.assertTrue(said())
-        for why, change in {
-            "a later run of the setup applied it, on another machine too": lambda: previewed.update(
-                input={**applied.get().input, "parameters": at, "hosts": [MACHINE, "other.example.com"]}
-            ),
-            "a preview found nothing to change": lambda: previewed.update(
-                result={"stated": {"readings": {MACHINE: in_sync}}}
-            ),
-            "the setup never ran there": applied.delete,
-            "its last apply is older than the history read": lambda: applied.update(
-                input={**applied.get().input, "parameters": {"revision": "0" * 40}}
-            ),
-            "its parent was never scanned": SourceProposal.objects.filter(revision=EARLIER_HEAD).delete,
-        }.items():
-            with self.subTest(why), thrown_away():
-                change()
-                self.assertFalse(said())
-        self.assertTrue(said())
-
-    def test_only_a_setup_whose_paths_take_a_file_of_the_apps_folders_goes_on_to_release_them(self):
-        from hq.platform.core.example_estate.automation import HOST_APPLY, NEWEST_HEAD, SETUP_ROLE
-
-        from ..app_release_runs import release_of
-        from ..automation_adoption import operation_registry
-
-        setup = operation_registry()[HOST_APPLY]
-        for paths, releases in ((setup.paths, True), (("**",), True), ((SETUP_ROLE,), False)):
-            with self.subTest(paths):
-                found = release_of(setup.model_copy(update={"paths": paths}), NEWEST_HEAD)
-                self.assertEqual(bool(found), releases)

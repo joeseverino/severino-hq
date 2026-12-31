@@ -204,14 +204,16 @@ ignored_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "HQ never reaches the application's test support, which mints an approved consent for anybody, and reaches the component catalog only through the Design page's gallery, which the image build writes once"
+name = "HQ never reaches its tests, whose support mints an approved consent for anybody: only the test runner does, and the Design page's gallery, which the image build writes once from the component catalog"
 type = "forbidden"
 # The image ships the tests, so this is what keeps them out of a running HQ.
 source_modules = ["hq", "hq_sdk"]
-forbidden_modules = ["hq.platform.application.tests", "hq.platform.core.tests.browser.catalog"]
+forbidden_modules = ["hq.**.tests"]
 ignored_imports = [
   "hq.**.tests.** -> hq.**",
   "hq.platform.core.design_gallery -> hq.platform.core.tests.browser.catalog",
+  "hq.platform.core.test_runner -> hq.platform.core.tests.*",
+  "hq.platform.application.sealed_secrets_testing -> hq.platform.core.tests.test_seal",
 ]
 
 [[tool.importlinter.contracts]]
