@@ -241,9 +241,10 @@ host's typed `hq_sdk`, with django-stubs pointed at
 `hq.config.settings_typecheck`, the host's settings with that package
 installed.
 
-In CI, the Check extensions job runs it on every package at the pinned commit
-and on the example (`tools/pipeline/check-extensions.sh`), against the pull
-request's own host.
+In CI, the Check extensions job runs it on the example and on every package at
+the pinned commit (`tools/pipeline/check-extensions.sh`), against the pull
+request's own host. It leaves a pinned package's tests and page walk to the
+composed suite.
 
 ### Renaming a capability
 
@@ -331,7 +332,7 @@ the host changes with it. That pull request opens in one of two ways.
 
    | CI's job | Does |
    | --- | --- |
-   | Check extensions | fetches the commit (`tools/pipeline/pinned_extensions.py`), runs `check-plugin.sh` on each package, scans its whole history for secrets, and audits each lock where the pin moved |
+   | Check extensions | fetches the commit (`tools/pipeline/pinned_extensions.py`), runs `check-plugin.sh --composed` on each package, scans its whole history for secrets, and audits each lock where the pin moved |
    | Production image | builds each wheel from it in a container without credentials, writes the lock, installs the wheels by their digests onto the host image, then runs Django's checks and the whole suite in the assembled image, boots it and scans it |
    | Sign | once both passed, signs the composition, and the host and worker images it is built on, as this pull request's. It alone holds the signing identity, and it runs no extension code |
 
@@ -347,8 +348,8 @@ pins the commit that targets it. Another open pull request keeps its own pin
 and still composes. To go back to an earlier set, revert the commit that moved
 the pin.
 
-An extension's checks prove it on its own; the composed suite proves the set is
-one application. Duplicate routes or capabilities, missing host-owned runtime
+An extension's check holds its source, types and wheel; the composed suite runs
+its tests and proves the set is one application. Duplicate routes or capabilities, missing host-owned runtime
 dependencies, migration conflicts and tests that assume no sibling exists fail
 before publication. The Extensions job also runs the check on
 `examples/extension`, a synthetic package of the host's own, whose output the

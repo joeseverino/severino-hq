@@ -151,7 +151,6 @@ class _Page(HTMLParser):
         self._open: list[tuple[str, bool]] = []
         self.unwrapped_tables = 0
         # Whether it names the pages it opens from.
-        self.trail = False
         # Each element that writes a style the policy refuses.
         self.styled: list[str] = []
         # Each stop for the keyboard that no reader sees.
@@ -175,7 +174,6 @@ class _Page(HTMLParser):
             self._templates.append("shadowrootmode" in attrs)
         if any(self._templates):
             return
-        self.trail |= "page-trail" in classes
         if tag == "style":
             self.styled.append("<style>")
         elif "style" in attrs:

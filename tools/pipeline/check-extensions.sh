@@ -33,15 +33,16 @@ python3 -m tools.pipeline.pinned_extensions list >"$pinned"
 # check N LOG SOURCE PACKAGE: the Nth extension's verdict goes to result-N, so
 # the counts keep the list's order whichever finishes first.
 check() {
-  local work="$scratch/check-$1" result=failed repository=""
-  [ "$1" = example ] || repository=${EXTENSIONS_REPOSITORY:?}
+  local work="$scratch/check-$1" result=failed repository="" part=""
+  # The production image runs the pinned extensions' tests, and holds no example.
+  [ "$1" = example ] || { repository=${EXTENSIONS_REPOSITORY:?}; part=--composed; }
   cp -a "$3" "$work"
   chmod -R a+rwX "$work"
   docker run --rm --network bridge --user 10001:10001 \
     --env HOME=/tmp --env UV_PYTHON_DOWNLOADS=never --env PLUGIN_REPOSITORY="$repository" \
     --volume "$host:/host" --volume "$work:/src" \
     --entrypoint sh "$installer" \
-    /host/tools/pipeline/check-plugin.sh --plugin-root "/src/$4" \
+    /host/tools/pipeline/check-plugin.sh --plugin-root "/src/$4" ${part:+"$part"} \
     >"$2" 2>&1 && result=passed
   echo "$result" >"$scratch/result-$1"
 }
