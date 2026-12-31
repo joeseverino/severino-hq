@@ -2831,17 +2831,6 @@
               "previous.commit",
               "previous.short",
               "previous.url",
-              "history",
-              "history.commit",
-              "history.short",
-              "history.url",
-              "history.went_live_at",
-              "history.measurements",
-              "history.measurements.measure",
-              "history.measurements.subject",
-              "history.measurements.value",
-              "history.measurements.unit",
-              "history.measurements.testbed",
               "*"
             ],
             "type": "string"
@@ -18915,67 +18904,6 @@
         "description": "Only the records whose text holds this, ignoring case; absent, every record.",
         "type": "string"
       },
-      "HistoryRecord": {
-        "additionalProperties": false,
-        "description": "One release production ran, as HQ read itself once it went live.",
-        "properties": {
-          "commit": {
-            "$ref": "#/components/schemas/ReleaseLink/properties/commit"
-          },
-          "measurements": {
-            "description": "Each figure of it whole, every page summed.",
-            "items": {
-              "$ref": "#/components/schemas/MeasurementRecord"
-            },
-            "type": "array"
-          },
-          "short": {
-            "$ref": "#/components/schemas/ReleaseLink/properties/short"
-          },
-          "url": {
-            "$ref": "#/components/schemas/ReleaseLink/properties/url"
-          },
-          "went_live_at": {
-            "description": "When it went live, or a commit the Mac measured was made; an ISO 8601 date-time.",
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "commit",
-          "short",
-          "url",
-          "went_live_at",
-          "measurements"
-        ],
-        "type": "object"
-      },
-      "HistoryRecordPartial": {
-        "additionalProperties": false,
-        "description": "One release production ran, as HQ read itself once it went live.",
-        "properties": {
-          "commit": {
-            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/commit"
-          },
-          "measurements": {
-            "description": "Each figure of it whole, every page summed.",
-            "items": {
-              "$ref": "#/components/schemas/MeasurementRecordPartial"
-            },
-            "type": "array"
-          },
-          "short": {
-            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/short"
-          },
-          "url": {
-            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/url"
-          },
-          "went_live_at": {
-            "$ref": "#/components/schemas/HistoryRecord/properties/went_live_at"
-          }
-        },
-        "type": "object"
-      },
       "Holder": {
         "description": "The repository of the app's Compose files, as owner/name.",
         "maxLength": 140,
@@ -31878,13 +31806,6 @@
             },
             "type": "array"
           },
-          "history": {
-            "description": "The 100 releases production ran last, or around an older one, whose readings HQ kept, newest first.",
-            "items": {
-              "$ref": "#/components/schemas/HistoryRecord"
-            },
-            "type": "array"
-          },
           "image": {
             "$ref": "#/components/schemas/ReleaseItem/properties/image"
           },
@@ -31981,8 +31902,7 @@
           "extensions",
           "pages",
           "pages_unread",
-          "previous",
-          "history"
+          "previous"
         ],
         "type": "object"
       },
@@ -32022,13 +31942,6 @@
             "description": "Each figure of it whole, every page summed; empty where nothing was kept.",
             "items": {
               "$ref": "#/components/schemas/FigureRecordPartial"
-            },
-            "type": "array"
-          },
-          "history": {
-            "description": "The 100 releases production ran last, or around an older one, whose readings HQ kept, newest first.",
-            "items": {
-              "$ref": "#/components/schemas/HistoryRecordPartial"
             },
             "type": "array"
           },
