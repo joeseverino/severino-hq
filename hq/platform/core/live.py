@@ -40,6 +40,7 @@ from django.apps import apps
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
 from django.views.decorators.http import require_GET
 
+from hq.platform.core.answering import ANSWERING
 lazy from hq.platform.application.derived_inputs import reads
 lazy from hq.platform.core import speculation
 
@@ -83,6 +84,7 @@ class _Hub:
         self._waiting: dict[asyncio.Event, asyncio.AbstractEventLoop] = {}
         self._open: Counter[Any] = Counter()
         self._hearing: list[Callable[[frozenset[str]], None]] = []
+        ANSWERING.at_end(self._wake)
 
     def hear(self, heard: Callable[[frozenset[str]], None]) -> None:
         """Call ``heard`` with the tables of each change, on the keeper's thread, after the pages are told."""
@@ -111,6 +113,10 @@ class _Hub:
         with self._lock:
             self._seq += 1
             self._kept.append((self._seq, names))
+        self._wake()
+
+    def _wake(self) -> None:
+        with self._lock:
             waiting = list(self._waiting.items())
         for event, loop in waiting:
             with contextlib.suppress(RuntimeError):  # a loop that has closed has no stream left
@@ -186,7 +192,7 @@ async def _pulses(seen: str) -> AsyncIterator[str]:
             seen, changed = HUB.since(seen)
             yield said(seen, changed)
             left = ends - loop.time()
-            if left <= 0:
+            if left <= 0 or ANSWERING.ended:
                 return
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(min(BEAT, left)):

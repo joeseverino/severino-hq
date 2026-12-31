@@ -13,12 +13,12 @@ import os
 import socket
 import sys
 
-from uvicorn import Config, Server
+from uvicorn import Config
 from uvicorn.config import LOGGING_CONFIG
 from uvicorn.supervisors import ChangeReload
 
 from hq.config.networks import is_loopback
-from hq.config.serve import GRACEFUL_SHUTDOWN_SECONDS
+from hq.config.serve import GRACEFUL_SHUTDOWN_SECONDS, Web
 
 APPLICATION = "hq.config.dev_asgi:migrated_application"
 LOOPBACK = ("127.0.0.1", "::1")
@@ -85,7 +85,7 @@ def main() -> None:
     addresses = " and ".join(f"http://{host}:{port}" for host in hosts)
     print(f"Serving on {addresses}. Ctrl-C stops it.", file=sys.stderr, flush=True)
 
-    server = Server(config)
+    server = Web(config)
     # Ctrl-C ends the server as uvicorn's own command does, without a traceback.
     with contextlib.suppress(KeyboardInterrupt):
         if config.should_reload:

@@ -13,7 +13,8 @@ import uvicorn
 from django.test import SimpleTestCase
 
 from hq.config import serve
-from hq.platform.core import unix_server
+from hq.platform.core import live, unix_server
+from hq.platform.core.answering import ANSWERING
 from hq.platform.core.unix_server import SocketRefused, private_listener
 from hq_bridge import protocol
 from hq_bridge.protocol import peer_uid
@@ -165,14 +166,14 @@ class ServingTests(SimpleTestCase):
             self.assertFalse(self.path.exists())
 
     def test_a_web_started_beside_another_takes_its_socket_only_once_it_answers_for_hq(self):
-        self.addCleanup(unix_server.ANSWERING.begin)
+        self.addCleanup(ANSWERING.begin)
         with served(hello, self.path):
             for answers, status in ((False, 200), (True, 201)):
-                unix_server.ANSWERING.wait()
+                ANSWERING.wait()
                 with self.subTest(answers=answers), served(another, self.path):
                     self.assertEqual(post(self.path, "/")[0], 200)
                     if answers:
-                        unix_server.ANSWERING.begin()
+                        ANSWERING.begin()
                     self.assertEqual(post(self.path, "/")[0], status)
                 self.assertEqual(list(self.directory.iterdir()), [] if answers else [self.path])
 
@@ -193,6 +194,16 @@ class ServingTests(SimpleTestCase):
             self.fail("served on a directory another account can enter")
 
 
+async def streaming(scope, receive, send):
+    if scope["type"] == "lifespan":
+        await answering(scope, receive, send)
+        return
+    await send({"type": "http.response.start", "status": 200, "headers": []})
+    async for said in live._pulses(""):
+        await send({"type": "http.response.body", "body": said.encode(), "more_body": True})
+    await send({"type": "http.response.body", "body": b""})
+
+
 async def answering(scope, receive, send):
     if scope["type"] == "lifespan":
         while (await receive())["type"] != "lifespan.shutdown":
@@ -204,21 +215,21 @@ async def answering(scope, receive, send):
 
 
 class ImageServerTests(SimpleTestCase):
-    """The image's server takes its listener only from root, and says so once it answers for HQ."""
+    """The image's server takes its listener only from root, and says so once
+    it answers for HQ; as it stops, it ends the streams it holds open."""
 
-    def test_a_listener_from_any_account_but_root_is_refused_unheard_and_roots_is_served(self):
-        self.addCleanup(unix_server.ANSWERING.begin)
-        directory = self.enterContext(socket_directory())
-        handoff = directory / "listener.sock"
+    def setUp(self):
+        self.directory = self.enterContext(socket_directory())
         for patched in (
             patch.object(uvicorn.Config, "configure_logging"),
             patch.object(serve, "LISTENS_AT", ("127.0.0.1", 0)),
-            patch.object(serve, "PROBE_SOCKET", str(directory / "ready.sock")),
-            patch.object(serve, "HANDED_BY", os.geteuid() + 1),
+            patch.object(serve, "PROBE_SOCKET", str(self.directory / "ready.sock")),
         ):
             self.enterContext(patched)
-        listener = self.enterContext(socket.create_server(("127.0.0.1", 0)))
-        server = serve.Server(serve.config(answering), handoff=str(handoff))
+
+    def run_until_stopped(self, server):
+        """``server`` on a thread of its own, started; the thread, which ends as the server does."""
+
         started = threading.Event()
         startup = server.startup
 
@@ -234,6 +245,32 @@ class ImageServerTests(SimpleTestCase):
         self.addCleanup(thread.join, 30)
         self.addCleanup(setattr, server, "should_exit", True)
         self.assertTrue(started.wait(30), "the server never started")
+        return thread
+
+    def test_a_stream_open_as_it_stops_ends_whole(self):
+        self.addCleanup(setattr, ANSWERING, "ended", False)
+        self.enterContext(patch.object(serve, "LAME_DUCK_SECONDS", 0))
+        server = serve.Server(serve.config(streaming))
+        thread = self.run_until_stopped(server)
+        (address,) = (
+            sock.getsockname() for each in server.servers for sock in each.sockets if sock.family == socket.AF_INET
+        )
+        with contextlib.closing(http.client.HTTPConnection(*address, timeout=30)) as caller:
+            caller.request("GET", "/")
+            response = caller.getresponse()
+            response.readline()
+            with self.assertNoLogs("uvicorn.error", "ERROR"):
+                server.should_exit = True
+                response.read()  # IncompleteRead for one cut short
+                thread.join(30)
+
+    def test_a_listener_from_any_account_but_root_is_refused_unheard_and_roots_is_served(self):
+        self.addCleanup(ANSWERING.begin)
+        self.enterContext(patch.object(serve, "HANDED_BY", os.geteuid() + 1))
+        handoff = self.directory / "listener.sock"
+        listener = self.enterContext(socket.create_server(("127.0.0.1", 0)))
+        server = serve.Server(serve.config(answering), handoff=str(handoff))
+        self.run_until_stopped(server)
 
         with (
             self.assertLogs("severino.serve", "WARNING") as logs,
@@ -250,7 +287,7 @@ class ImageServerTests(SimpleTestCase):
         self.assertFalse([sock for each in server.servers for sock in each.sockets if sock.family == socket.AF_INET])
 
         answered = []
-        unix_server.ANSWERING.then(lambda: answered.append(True))
+        ANSWERING.then(lambda: answered.append(True))
         with (
             patch.object(serve, "HANDED_BY", os.geteuid()),
             socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sender,
