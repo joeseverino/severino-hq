@@ -95,9 +95,13 @@ jobs:
         # Each is the verified manifest byte for byte, under its commit, by which
         # a deploy finds the composition. Publish (publish.yml) moves `latest`.
         if: github.ref == 'refs/heads/main'
-        env: *images
+        env:
+          RUNNER_IMAGE: ${{ steps.proven.outputs.runner }}
+          HOST_IMAGE: ${{ steps.proven.outputs.digest }}
+          IMAGE: ${{ steps.proven.outputs.composition }}
+          PROVED: ${{ steps.proven.outputs.proved }}
         run: |
           set -euo pipefail
           tools/pipeline/docker-image.sh promote "$IMAGE" "${IMAGE%@*}:$GITHUB_SHA"
           tools/pipeline/docker-image.sh promote "$HOST_IMAGE" "${HOST_IMAGE%@*}:$GITHUB_SHA"
-          echo "Signed \`$HOST_IMAGE\` and \`$IMAGE\`." >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "Signed the images $PROVED tested:" "" "- $IMAGE" "- $HOST_IMAGE" "- $RUNNER_IMAGE" >> "$GITHUB_STEP_SUMMARY"

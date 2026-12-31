@@ -31,8 +31,8 @@ lazy from . import cadence, page_reads, tailnet
 lazy from .connections.catalog import connection_catalog
 lazy from .connections.credential_findings import MISSING_PERMISSIONS, MISSING_PERMISSIONS_TITLE
 lazy from .connections.credential_sight import standing as reading_standing
+lazy from .connections.guides import docs_url, setups
 lazy from .connections.security import current, estate_readings, ingress_kinds, tailnet_policy_reading
-lazy from .connections.setup import docs_url, setups
 lazy from .facts import stored_snapshots
 lazy from .github_estate import REPOSITORY_KIND
 lazy from .hq_context.release_part import repository

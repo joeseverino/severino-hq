@@ -7,7 +7,7 @@ from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
 from hq.platform.application.agent_devices import placement_socket
-from hq.platform.application.connections.setup import docs_url
+from hq.platform.application.connections.guides import docs_url
 from hq.platform.application.findings.steps import ByHand
 from hq.platform.application.page_body import Empty, Section
 from hq.platform.application.page_reads import Remedy

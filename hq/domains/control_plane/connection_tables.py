@@ -10,8 +10,8 @@ from django.template import Context
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.asks import read_ask
 from hq.platform.application.connections.contracts import kept
+from hq.platform.application.connections.guides import ProviderSetup, documentation
 from hq.platform.application.connections.lifecycle import Lifecycle
-from hq.platform.application.connections.setup import ProviderSetup, documentation
 from hq.platform.application.display_words import Code, Quoted
 from hq.platform.application.entity_links import connection_anchor, declared_link, entity_link
 from hq.platform.application.freshness import reading_age

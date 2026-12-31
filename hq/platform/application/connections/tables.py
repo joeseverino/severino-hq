@@ -13,7 +13,7 @@ from ..pages import PageAction
 from ..pieces import Partial
 from ..security_checks import guide
 from ..tables import Cell, DataTable, Fact, Field, Piece, Row
-from .setup import docs_url
+from .guides import docs_url
 
 
 def addresses(label: str, found: Any, side: str, *, known: bool) -> DataTable:

@@ -23,7 +23,7 @@ lazy from . import automation_runs, capabilities, capability_policy
 lazy from .asks import ASK
 lazy from .command_routes import command_reach, command_url
 lazy from .connections.catalog import permissions_missing
-lazy from .connections.setup import documentation
+lazy from .connections.guides import documentation
 lazy from .integration_specs import TARGET
 lazy from .private_fields import StandIn
 

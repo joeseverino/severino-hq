@@ -6,7 +6,7 @@ from typing import Any
 
 from hq.domains.control_plane.provider_adapters.pocket_id import in_words
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, Admission, AgentStanding, DeviceRow, Streams
-from hq.platform.application.connections.setup import docs_url
+from hq.platform.application.connections.guides import docs_url
 from hq.platform.application.doors import interface_label
 from hq.platform.application.labels import Listed, capfirst, system_name
 from hq.platform.application.moments import when

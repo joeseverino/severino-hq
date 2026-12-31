@@ -9,7 +9,7 @@ from hq.platform.core.management.derived import DerivedFileCommand
 lazy from hq.domains.control_plane.provider_adapters import ADMITTED, CONNECTIONS, OBSERVATIONS, admitted
 lazy from hq.domains.control_plane.providers import PROVIDERS, provider_reads
 lazy from hq.domains.control_plane.works_with import WorksWith
-lazy from hq.platform.application.connections.setup import reference_markdown, setups
+lazy from hq.platform.application.connections.guides import reference_markdown, setups
 lazy from hq.platform.application.labels import capfirst
 lazy from hq.platform.application.switched_on import EVERY
 

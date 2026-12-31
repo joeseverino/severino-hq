@@ -25,7 +25,7 @@ Nothing is built on the host or read there from a checkout.
 | **Sign** (`compose.yml`) | CI and Deploy, as a job of each | signs the release's three images. On `main` it also attests each one's SBOM, and tags the two a host may deploy with the commit |
 | **Scan and caches** (`main.yml`) | a merge to `main` | scans the code a pull request's scan is compared with, and saves the caches its jobs restore |
 | **Demo** (`demo.yml`) | a merge to `main`, and once a week | publishes the example homelab to GitHub Pages |
-| **HQ Edge** (`hq-edge.yml`) | a merge to `main` that changes controller code | releases [the receiver](Caddy.md#installing-the-receiver) when its version moved |
+| **HQ Edge** (`hq-edge.yml`) | a merge to `main` that moves the receiver's version | releases [the receiver](Caddy.md#installing-the-receiver) |
 | **Publish** (`publish.yml`) | a person | [offers a version to other people](#publishing-a-version) |
 
 Only a merge to `main` makes a release. A merge in the extensions' repository

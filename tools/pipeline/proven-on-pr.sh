@@ -2,11 +2,12 @@
 # The images the pull request a commit on main merged already proved.
 #   tools/pipeline/proven-on-pr.sh [COMMIT] >> "$GITHUB_OUTPUT"
 # COMMIT is the pushed commit, GITHUB_SHA by default. Prints `digest=`,
-# `runner=` and `composition=` when Ready passed in the merged pull request's
-# last CI run (it needs every gate of that run) and its host image, the
-# automation worker's image and its composition were each signed by that run,
-# at a merge commit whose tree is this one. The tree pins the extensions'
-# commit (composition/extensions.json), so the composition of a tree is one.
+# `runner=`, `composition=` and `proved=` (a link to that run) when Ready passed
+# in the merged pull request's last CI run (it needs every gate of that run) and
+# its host image, the automation worker's image and its composition were each
+# signed by that run, at a merge commit whose tree is this one. The tree pins the
+# extensions' commit (composition/extensions.json), so the composition of a tree
+# is one.
 # Otherwise it prints nothing, says why and fails. A squash merge of a branch
 # that was current with main is that tree; anything else, a main that moved
 # underneath it included, is not.
@@ -75,3 +76,4 @@ prove "ghcr.io/$repo/composition:pr-$head" composition
 echo "digest=$image"
 echo "runner=$runner"
 echo "composition=$pinned"
+echo "proved=[#$pr]($GITHUB_SERVER_URL/$repo/actions/runs/$id)"

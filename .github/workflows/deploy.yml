@@ -3,32 +3,8 @@ name: Deploy
 run-name: ${{ github.event_name == 'workflow_dispatch' && format('Deploy {0} to production', inputs.commit || 'main') || '' }}
 
 # Production, and nothing else. Started by a merge to main, or by a person, to
-# redeploy or roll back: choose "Run workflow" and give it the commit.
-#
-#   Sign                signs the images the merged pull request built and
-#                       tested, or fails where none proved this commit's tree
-#                       (compose.yml). A commit deployed again has its signed
-#                       images already
-#   Find the image      finds the signed image for the commit, and records a
-#                       deployment of that commit to the production environment
-#   Rehearse            on the self-hosted runner, before anyone is asked: the
-#                       installed hq-host starts the image on a copy of
-#                       production's data, and the run's page says what it
-#                       found. A failed one still asks
-#   Approve             waits for a person. A newer release takes its place in
-#                       the wait
-#   Deploy              on the self-hosted runner, once approved: hands the
-#                       image to root's hq-host, which verifies its signature,
-#                       refuses one that drops an extension, recreates, waits
-#                       for health, rolls back if it fails
-#   Record the outcome  sets the deployment's status to the outcome
-#                       deploy/outcomes.json declares for the deploy's exit:
-#                       live, refused, not deployed, a rollback that failed,
-#                       interrupted after hq-host began, or not approved
-#   Events Worker       once a release is live, deploys the inbound-events
-#                       Worker from the commit production runs, so the Worker
-#                       never serves routes production lacks and a rollback
-#                       takes it back
+# redeploy or roll back: choose "Run workflow" and give it the commit. The jobs
+# below are its steps, in order (docs/Deployment.md, "The pipeline").
 #
 # The deployment is GitHub's own record of where a commit stands: on the
 # commit, the merged pull request and the environment's page. It is created
@@ -114,7 +90,7 @@ jobs:
           tag="ghcr.io/${GITHUB_REPOSITORY}/composition:${commit}"
           if ! digest=$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}' 2>/dev/null) \
              || [ -z "$digest" ]; then
-            echo "::error title=Never composed::No signed image of HQ is named for ${commit:0:12}. Re-run all jobs of the Deploy run its merge started."
+            echo "::error title=Not signed::No signed image of HQ is named for ${commit:0:12}. The Sign job of the Deploy run its merge started says why."
             exit 1
           fi
           echo "image=${tag%:*}@$digest" >> "$GITHUB_OUTPUT"
@@ -162,7 +138,7 @@ jobs:
               auto_merge: false, required_contexts: [], payload: {image: $image},
               description: $standing.description}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)"
-          # Said before anything else can fail, so Report always ends what this began.
+          # Said before anything else can fail, so Record the outcome always ends what this began.
           echo "deployment=$deployment" >> "$GITHUB_OUTPUT"
           jq -n --arg log "$RUN_URL" --argjson standing "$awaiting" '$standing + {log_url: $log}' \
             | gh api "repos/$GITHUB_REPOSITORY/deployments/$deployment/statuses" --input - --silent
@@ -199,9 +175,8 @@ jobs:
       packages: read
     steps:
       - name: Rehearse the image on a copy of production's data
-        # Its summary is for whoever is asked to approve: what each check
-        # found, as hq-host prints it. One refused before it rehearsed says why
-        # in this log.
+        # Its summary is for whoever is asked to approve. What each check found
+        # is in this log, as is why one was refused before it rehearsed.
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REGISTRY_USER: ${{ github.actor }}
@@ -217,16 +192,14 @@ jobs:
             else
               echo "**Did not pass on a copy of production's data.** Approving rehearses it again, and a check that still fails stops the deploy with production as it was."
             fi
-            echo
-            # Indented, which Markdown shows as it is.
-            sed -n '/^Rehearsal: /s/ /\n/gp; /^Failed: /p' "$RUNNER_TEMP/verdict" | sed 's/^/    /'
+            sed -n 's/^Failed: /\nFailed: /p' "$RUNNER_TEMP/verdict"
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
   approve:
     name: Approve
     needs: [resolve, rehearse]
-    # Resolve's success, never one of its outputs, which a failed one leaves too:
+    # Find the image's success, never one of its outputs, which a failed one leaves too:
     # nobody is asked to approve a release with no deployment to move.
     if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     # The approval, apart from the deploy it allows. One release waits at a
@@ -236,7 +209,7 @@ jobs:
     # a wait changes nothing on the host. The Deploy job can still be
     # cancelled: pending in its group behind a newer one, before it begins; by
     # a person cancelling the run or its own timeout, once hq-host is running.
-    # A lost runner fails it. Report tells these apart by whether the deploy
+    # A lost runner fails it. Record the outcome tells these apart by whether the deploy
     # step began.
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -288,7 +261,7 @@ jobs:
       # for that job once the run is approved. It signs as this workflow, whose
       # signature root takes on no image.
       id-token: write
-    # Kept when the step fails, so Report can say whether the release stands.
+    # Kept when the step fails, so Record the outcome can say whether the release stands.
     outputs:
       status: ${{ steps.deploy.outputs.status }}
     steps:
@@ -311,10 +284,10 @@ jobs:
         # to a directory of this deploy's alone and removes it after. GitHub's
         # answer goes the same way, whole, stated for this image alone. One
         # that did not come leaves its line empty, so root answers for it and
-        # Report has a status to read.
+        # Record the outcome has a status to read.
         #
         # hq-host's exit status is the deploy's outcome, as deploy/outcomes.json
-        # declares each; Report reads it there. The step fails on any but live.
+        # declares each; Record the outcome reads it there. The step fails on any but live.
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REGISTRY_USER: ${{ github.actor }}
@@ -493,4 +466,4 @@ jobs:
             exit 0
           fi
           mise run worker:deploy --if-changed
-          echo "Cloudflare serves the Worker of the commit production runs, deployed now or by an earlier release with the same Worker files." >> "$GITHUB_STEP_SUMMARY"
+          echo "Cloudflare serves the Worker this release holds." >> "$GITHUB_STEP_SUMMARY"
