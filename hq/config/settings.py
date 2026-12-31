@@ -691,7 +691,7 @@ SEVERINO_SEAL_PUBLIC_KEY = env_secret("SEVERINO_SEAL_PUBLIC_KEY")
 #     people. `hq-host` refuses a public address in either setting.
 SEVERINO_MCP_ALLOWED_NETWORKS = env_list("SEVERINO_MCP_ALLOWED_NETWORKS", default=NETWORKS_LET_IN)
 SEVERINO_MCP_ALLOWED_ORIGINS = env_list("SEVERINO_MCP_ALLOWED_ORIGINS")
-# How much one agent may ask, on /mcp/ and the machine API alike
+# How much one agent may ask, on /api/mcp/ and the machine API alike
 # (application.agent_limits): calls at once, its own and every agent's
 # together, and a rate with the burst it may spend at once. An agent past one
 # is answered "later" and nothing it asked runs.

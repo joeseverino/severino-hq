@@ -90,7 +90,7 @@ slotted(
         from Python) says the state in sentence case (`labels.capfirst`), whatever its source wrote:
         Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
         `Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
-        `TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. A state
+        `TonedChoices`): any other words are drawn in their tone, never a pill. A state
         is drawn only in the tone of the words it leads with: words from data carry theirs, a `Phrase` or a
         `Toned` member (`{% status sight.said %}`). `tone=` is written only as one value with the words:
         a quoted tone beside quoted words (`{% status "Problem" tone="attention" %}`), or the tone of the

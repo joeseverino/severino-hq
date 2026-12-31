@@ -412,18 +412,8 @@ show: on the visit that derives, and on the next, which derives nothing and
 sends no statement twice. A repeat is a statement sent again by its text
 before its parameters (`page_costs.repeats`), as the release record counts it.
 
-The first request after a change derives what it needs and stores it, about
-five statements per derivation on top of the reads. One change of a record
-costs five derivations in all, whichever pages ask first: Notifications, the
-catalog, the relation graph, the topology and the findings.
-
-`test_page_budgets.py` pins both: each page's queries at two sizes, and the
-derivations a change costs.
-
-What a stored page still costs is its own reads and its template: the findings
-page renders 700 KB, and the forms that offer every expense as an option (new
-receipt, new documentation, new content) render 4,000 `<option>` elements.
-Those are changes to the page, not to a derivation.
+The first request after a change derives what it needs and stores it, and
+every page after it reads that answer.
 
 ### A part of a page
 
@@ -539,8 +529,8 @@ so that read moves with the record's table, which the derivation declares
 
 **A write that changes nothing it says leaves it stored.** A read set may name
 a `compared` derivation in place of the tables it reads, and that answer, not
-those tables, keys the reader: early cutoff, as Salsa backdates a query whose
-value did not change. A heartbeat, a read asked and a look at what is open
+those tables, keys the reader. While that answer stays the same, the reader is not derived
+again. A heartbeat, a read asked and a look at what is open
 each write every minute or so, while what a finding says of them (a worker
 overdue, a run asked, when an item was first seen) changes far less often, so
 the findings and everything composed from them name those three
@@ -741,7 +731,8 @@ those it was served while refreshed, as `refreshing`: ten at most
 |---|---|
 | Where it runs | for the life of the web application (the ASGI lifespan), never inside the writing transaction |
 | A rolled-back write | says nothing: its revisions never moved |
-| A writer in another process (`manage.py hq_call`, the `sqlite3` shell) | heard as one in this process is || A checkpoint that truncates the log, or a last close that deletes it | the log is watched by its name in its directory, so the next commit still wakes the thread |
+| A writer in another process (`manage.py hq_call`, the `sqlite3` shell) | heard as one in this process is |
+| A checkpoint that truncates the log, or a last close that deletes it | the log is watched by its name in its directory, so the next commit still wakes the thread |
 | Nothing written and nothing due | the thread sleeps, with no timer |
 | Writes that land together | one pass, which starts once none has landed for 50 ms and no later than 0.5 s after the first |
 | Writes during a pass | answered by one more |
@@ -985,7 +976,7 @@ silent past that channel's cadence.
 
 The controller's connection providers carry their credential model beside the
 providers, so reach a sweep reports is never mistaken for permission. The
-The credential and security checks are a query-free projection over the authorized
+credential and security checks are a query-free projection over the authorized
 catalog and the current request. They do not claim to attest the router and
 firewall the process cannot observe.
 
@@ -1622,13 +1613,7 @@ is what lets it reach the bridge socket.
 
 The binary reaches HQ through the bridge: the contract's actions as HTTP on a
 Unix socket HQ's running process serves (`SEVERINO_BRIDGE_SOCKET`). Django is
-already started, so a call costs the work it asks for. With the real Django
-side on a development machine, a call takes about a millisecond, and an idle
-applying pass of ten calls about 40 ms.
-
-`go test -bench BridgeCall ./runtime` and the pass in
-`hq/domains/control_plane/tests/test_bridge_live.py` reproduce it. A budget in
-each fails if a call comes to cost a process again.
+already started, so a call costs the work it asks for.
 
 Each pass ends with one line in its unit's journal, `event=host.controller.pass`:
 why it ran (`pass-due`'s reason, or the grant whose token is due) and what each
@@ -1667,11 +1652,6 @@ they took together, and the slowest kind with its own milliseconds.
   refusal is an RFC 9457 problem the controller reports as a `BridgeError`. A
   call the controller gave up on may still finish in HQ; a claim never received
   expires with its lease.
-- **Held to the contract.** Every payload is validated against its operation's
-  schema (`bridge_contract.Operation.violation`, JSON Schema 2020-12) before an
-  action sees it, so an action coerces nothing. A report with one departing
-  member is refused whole with 422 and the JSON Pointer of that member, naming
-  the member and keyword, never the value.
 - **A refusal is kept until the call is accepted.** A refused call runs nothing
   of its action, so the bridge keeps it apart, in one `RefusedReport` row per
   action and controller (`hq/platform/application/refused_reports.py`). The
@@ -2177,18 +2157,26 @@ A request that would apply a head is held in that head's workflow, whichever
 command asks (`Change.flow`): the preview's apply, or a run of the playbook at
 that revision. Once one of them runs, or a person's own run there does, the
 head needs none (`SequenceSpec.needs`), and each other request is settled
-stale (`approvals.overtake`). Its security properties: HQ asks by itself
-only for previews, of heads people it knows merged; an apply is a person's press, or an agent's held for one,
-and it runs only the playbook that was previewed, and after it only the release
-that press named; what HQ's worker runs is the playbook as adopted, its hosts,
-privilege and inputs included, whatever the head changes, so a change to it runs
-nowhere before an adoption, and no adoption is made but by a person; the person
-who approves an apply that adopts holds both capabilities, applying and
-adopting, and one who lacks the second is refused, never given a narrower
-approval; what is adopted is the catalog whose digest that person was shown; the
-revision a
-preview names is judged on the host, by whatever the playbook runs there, so a
-playbook that previews each head must refuse there a commit it does not trust.
+stale (`approvals.overtake`).
+
+Its security properties:
+
+- HQ starts a preview by itself only where each move of the branch, since a commit
+  the playbook last ran at, was made or decided by someone it knows who may run
+  the playbook.
+- Only a person's decision applies a head: their press, their approval of an
+  agent's request, or the firewall path they changed or approved in HQ.
+- The press runs the playbook that was previewed, and after it only the release
+  and the Caddy files the press named.
+- What is adopted is the catalog whose digest the person was shown. The person
+  who approves an apply that adopts holds both capabilities, applying and
+  adopting. One who lacks the second is refused, never given a narrower
+  approval.
+- HQ's worker runs the playbook as adopted, its hosts, privilege and inputs
+  included, whatever the head changes. A changed playbook runs nowhere until a
+  person adopts it.
+- A run acts on the revision it names, a preview's too, so the playbook itself
+  must refuse, on the host, a commit it does not trust.
 
 ### Checking a repository of playbooks
 
@@ -2523,14 +2511,14 @@ GitHub's `deployment_status` event, told as it arrives, else the
 repository's reading, which the apply step draws as its parts, each linking
 GitHub's deployments to that environment. An update's card keeps each
 step's newest attempt, failed or not, until a newer one replaces it.
-Every operation of an update is filed under its identity
-(`app_update_approval.update_id`) as HQ
-queues it (`resource_operations.enqueue`): the app, its repository
-and what it moves to, the pin as written or, where it moves no pin, the
-commit that brings it. It reads the same before the merge and after, whoever
-merged it, and an unrelated commit leaves it alone, so the card finds each
-step by it in one indexed query. An asker's own `correlation` is never read
-there, so no run an asker correlates becomes a step. The merge hands on
+Every operation of an update is filed in the update's
+[workflow instance](#workflow-instances) as HQ queues it
+(`resource_operations.enqueue`). What the instance carries names the update:
+its repository, its pull request or branch, and each app with the pin it moves
+to. `opened_in` finds the instance by the pull request or the branch, and
+`merged_in`, once the update merged, by the app and its pin or, for an app that
+moves no pin, by the commit the merge made. So an unrelated commit leaves the
+card alone. The merge hands on
 the playbook's id, its adopted revision and its machines. A run's own page leads back to the workflow
 it is a step of (`run_pages.workflow_for`), one per pull request an apply
 merged (`UpdateState.way`), however many containers it moves. Each step's
@@ -2576,11 +2564,9 @@ and the `sequences` resource's answer for the key an `app_updates` record
 names are that one value. HQ's deploy is another (`deploy_flow.DEPLOYS`),
 and a certificate's renewal a third (`certificate_renewal.RENEWALS`), which
 waits for the window its declaration names (`Read.until`) and is the person's
-to ask for once that opens: each declaration names its subjects by their
-keys, read once for every reader, the read set its page follows while a step
-works, a step's stall (`stalls_after`) and the finding a subject raises while
-it stands at a step (`finds`), on the node the map holds its record on,
-offering the press the step takes. One whose subjects are records draws on its
+to ask for once that opens. A sequence declares its subjects, the reads its
+page follows, when a step has stalled and the finding each step raises
+(`SequenceSpec`, `StepSpec`), which offers the press the step takes. One whose subjects are records draws on its
 record's page, declares the finding a failed step raises where the step names
 none, so a load refuses one that leaves a failure unsaid, and names the reasons
 of the record's own faults its way explains (`explains`): while it stands at a

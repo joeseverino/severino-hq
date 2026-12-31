@@ -1,7 +1,7 @@
 "use strict";
 
-// Asked-for work: one behavior for every "do this now", as docs/Design.md's
-// "Asked-for work is an ask" tells it. A press is a post fragment.js answers
+// Asked-for work: one behavior for every "do this now", as docs/Shared-UI.md
+// tells it (partials/_ask.html). A press is a post fragment.js answers
 // in place, and the server draws the control from what it stores: while the
 // work is live the control is a region the page asks for again as what the
 // work is drawn from changes (`data-fragment-live`). This lands the work once

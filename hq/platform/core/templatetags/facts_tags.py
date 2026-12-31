@@ -96,35 +96,14 @@ FACTS = Part(
 
     `size` sets the values: `small`, an even grid of small centered figures read across, as a
     forecast's hours are, a note under one marked; `regular`, status facts; `large`, the headline
-    figures a page is read for; `lead`, headline figures led by the first, which stands larger and on
-    a row of its own where the band has no room for it beside them, and is one size with the others
-    where it counts nothing; `glance`, the readings beside a
+    figures a page is read for; `lead`, headline figures led by the first of three or four, which is
+    larger, takes a row of its own where the band has no room beside it, and is one size with the
+    others where it counts nothing; `glance`, the readings beside a
     page's title. Under 24rem a band reads as a list, each fact a row of its own, its
     value beside its label; a value holding an identifier stays there only while it fits whole, and
     takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
     row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
-    needs). Headline figures (`large` and `lead`) count their rows on the floor what they hold
-    needs, so each label, value, legend entry and line of parts stands whole: a legend's entry or a
-    line of parts as wide as an identifier, anything else a short figure's. That floor widens only
-    the cell that needs it: where the band would hold one cell to a row on it, a cell that cannot
-    share (a legend, a value wider than half the row) keeps a row of its own, and
-    the others share rows two to a row on a short figure's floor, one left over taking its row
-    whole, so no row is left half empty. Of three or four led by the first, all
-    stand on one line where the band holds the lead at two such floors and each other at one: the
-    lead at those two, or its figure's width where wider, its bar of parts no longer than two, and
-    the others in even shares of what it leaves. Where not, the lead takes a row of its own, its
-    bar across it, and the others share the rows under it in even shares: two share a row where
-    each holds a short figure's floor, a detail wrapping at its words, and take a row each where
-    not; three stand three across where the lead holds a line of readings or a bar of parts. A lead
-    of four with no such drawing stands beside the first figure after it, each half the row, over
-    the other two, so no row holds it alone beside empty room; one whose figure is wider than the
-    room a third leaves takes its row, over the three. Beside
-    the lead each of the others is never narrower than its longest word and wraps its words in
-    its share, so none is pushed to a row alone. A headline's drawing, a run of dots or a line of
-    readings, stands beside its value as any figure's does, a run of dots in two rows at most where
-    one does not hold it, and takes the line under it only where the line does not hold even one dot.
-    Every `large` value is one size, and a figure alone on
-    a row narrower than it wraps at its words.
+    needs).
 
     A domain's overview is a band of facts at `size="lead"`, in its contributor's order. Overview cards fit their available width, placing three domains side by side
     when space permits; empty contributors take no space.

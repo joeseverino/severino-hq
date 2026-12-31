@@ -25,7 +25,7 @@ other credential in the fleet, and HQ only checks them:
 
 | | |
 |---|---|
-| **Nothing to leak** | HQ stores no secret. A database dump yields no working credential. |
+| **No token to leak** | HQ stores no access token a client sends, so a copy of its database holds none. What the database does keep of a secret: [Security](Security.md#production-checklist). |
 | **Revocation is central** | Revoke the client in Pocket ID and it stops working everywhere at once. |
 | **Real scoping** | A credential can be granted `example.write` and nothing else. |
 
@@ -36,8 +36,9 @@ A web operator holds every capability HQ has. A token holds less:
 | Any client's | an agent, here as on `/api/mcp/` | the permissions the token was granted, never widened, within the role of the person who signed it in, if one did ([Security](Security.md#agents)) |
 | A client an administrator gave the `own_device` permission | a person's own device | the permissions the token was granted within its person's role, those held for a person in the browser included; the Agents pause does not stop it |
 
-An agent's call from a tailnet device does nothing until the person it acts for
-approves that device for its client on the Agents page. Until then it is a 403
+An agent's call from a tailnet device does nothing until that device is approved
+for its client: at once where the device's tailnet owner is the person the agent
+acts for, else on the Agents page. Until then it is a 403
 `device_awaiting_approval`. From a device a person blocked it is a 403
 `device_blocked`, while the client's other devices run. Where the deployment
 has a tailnet, a call no tailnet device sent (from loopback, or an address no
@@ -331,7 +332,7 @@ reference, not a client:
 
 - **Structure** is the document's own tags, nothing page-specific. Each
   operation stands in the section of the domain that serves it, the host's core
-  and every extension alike (`_Tags` in `openapi.py`). That is the domain that
+  and every extension alike (`Tags` in `hq/platform/api/tags.py`). That is the domain that
   declares it, else the domain whose nav item is its page, else, for a command,
   the domain of the resource it acts on. Only the API's own routes, which serve
   every domain (the root, the catalogs, this document and the generic `{name}`
@@ -571,7 +572,7 @@ analytics' ranked breakdowns, and an extension's query that declares a
 `limit` and no `page`) answers a top
 `limit`, narrowed rather than paged, with `next` null.
 
-Readings leave only through their schema: `ObservationSpec.admitted` drops any
+Readings leave only through their schema: `observations.admitted` drops any
 field the record model does not name. `readings` lists each type of reading
 and reads one whole; `reading.records` lists the records themselves, each as
 `{kind, record}`, of one `kind` or of every type, filtered by `where`: values
@@ -731,9 +732,8 @@ unknown capability, or `list_resource` for a record no identifier matched,
 beside `details.identifier`, the field its kind is addressed by.
 An `invalid_input` refusal of a value outside its choices names the nearest
 choice beside them, a list sent to a text field is told to send its values
-comma-separated, and an MCP argument the tool does not take, whose value an
-argument it does take would take in its place (the missing required one, else
-the one nearest by name), is told to be sent as that one (`kind` as `name`).
+comma-separated, and a misnamed MCP argument is answered with the right name
+(`kind` sent for `name`).
 None of them repeats what was sent.
 `details.closest` is the call that reads each of up to three nearest the value
 asked for. For a record, it is the `get_resource` of each record near its

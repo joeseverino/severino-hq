@@ -225,7 +225,7 @@ echo '{"tool": "execute_capability", "arguments": {"name": "automation.example.n
 It answers only with DEBUG on and every host the server serves a loopback one,
 as a scratch server's are. The agent holds the permissions named and no more,
 and a name no agent's token can carry is refused. The call is admitted and
-served as an agent's over /mcp/ (its rate, the Agents page's brakes, its
+served as an agent's over `/api/mcp/` (its rate, the Agents page's brakes, its
 authorization and approval), so the change above answers `awaiting_approval`
 until a person approves it.
 
@@ -389,7 +389,7 @@ the openings and five fixed orders. One it finds failing is kept as an opening.
 
 A setting whose default follows `DEBUG` is held by a test that loads the
 settings both ways. The suite inside an image runs once, in the pull
-request's Composition job, on the composed image production runs: its release
+request's Production image job, on the composed image production runs: its release
 promotes that image ([Deployment](Deployment.md#checked-once)).
 
 `mise run check:release` says whether the pushed `HEAD` may be released:
@@ -1127,7 +1127,7 @@ templates/  static/       shared and domain templates, authored assets
 deploy/                   systemd units, tmpfiles rule, remote targets, host.json shape
 composition/              the composed image
 demo/                     the static demo site built from HQ's own pages
-worker/                   TypeScript: the Cloudflare Worker that verifies providers' webhooks and sends their names to the host's listener (lint:worker, test:worker; worker:deploy deploys it, [Security](Security.md#the-inbound-events-worker))
+worker/                   TypeScript: the Cloudflare Worker that verifies providers' webhooks and sends their names to the host's listener (lint:worker, test:worker; worker:deploy deploys it; docs/Security.md)
 tools/                    development and CI programs, never in the image (tools/README.md)
 mise-tasks/               every task outside mise.toml: one TOML file per CI job (lint.toml, ...) and operator.toml, and beside each a folder of script tasks
 tests/                    synthetic extension fixtures, the SDK consumer, property and shell suites

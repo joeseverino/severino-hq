@@ -333,7 +333,7 @@ the host changes with it. That pull request opens in one of two ways.
    | CI's job | Does |
    | --- | --- |
    | Check extensions | fetches the commit (`tools/pipeline/pinned_extensions.py`), runs `check-plugin.sh --composed` on each package, scans its whole history for secrets, and audits each lock where the pin moved |
-   | Production image | builds each wheel from it in a container without credentials, writes the lock, installs the wheels by their digests onto the host image, then runs Django's checks and the whole suite in the assembled image, boots it and scans it |
+   | Production image | builds each wheel from it in a container without credentials, writes the lock, installs the wheels by their digests onto the host image, then runs Django's checks, the extensions' tests and the host tests that read an installed registry in the assembled image, boots it and scans it |
    | Sign | once both passed, signs the composition, and the host and worker images it is built on, as this pull request's. It alone holds the signing identity, and it runs no extension code |
 
 3. Merge it. The merge promotes the image it verified
@@ -351,7 +351,7 @@ the pin.
 An extension's check holds its source, types and wheel; the composed suite runs
 its tests and proves the set is one application. Duplicate routes or capabilities, missing host-owned runtime
 dependencies, migration conflicts and tests that assume no sibling exists fail
-before publication. The Extensions job also runs the check on
+before publication. Check extensions also runs the check on
 `examples/extension`, a synthetic package of the host's own, whose output the
 public log shows. A fork's pull request is not composed, so its Test job runs
 that one check (`test:plugin-check`).
@@ -743,8 +743,8 @@ HQ gives every capability that writes an `idempotency_key`
 handler keeps the key itself.
 
 A command that changes the record it targets, with the command a create also
-takes, keeps every field it is not sent. Its handler takes `sent` and is
-its spec says `keeps=Kept(partial(as_sent, command=Command))`, which reads the
+takes, keeps every field it is not sent. Its handler takes `sent`, and
+its spec sets `keeps=Kept(partial(as_sent, command=Command))`, which reads the
 record as a caller sends it, and its target names the `resource` that lists
 those records, without which the spec does not construct; HQ lays what was
 sent over that before it builds the command. The handler sets only
@@ -964,7 +964,7 @@ A field that must hold something says so through `hq_sdk.capabilities`'
 `NonEmpty` or `RequiredText`, never `min_length=1`, and its schema says
 `minLength` (`minItems`). One command is `command_spec(name)`, and
 `Principal.require` takes any number of capabilities, by position. An address
-gets a query only through `hq_sdk.web.with_query`: `hq plugin check` refuses a
+gets a query only through `hq_sdk.web.with_query`: `mise run plugin:check` refuses a
 query added by hand.
 
 A `Finding`'s `under_way` is the `Standing` of the work under way on it, or
@@ -1022,7 +1022,7 @@ that takes a POST, naming each by its route and class
 under that key, so the form sent twice acts once; HQ refuses a change from the
 browser that posts no key. What a write that ran says is its answer's
 `message`, which the handler words once and every door carries: the view puts
-it on the next page's messages and says nothing of its own
+it on the next page's messages and says nothing of its own.
 A refused answer is drawn on the form again, each detail
 beside its field, at the refusal's status, and a form sent with what it
 refuses answers 400.
@@ -1054,6 +1054,8 @@ target, is one `UpdateView` naming the one command as both: it opens on the
 row, or as the set-up while none is stored, and returns to the row's
 `get_absolute_url`.
 
+### Row rules
+
 A rule one row must keep on its own is a `hq_sdk.rules.Rule` in the model's
 `Meta.constraints`, never a refusal written in its service: the database
 refuses a row that breaks it, whoever wrote the row, and `full_clean` and the
@@ -1072,6 +1074,8 @@ or a `TimestampedModel` where it also says when a record was made. Its
 that names only fields declared `editable=False`. So a field only a sync, a
 check or an import writes is declared `editable=False` and saved by name
 (`update_fields`), and no save names `updated_at`.
+
+### What the host draws
 
 | A form field may set | To |
 | --- | --- |

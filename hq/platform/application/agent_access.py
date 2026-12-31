@@ -1,4 +1,4 @@
-"""The brakes on agents, on /mcp/ and on the machine API: the switch that pauses
+"""The brakes on agents, on /api/mcp/ and on the machine API: the switch that pauses
 every agent, a person's block on one client, and the approval and block of
 each tailnet device an agent calls from (``agent_devices``), and what each
 agent's client may ask for, as HQ declares its API in Pocket ID. The Agents

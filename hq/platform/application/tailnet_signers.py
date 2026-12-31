@@ -3,7 +3,7 @@
 Tailnet lock trusts a set of keys to sign a device onto the tailnet, and each
 is the public half of a key one device holds. The lock reading names the keys
 and the device reading names each device's key; the join engine joins the two
-(``ObservationSpec.keys``, ``Machine.subject``), so a key no machine holds is
+(``join_keys.PublicKey``, ``Machine.subject``), so a key no machine holds is
 an unknown signer.
 """
 

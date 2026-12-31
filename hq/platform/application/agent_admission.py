@@ -1,4 +1,4 @@
-"""How a bearer token is let through an agent door, the same on /mcp/ and the machine API.
+"""How a bearer token is let through an agent door, the same on /api/mcp/ and the machine API.
 
 Each door parses its own transport; what it asks is answered here, once. The
 questions are apart because the doors ask them at different moments.

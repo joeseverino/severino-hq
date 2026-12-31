@@ -10,8 +10,8 @@ HEAD = """# Shared UI
 
 Each shared part's rules, as its `Part` declares them (`rules`), grouped by its
 `purpose`. Written by `manage.py shared_ui_reference`
-(`hq.platform.core.template_contract`); a test fails when this file falls
-behind. What a page is made of is in [Plugins](Plugins.md#shared-ui-contract),
+(`hq.platform.core.template_contract`), and `lint:drift-shared-ui-reference` fails
+when it falls behind. What a page is made of is in [Plugins](Plugins.md#shared-ui-contract),
 and the rules that hold across parts in [Design](Design.md).
 
 """

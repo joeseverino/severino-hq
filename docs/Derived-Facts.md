@@ -85,8 +85,9 @@ Rules:
   (`github_repositories.plan`).
 - **A finding over a reading starts from its connection.** A spec's `facts`
   turns each record into `(key, value)` pairs on the node of the connection
-  that read it, and a rule walks them with `connections_carrying`
-  (`findings/model.py`), as `findings/dns.py` does. What a rule reads already holds
+  that read it, and a rule reads them there: `OnEachConnection`
+  (`reading_facts.py`) for one thing said per connection, else `fact_values`
+  (`findings/model.py`) over the nodes, as `findings/dns.py` does both. What a rule reads already holds
   every connection's node, so a new finding of this kind needs no read of its
   own. A fact is one value: a rule that reads several fields of a record
   together is `gathered` and reads the record as a typed row
@@ -248,7 +249,8 @@ distilled record.
 whether it is on, whether this node is signed, each key it trusts to sign
 (its key, kind, votes and labels) and which machines it filters out. A key is written as `tailscale lock remove` takes
 it, `tlpub:<hex>`, as each device's `lock_key` is, so a signer joins the
-machine whose device holds it by its key (`ObservationSpec.keys`).
+machine whose device holds it by its key, a member typed `PublicKey` on both
+records (`observations/join_keys.py`).
 `tailnet_signers.signers()` names each signer's machine, or an unknown signer
 where no device holds the key, for the tailnet page's "Signing devices" and the
 machine page's tailnet card. `tailnet-lock-server-signs` is serious for a
@@ -524,8 +526,9 @@ the request (`request.path.joined`): the address it came from, the proxy that
 forwarded it and its headers, the name it asked for, an Access assertion. Each
 hop is proven, contradicted (a finding with its fix) or not shown by the
 request, and carries the request standard's checks decided there (each placed by
-`standards.Check.hop`). The container step's own check (`request.path.ANSWERED`)
-compares the container Docker started HQ in, read from its mounts, with the IDs
+`standards.Check.hop`). The container step's own check
+compares the container Docker started HQ in, read from its mounts
+(`request.path.own_container_id`), with the IDs
 the container reading lists under that name; its line names how long the
 container is up, the commit it runs and its standing.
 
@@ -770,6 +773,9 @@ and is as urgent as that is where it reaches more than attention; an advisory
 is raised only where the release that fixes it is no move to make. Every
 door names a finding by its notification key, so two findings a page tells apart never
 share one.
+
+Two findings are about certificates:
+
 - `certificate-expiring`: a certificate a connection reads or a proxy serves, within 21
   days of expiry, serious within 7 where it is in use, on that connection. One
   known to be valid for under 90 days is held to the same share of its own life
