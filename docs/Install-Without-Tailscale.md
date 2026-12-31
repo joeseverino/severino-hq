@@ -47,11 +47,8 @@ It ends with `HQ is healthy`. Where it stops, run it again: it goes on from ther
 ## 3. Serve it
 
 Install [Caddy's own package](https://caddyserver.com/docs/install#debian-ubuntu-raspbian).
-Then give it HQ, in place of the sample page a new Caddy serves. With the
-`admin` line, only root and Caddy's own account can change what Caddy serves. Without
-it, any program on the server can. The lines under it have Caddy's own certificates
-renewed at once when it starts after weeks off
-([a fault in Caddy](https://github.com/caddyserver/caddy/issues/8533)).
+Then give it HQ, in place of the sample page a new Caddy serves.
+[What the first lines are for](Caddy.md#connecting-a-caddy-server).
 
 ```sh
 sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'

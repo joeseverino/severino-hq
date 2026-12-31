@@ -1,18 +1,25 @@
 # Caddy
 
+HQ can manage the Caddy of a server: install its certificate, publish its sites
+from a repository, and show what it serves. It works with a Caddy in a Docker
+container named `caddy`, through a small program on the server, the receiver.
+
+1. [Connect the server](#connecting-a-caddy-server).
+2. To publish sites, [keep them in git](#sites-from-git), on GitHub or in a
+   [Forgejo of your own](Forgejo.md).
+
 ## Connecting a Caddy server
 
-1. Give its Caddy a Docker container named `caddy`, with two folders of the
-   server mounted: `/opt/apps/caddy/conf` at `/etc/caddy`, and
-   `/opt/apps/caddy/certs` where its `Caddyfile` loads `fullchain.pem` and
-   `privkey.pem`, if HQ gives it a certificate. It need not have started yet.
+1. Run its Caddy in a container named `caddy`, on the host's network, with two
+   folders of the server mounted:
+
+   | On the server | In the container | Holds |
+   | --- | --- | --- |
+   | `/opt/apps/caddy/conf` | `/etc/caddy` | the `Caddyfile` |
+   | `/opt/apps/caddy/certs` | where the `Caddyfile` loads `fullchain.pem` and `privkey.pem` | the certificate, if HQ gives it one |
+
    A Caddy that runs already [moves into it](#a-caddy-that-runs-already).
-   A server that has none starts one so, here with HQ's own site. Caddy's
-   authority, which `tls internal` signs with, is kept in the volume `caddy`.
-   With the `admin` line, only root can change what Caddy serves. Without it,
-   any program on the server can. The lines under it have Caddy's own certificates
-   renewed at once when it starts after weeks off
-   ([a fault in Caddy](https://github.com/caddyserver/caddy/issues/8533)):
+   This starts a new one, here with HQ's own site:
 
    ```sh
    sudo install -d /opt/apps/caddy/conf /opt/apps/caddy/certs
@@ -37,6 +44,12 @@
      --volume caddy:/data caddy:2
    ```
 
+   | Line | Why |
+   | --- | --- |
+   | `admin` | Only root can change what Caddy serves. Without it, any program on the server can |
+   | `storage_clean_interval`, `pki` | Caddy's own certificates are renewed at once when it starts after weeks off ([a fault in Caddy](https://github.com/caddyserver/caddy/issues/8533)) |
+   | `--volume caddy:/data` | Keeps Caddy's authority, which `tls internal` signs with |
+
 2. Connect it. On HQ's own server, run this, and again if its address changes:
 
    ```sh
@@ -51,30 +64,34 @@
    sudo hq-host connect ssh connection_ref='SERVER' host='HOST' host_key='HOST_KEY' port='22' user='hq-controller' role='caddy' manages=yes < hq-controller && rm hq-controller
    ```
 
-   With either, `connection_ref` is the server's name in HQ and its
+   `connection_ref` is the server's name in HQ and of its
    [folder in git](#sites-from-git). HQ's own goes by its hostname where none is
-   given. A Caddy whose sites have certificates of their own,
-   `tls internal` among them, is done.
+   given. A Caddy whose sites have certificates of their own, `tls internal`
+   among them, is done.
 3. Under Infrastructure, add a **Certificate target** of the type Caddy that
    names the connection, the server and the certificate.
-4. Edit the certificate and add the target to **Install it on**. A server is
-   given a certificate only once it is there, and is given it as that change is
-   saved.
+4. Edit the certificate and add the target to **Install it on**. The server is
+   given the certificate as that change is saved.
 
-Until Caddy starts, a deploy installs the pair and reloads nothing, and the
+Until Caddy starts, HQ installs the pair and reloads nothing, and the
 certificate's page names the server under "Not serving yet". Once it has
-started, **Apply HQ's config** on that page checks it at once.
+started, **Apply HQ's config** there checks it at once.
+
+The certificate's key is root's alone. A Caddy that does not run as root reads
+it once you give its group the folder: `sudo chgrp GROUP /opt/apps/caddy/certs`.
+The next deploy gives the key that group. It does not where another account may
+write to the folder, or where every account is in the group.
 
 ## A Caddy that runs already
 
 It moves into the container HQ needs and keeps its authority, so every device
 goes on trusting it. Its sites stop for the few seconds of step 4.
 
-1. Copy what it keeps into the volume `caddy`, its authority among it. The
-   authority's week-long signing certificate stays behind, so Caddy makes one that
-   lasts the year the block above asks for. `DATA` is
-   `/var/lib/caddy/.local/share` for Caddy's own package. For a container named
-   `NAME` it is what the first command prints:
+1. Copy what it keeps into the volume `caddy`. The authority's week-long signing
+   certificate stays behind, so Caddy makes one that lasts the year the
+   [`Caddyfile` above](#connecting-a-caddy-server) asks for.
+   `DATA` is `/var/lib/caddy/.local/share` for Caddy's own package. For a
+   container named `NAME` it is what the first command prints:
 
    ```sh
    sudo docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{or .Name .Source}}{{end}}{{end}}' NAME
@@ -85,10 +102,10 @@ goes on trusting it. Its sites stop for the few seconds of step 4.
      sh -c 'cp -a /from/. /to && rm -f /to/caddy/pki/authorities/*/intermediate.*'
    ```
 
-2. Copy its `Caddyfile`, and each file that one names, to `/opt/apps/caddy/conf`,
-   which the container sees as `/etc/caddy`. Open the copy: put the block
-   above with `admin` at its top, in place of any it has, and add HQ's site.
-3. On the server's own network, Caddy finds an app at `127.0.0.1` and its port, never
+2. Copy its `Caddyfile`, and each file that one names, to `/opt/apps/caddy/conf`.
+   In the copy, put the block with `admin` at the top, in place of any it has,
+   and add HQ's site.
+3. On the host's network, Caddy finds an app at `127.0.0.1` and its port, never
    by its container's name. For each site that says `reverse_proxy app:1411`, publish
    the port in that app's compose file, `ports: ["127.0.0.1:1411:1411"]`, run
    `sudo docker compose up -d` there, and write `127.0.0.1:1411` in the copy.
@@ -100,33 +117,19 @@ goes on trusting it. Its sites stop for the few seconds of step 4.
 
 ## Installing the receiver
 
-The receiver ships in the signed image, so HQ's server holds the one this HQ
-was built with, root-owned: `/usr/local/lib/severino-hq/deploy/bin/hq-edge`.
+The receiver (`hq-edge`) runs as root, and takes only the operations on its list
+([`controller/edge`](../controller/edge) says what it trusts). HQ's key can
+start it and nothing else. On HQ's own server,
+[one command](#connecting-a-caddy-server) does these steps. On any other, do
+them in this order:
 
-For a server set up without HQ's tree, such as by an Ansible role, the same
-program is a release of this repository, as `hq-edge-linux-amd64`. It is tagged
-`hq-edge-v<n>` by the version the receiver prints, and appears when that version
-moves on main
-([`hq-edge.yml`](../.github/workflows/hq-edge.yml)). A change of the receiver's
-code moves it (`lint:edge-version`). The release adds `hq-edge-darwin-arm64`,
-which checks a folder on a Mac (`sites:check`), and `SHA256SUMS`. GitHub attests
-that the workflow built each file from main, and the builds are reproducible:
-`mise run edge:build` at the release's commit gives the same bytes. The values
-of HQ's that such a role relies on (its account and port, the receiver's
-folders, the events senders' key files) are in
-[`deploy/contract.json`](../deploy/contract.json), whose keys are its contract:
-renaming or removing one breaks what reads it.
-
-On HQ's own server, [one command](#connecting-a-caddy-server) does these steps.
-Another needs them in this order, whether a person or an Ansible role does them:
-
-1. The program, copied on HQ's server:
+1. Copy the program on HQ's server:
 
    ```sh
    cp /usr/local/lib/severino-hq/deploy/bin/hq-edge hq-edge
    ```
 
-2. A key for HQ alone, made beside it:
+2. Make a key for HQ alone, beside it:
 
    ```sh
    ssh-keygen -q -t ed25519 -N '' -C hq-controller -f hq-controller
@@ -134,13 +137,13 @@ Another needs them in this order, whether a person or an Ansible role does them:
 
    Copy `hq-edge` and `hq-controller.pub` to the Caddy's server. The key itself
    stays on HQ's.
-3. On the Caddy's server, the account HQ signs in as:
+3. On the Caddy's server, make the account HQ signs in as:
 
    ```sh
    sudo useradd --system --no-create-home --home-dir / --shell /bin/sh hq-controller
    ```
 
-4. The program installed, then the sudo rule, once `visudo` has read it:
+4. Install the program, then its sudo rule once `visudo` has read it:
 
    ```sh
    sudo install -o root -g root -m 0755 hq-edge /usr/local/sbin/severino-hq-edge-controller &&
@@ -149,8 +152,8 @@ Another needs them in this order, whether a person or an Ansible role does them:
    sudo install -o root -g root -m 0440 hq-edge.sudoers /etc/sudoers.d/severino-hq-edge-controller
    ```
 
-5. The key, held to the receiver, in a file only root writes, so the account
-   cannot loosen it. The inner quotes keep the whole request one argument:
+5. Hold the key to the receiver, in a file only root writes. The inner quotes
+   keep the whole request one argument:
 
    ```sh
    sudo install -d -o root -g root -m 0755 /etc/ssh/authorized_keys &&
@@ -158,7 +161,7 @@ Another needs them in this order, whether a person or an Ansible role does them:
      sudo tee /etc/ssh/authorized_keys/hq-controller >/dev/null
    ```
 
-6. That file as the account's only way in. `TrustedUserCAKeys none` keeps a
+6. Make that file the account's only way in. `TrustedUserCAKeys none` keeps a
    certificate made for a person from opening it:
 
    ```sh
@@ -167,47 +170,32 @@ Another needs them in this order, whether a person or an Ansible role does them:
    sudo sshd -t && sudo systemctl reload ssh
    ```
 
-HQ reads the receiver's version with the server's sites, and says on the
-machine's page when it is older than HQ needs, which is version 9 where the
-sites are in Forgejo. Until it is updated HQ offers no change of the server's
-sites. Each install of HQ updates the one its command set up, and no other: for
-those, do steps 1 and 4 again.
+**Updating it.** Each install of HQ updates the receiver its own command set up,
+and no other: for those, do steps 1 and 4 again. A machine's page says when its
+receiver is older than HQ needs, and HQ offers no change of that server's sites
+until it is updated.
 
-What the server trusts is its administrator and this repository's main, whose
-signed image the files came in. The controller's key reaches only the
-receiver's operations, so it cannot replace the receiver.
+**Without HQ's files.** An Ansible role, for example, can take the same program
+from this repository's `hq-edge-v<n>` releases
+([`hq-edge.yml`](../.github/workflows/hq-edge.yml)), with its `SHA256SUMS` and
+GitHub's attestation. `mise run edge:build` at the release's commit gives the
+same bytes. The names and paths such a role relies on are in
+[`deploy/contract.json`](../deploy/contract.json).
 
 ## Sites from git
 
-A server can take its Caddy files from a repository. The repository keeps a
-folder for each server, `reverse-proxy/<machine>/`, by the machine's name in HQ,
-with two files:
+A repository holds a folder for each server, `reverse-proxy/<machine>/`, by the
+machine's name in HQ. Each change there is a commit, and HQ brings the server to
+it. This is the only way HQ changes what a Caddy serves.
 
-- `Caddyfile`, the reviewed text: the snippets, any site that needs more than
-  one, and the line `import sites.caddy`. A site's line can import a snippet
-  that takes `{args[0]}`, its name, and `{args[1]}`, its port, and stands above
-  that line: Caddy knows a snippet only below where it is defined.
-- `sites.caddy`, a line for each site, `import app photos.example.com 2342`:
-  a snippet, a hostname or a lone name of the home's own (`homelab`), and a
-  port. A comment directly above a
-  line is that site's note, and moves and goes with it. Nothing else is
-  accepted (`edge.ReadSites`), and the repository's lint asks the same of a
-  folder before it merges: `hq-edge sites:check reverse-proxy/<machine>`.
+| File | Holds |
+| --- | --- |
+| `Caddyfile` | the text you review: the snippets, any site that needs more than one, and then the line `import sites.caddy` |
+| `sites.caddy` | a line for each site HQ publishes, `import app photos.example.com 2342`: a snippet, a name and a port. A comment directly above a line is that site's note. Nothing else is accepted |
+| `reverse-proxy/shared.caddy`, optional | text several servers share. A `Caddyfile` takes it in with `import shared.caddy`, above `import sites.caddy`. It needs receiver version 12 |
 
-Servers whose `Caddyfile`s hold the same text can keep it once, in
-`reverse-proxy/shared.caddy`, beside their folders. It is optional. A
-`Caddyfile` takes it in with a line of its own, above `import sites.caddy`:
-
-```caddyfile
-import shared.caddy
-import sites.caddy
-```
-
-HQ puts it beside that `Caddyfile` on the server, and treats a change of it as a
-change of the `Caddyfile`: each server that imports it waits for approval. It
-takes receiver version 12 or later.
-
-HQ knows three snippets by name, those any site may use:
+A site's line can use a snippet that takes `{args[0]}`, its name, and
+`{args[1]}`, its port, and stands above `import sites.caddy`. HQ offers three by name:
 
 | Snippet | Who can open it | Its certificate |
 | --- | --- | --- |
@@ -216,133 +204,90 @@ HQ knows three snippets by name, those any site may use:
 | `sso` | only people who sign in | the pair HQ installs |
 
 For a new name HQ picks `app` where a certificate it manages covers the name,
-else `private_ca` where the server has it. Any other snippet is made for the sites
-whose lines have it, by hand first: it takes the same two arguments, its site
-keeps it through every change, and no other site is offered it.
+else `private_ca` where the server has it. **Require SSO**, ticked for a new site, picks
+`sso`. Any other snippet is for the sites you gave it by hand. They keep it, and
+no other site is offered it.
 
-The form asks this as one box, Require SSO, ticked for a new site. Where the
-sign-in is OAuth2 Proxy with a Pocket ID client, and its Compose file in git holds
-`OAUTH2_PROXY_CLIENT_ID` as plain text, HQ keeps the client's callback URLs as
-the list of the sites that ask for it, once the client holds the first site's
-`https://<site>/oauth2/callback`. It replaces the whole list, so an address
-added there by hand for any other name goes. The first site that needs it has the
-Connections page name the permission HQ's manager client takes for this.
-
-It is the only way HQ writes a server's Caddy. A server's first load, in order:
+### Setting it up
 
 1. Commit the server's two files to its folder. Its `Caddyfile` is the one it
-   runs, less each site that is a line of `sites.caddy` now.
-2. Let HQ change the repository. On GitHub, name it on a project with
-   dependency updates on, which puts it in HQ's update plan, and let the GitHub
-   App merge there (below). On Forgejo, [connect it](Forgejo.md#3-connect-it-in-hq).
-3. Install the receiver on the server (above) with `git`, and give it what it
-   checks a commit by, in files only root may write. It loads a commit only
-   when one of these keys signed it. Use the git host's own key, never a
-   person's. It proves a commit was made on that host, not who made it: the host
-   also signs edits made on its pages and through its API. HQ's commit is by its
-   GitHub App, whoever merged it. Who may change the
-   default branch is for the repository's own protection to say.
+   runs, less each site that is now a line of `sites.caddy`.
+2. Let HQ change the repository:
 
-   | Commits signed with | The key's file | It holds | Also installed |
+   | On | Do |
+   | --- | --- |
+   | GitHub | Name it on a project with dependency updates on. Give it a ruleset that lets HQ's GitHub App, and each person who connected their account, merge a pull request the App opened. Require a check that runs `hq-edge sites:check reverse-proxy/<machine>`, on the branches `hq/sites/<id>` too, since GitHub counts a skipped check as passed |
+   | Forgejo | [Connect it](Forgejo.md#3-connect-it-in-hq). HQ's account may merge into the branch and not push to it, as `setup.sh` makes it |
+
+   Where HQ previews the repository's playbooks, have the ruleset require a pull
+   request and refuse force pushes too ([Applying each head](Playbooks.md#applying-each-head)).
+3. [Install the receiver](#installing-the-receiver) on the server, with `git`.
+4. Give the server the key it checks commits by. It loads a commit only when one
+   of these keys signed it. Use the git host's own key, never a person's:
+
+   | Commits signed with | The key's file | It holds | Also install |
    | --- | --- | --- | --- |
-   | OpenPGP, as GitHub signs | `/etc/severino-hq-edge.asc` | the armored public key, GitHub's being <https://github.com/web-flow.gpg> | `gnupg` |
+   | OpenPGP, as GitHub signs | `/etc/severino-hq-edge.asc` | the armored public key | `gnupg` |
    | SSH, as Forgejo can | `/etc/severino-hq-edge.allowed_signers` | a line `* namespaces="git" ssh-ed25519 …` | `openssh-client` |
 
    ```sh
    curl -fsS https://github.com/web-flow.gpg | sudo tee /etc/severino-hq-edge.asc >/dev/null
    ```
 
-   Forgejo's [`setup.sh`](Forgejo.md#1-start-it) writes its key's file and the one
-   below on the server it runs on. Elsewhere, name the repository's https address
-   and the server's folder in it:
+   The key proves a commit was made on that host, not who made it. Who may
+   change the default branch is for the repository's own protection to say.
+5. Name the repository's https address and the server's folder in it. Without
+   this file the server takes no sites and does the rest:
 
    ```sh
    echo '{"repository":"https://github.com/example/apps","folder":"reverse-proxy/example-edge"}' | sudo tee /etc/severino-hq-edge.json >/dev/null
    ```
 
-   The server fetches from that address alone and follows no redirect: GitHub
-   itself still answers git at the old address of a repository renamed there,
-   and one that moves anywhere else is named again. It takes no commit that
-   packs to over 64 MiB, and no Caddy file over 1 MiB. A repository whose
-   certificate a private authority signed needs that authority among those the
-   server trusts
-   (`update-ca-certificates`).
+   Forgejo's [`setup.sh`](Forgejo.md#1-start-it) writes this file and the key's
+   on the server it runs on. The server follows no redirect, so a repository
+   that moves is named here again. Where a private authority signed the
+   repository's certificate, add it with `update-ca-certificates`. The server
+   takes no commit over 64 MiB and no Caddy file over 1 MiB.
+6. HQ has the server load its folder. Where the server's `Caddyfile` differs from
+   git's, or a site it serves would change or go, the dashboard asks first: press
+   **Review**, which shows what changes, then **Approve**.
+7. Delete any file of `/opt/apps/caddy/conf` the new `Caddyfile` no longer
+   imports.
 
-4. HQ has the server load its folder by itself. Where the server's `Caddyfile`
-   differs from git's, or a site it serves would change or go, it waits, and the dashboard asks for it. Where the
-   commit changes the machines' setup too, that setup's **Apply** approves it.
-   Otherwise press
-   **Review**, which shows what changes in each file, or each whole where no
-   commit ever held what the server has, then **Approve**. The server
-   loads the files and asks each site.
-5. Delete any file of `/opt/apps/caddy/conf` the new `Caddyfile` no
-   longer imports.
+### Publishing a site
 
-From then on, HQ brings the server to each change of its folder by itself.
+HQ commits the site's line, merges it once the repository's check passes, and
+has the server load it. It waits up to 60 seconds for the check. A pull request
+HQ gives up on is closed.
 
-Without that file the server refuses `sites:apply` and answers everything else.
+- **Someone else's change stays.** Where git holds the site another way than HQ
+  showed it, nothing is written, and the run says so.
+- **A site that breaks is undone.** The server loads the files and asks every
+  name through Caddy. Where one that answered stops, or the changed site never
+  answers, it puts the old files back, and HQ takes the change out of git.
+  Another new name that is silent is told and undoes nothing. So is a
+  certificate from an authority the server does not trust.
+- **Its DNS name follows.** Once the server serves the site, HQ writes its name
+  where it writes names in that domain. The change says first when the name
+  leads elsewhere now, and where to point one HQ does not write. A removal takes
+  the line out first, then the name.
+- **A rename is one change.** The new name takes the old one's line, DNS name
+  and pins. One change of a name is made at a time.
+- **HQ's own names stay.** HQ never gives up the names it and its sign-in are
+  reached at.
+- **Undo** puts the line back as it was, and the name where it led.
 
-A change names the site as HQ showed it and as it is to be, note included.
-HQ commits that line, merges it once the repository's check passes, and has the
-server read the default branch for itself. Where git holds the site another way
-by then, nothing is written and the run says so. One change of a name is made
-at a time, and what a change leaves out (a snippet, a note) stays as git has it.
-A change of a site's name is one change too: the new name takes the old one's
-line and is given its DNS name, the old DNS record goes once the server serves
-the new name, and pins of it follow. The names HQ and its sign-in are reached at
-are never given up, by a removal or another name.
+Where sign-in is OAuth2 Proxy with a Pocket ID client, HQ keeps that client's
+callback URLs as the list of the sites that ask for it. This takes
+`OAUTH2_PROXY_CLIENT_ID` as plain text in the proxy's Compose file in git, and
+the first site's `https://<site>/oauth2/callback` already in the client. HQ
+replaces the whole list, so an address added there by hand for another name goes.
+The Connections page names the permission this takes.
 
-The server installs the files in `/opt/apps/caddy/conf`,
-reloads Caddy and asks every name through it,
-those of the `Caddyfile` as well. A name that stops answering, or the site the
-change is of where it never does, puts the old files back, and HQ then takes the
-change out of git by a merge that names the site that did not answer. Another
-new line that is silent is told and undoes nothing. Caddy's own error may quote
-a secret the server rendered, so the receiver tells only which command failed
-and the line it names. A certificate from an authority the server does
-not trust is told as such and puts nothing back.
+### What waits for approval
 
-A name follows its line. Once the server serves a site, HQ writes its DNS name
-where it writes names in that domain, whichever way the line came to git. A
-name that leads to another address now is said in the change before it is
-approved, as is one HQ does not write, with where to point it. A removal takes
-the line out first, and the name once the server serves the site no more. A
-name HQ keeps a DNS record of that leads to a server with no site for it is
-removed the same way, with no line to take, and so is the name of a line any
-other commit took out, once the server has loaded that. Undo
-puts the line back as it was, and gives a name the publish moved its former
-address. Remove, and the Undo of a site that was new, ask first.
-
-Each server says which files it holds, by their git blobs, and HQ compares them
-with its folder in git, whoever changed either: a push, a hand edit, a rebuild.
-HQ asks the server as a push, a load or a playbook run ends, and with each
-sweep. It has one that is behind load its folder: at once when it never
-did, the folder moved or a playbook changed the machine, and after a growing wait, up to a day,
-where the last try failed. A change that is in git and that its server has yet
-to apply is asked again whole, so its DNS name follows it. While one stays
-behind, HQ raises one finding on its machine with the reason: its
-files wait for approval, it refused the folder, the
-last load failed before it ruled on it, or a line of `sites.caddy` is no site.
-The same finding says that Caddy is not running, or that the receiver is older
-than HQ needs. A server that does not answer raises its connection's finding
-alone, and what it missed is asked again once it answers. A publish asked while
-a playbook changes the machine starts as that run ends; a preview or a read
-holds it up for nothing ([turns](Playbooks.md#its-turn)).
-
-On GitHub such a merge needs a repository HQ's update plan names, and a ruleset
-that lets the GitHub App, and each person who connected their account, merge a pull
-request the App opened. Require a check that
-judges the files (`hq-edge sites:check`) and runs on HQ's own site branches
-(`hq/sites/<id>`) too, since GitHub counts a skipped check as passed. On Forgejo it
-needs a branch HQ's account may merge into and not push to, as `setup.sh` makes. Where HQ
-previews the repository's heads, have the ruleset require a pull request and refuse force
-pushes too, since a pushed head waits for a person's **Preview**
-([Applying each head](Playbooks.md#applying-each-head)). HQ
-waits up to 60 seconds for a check. One that fails ends the publish by that
-check's name, and a pull request HQ gives up on, for any reason, is closed.
-
-What a merge adds loads by itself, and what it takes from a server waits for
-approval (`edge.Loses`):
+What a merge adds loads by itself. What it takes from a server waits
+(`edge.Loses`):
 
 | The change | It |
 | --- | --- |
@@ -352,49 +297,54 @@ approval (`edge.Loses`):
 | a new site on a port that sites are served at by another snippet alone | waits |
 | any change of the `Caddyfile`, or of the `shared.caddy` it imports | waits |
 
-The files load together, so what loads waits with what waits. A change made
-in HQ is approved there and does not wait again, unless something else would be
-lost beside it. The server compares lines and ranks no snippet, so turning
-sign-in on by hand waits too. A receiver before version 11 waits for a changed
-`Caddyfile` alone.
+The files load together, so what loads waits with what waits. A change made in
+HQ is approved there and does not wait again, unless something else would be lost
+beside it. One approval covers everything that waits on the repository's
+servers, and holds whatever else is committed. Any other loss asks again. A
+receiver before version 11 waits for a changed `Caddyfile` alone. While
+a setup from the same repository waits, its **Apply** is that approval
+([Applying each head](Playbooks.md#applying-each-head)).
 
-A run that waits has not failed. One approval serves everything that waits on
-the servers of that repository. It names each `Caddyfile`'s content, the `shared.caddy` it imports and the
-lines lost (`edge.Approval`), so it holds whatever else is committed, and any
-other loss asks again. One that names other files than those that wait is
-refused for every server. While a setup from the same repository waits to be
-applied, its **Apply** is that approval
-([Applying each head](Playbooks.md#applying-each-head)), and its **Diff** shows
-the files. Otherwise **Review** shows how the files of each server differ from
-the ones it holds. Once a playbook that changes the machine ends, HQ asks
-again with no approval, so a release that installs the same files ends the
-wait. The reviewer looks for what the server does not check:
+When you review, look for what the server does not check:
 
-- **A name it adds.** A name that is new, or that did not answer before, is
-  asked and told but puts nothing back.
-- **What a snippet lets a line reach.** A line may name any port, never a
-  socket. Caddy's admin endpoint belongs on a Unix socket, in a folder only
-  Caddy's own user enters; on a loopback address it refuses a site forwarded
-  to it, whose name is not that address. A snippet that forwards to a Unix
-  address, one that rewrites `Host`, or an `admin` option that listens on every
-  interface takes that away.
-- **What a snippet admits.** The server asks its names from its own
-  loopback, so a snippet that turns that address away fails every site HQ publishes.
-- **The `Via` header.** An answer counts when it carries the one Caddy adds to
-  what it forwards, so a snippet that removes it fails every site HQ publishes.
-  A name that forwards to nothing answers with any status under 500.
+- **A name it adds.** A new name that does not answer puts nothing back.
+- **What a snippet lets a line reach.** A line can name any port, never a socket,
+  so keep Caddy's `admin` on a Unix socket. A snippet that forwards to a Unix
+  address or rewrites `Host`, or an `admin` that listens on every interface,
+  opens it to a site.
+- **What a snippet admits.** The server asks each name from its own loopback, so a
+  snippet that refuses that address fails every site HQ publishes.
+- **The `Via` header.** The server knows an answer came through Caddy by it, so a
+  snippet that removes it fails them too.
+
+### When a server is behind
+
+HQ compares each server's files with its folder as a push, a load or a playbook
+run ends, and with each sweep. It has a server that is behind load its folder
+again. Where a load failed it waits longer each time, up to a day.
+
+While a server stays behind, one finding on its machine says why:
+
+| It says | Do |
+| --- | --- |
+| Caddy files need approval | review them |
+| Config not readable | fix the line it names |
+| Config rejected | change the files in git, or put back what it names as missing |
+| Not loaded | read what stopped the load. HQ tries again |
+| Caddy is not running | start its container |
+| Receiver out of date | [update the receiver](#installing-the-receiver) |
+
+A server that does not answer raises its connection's finding alone, and HQ asks
+it again once it does.
 
 ## Forms from git
 
-A repository HQ may change can offer a form: a workflow of its own, in
-`.github/workflows/`, whose file's name ends `.hq.yml`. HQ holds no list of what
-an app needs. The form's title is the workflow's `name`, and its fields are its
-`workflow_dispatch` inputs, each with its description, default and choices. HQ
-draws the types `string`, `choice`, `boolean` and `number`, and says which input
-keeps it from drawing a form with any other. A form is started from
-**Services**. The one named `remove-app.hq.yml` is offered on each app's own
-page instead, its input `name` holding the app's folder. GitHub alone: HQ reads
-no form from Forgejo.
+A repository on GitHub that HQ may change can offer a form: a workflow of its
+own, in `.github/workflows/`, whose file's name ends `.hq.yml`. The form's title
+is the workflow's `name`, and its fields are its `workflow_dispatch` inputs, each
+a `string`, `choice`, `boolean` or `number`. You start one from **Services**.
+The one named `remove-app.hq.yml` is offered on each app's own page instead, its
+input `name` holding the app's folder.
 
 ```yaml
 name: New app
@@ -424,11 +374,11 @@ jobs:
           NAME: ${{ inputs.name }}
 ```
 
-HQ starts it on a new branch at the head of the default branch, so the workflow
-checks what it is given, writes the files, and pushes one commit to the branch
-it runs on. A run that fails says why on the form's page, and its branch is
-deleted. Once a run passes, HQ opens a pull request of that commit, merges it
-when its checks pass, and offers the **Apply** of the head that made. It refuses
-a branch with more than the one commit, and a commit that changes a file under
-`.github/` or more than 300 files. An agent may ask for a form, and each waits
-for a person. The GitHub App needs Actions write there.
+HQ starts it on a new branch at the head of the default branch. The workflow
+checks what it is given, writes the files and pushes one commit. Once the run
+passes, HQ opens a pull request of that commit, merges it when its checks pass,
+and offers the **Apply** of the head that made. A run that fails says why on the
+form's page, and its branch is deleted. HQ refuses a branch with more than the
+one commit, and a commit that changes a file under `.github/` or more than 300
+files. An agent may ask for a form, and each waits for a person. HQ's GitHub App
+needs Actions write.

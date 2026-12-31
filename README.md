@@ -209,7 +209,7 @@ agents work to [`AGENTS.md`](AGENTS.md), the engineering contract.
 | [Dependencies](docs/Dependencies.md) | where every pin lives and how to move one |
 | [Structural Gate](docs/Structural-Gate.md) | what the duplication gate fails, and asking the code graph |
 | [Deployment](docs/Deployment.md) | how a change reaches production, and how the host is set up and checked |
-| [Secrets](docs/Secrets.md) | the vault, the renderer, connections and credentials |
+| [Secrets](docs/Secrets.md) | Where each credential is kept, and how to add, rotate and revoke one |
 | [Security](docs/Security.md) | the security design and the production checklist |
 | [Security checks](docs/Security-Checks.md) | the checks every HQ enforces, and those it can be held to |
 | [Backup](docs/Backup.md) | the nightly backup and a restore |
