@@ -416,7 +416,7 @@ them.
 <sup>Source: [`docs/diagrams/emit-once-capabilities.mmd`](diagrams/emit-once-capabilities.mmd), pre-rendered with [`diagram`](https://github.com/joeseverino/tools/tree/main/lib/diagram).</sup>
 
 Three registries declare everything an adapter offers. What an extension
-declares in each, and the fields it sets, is in [Extensions](Plugins.md#contract-boundary).
+declares in each, and the fields it sets, is in [Extensions](Plugins.md#the-integration).
 
 **Capabilities.** The registry binds each typed command to one operation name,
 effect, required permissions and handler. From it:
