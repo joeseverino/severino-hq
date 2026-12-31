@@ -1,5 +1,6 @@
 """Contract tests for HQ's shared read-resource registry."""
 
+from functools import partial
 from typing import Any, NotRequired, TypedDict
 
 from django.test import SimpleTestCase, TestCase
@@ -197,6 +198,10 @@ class MaskedDerivationTests(TestCase):
         self.assertEqual(get_resource("example.costly", "one", principal=READER, fields=["name"]), {"name": "one"})
         listed = list_resource("example.costly", {}, principal=READER, fields=["name"])
         self.assertEqual(listed["items"], [{"name": "one"}, {"name": "two"}])
+        # A name no record of the kind has is refused before one is read.
+        for read in (partial(get_resource, "example.costly", "one"), partial(list_resource, "example.costly", {})):
+            with self.assertRaises(InvalidResourceInput):
+                read(principal=READER, fields=["unknown"])
         self.assertEqual(_Costly.derived, [])
 
         whole = get_resource("example.costly", "one", principal=READER)
