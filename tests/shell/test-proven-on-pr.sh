@@ -58,7 +58,8 @@ STUB
 chmod +x "$bin/gh" "$bin/docker" "$bin/cosign"
 
 proof() {
-  (cd "$repo_dir" && PATH="$bin:$PATH" GITHUB_REPOSITORY=example/hq GITHUB_SHA="${SHA-$commit}" \
+  (cd "$repo_dir" && PATH="$bin:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=example/hq \
+    GITHUB_SHA="${SHA-$commit}" \
     TEST_PR="${PR-176}" TEST_HEAD="$head_sha" TEST_READY="${READY-success}" \
     TEST_COMMIT_TREE="${COMMIT_TREE-$tree}" \
     TEST_MERGE="${MERGE-$merge_sha}" TEST_TREE="${TREE-$tree}" \
@@ -76,7 +77,8 @@ expect_unproven() {
 
 [ "$(proof)" = "digest=ghcr.io/example/hq@$digest
 runner=ghcr.io/example/hq/runner@$runner_digest
-composition=ghcr.io/example/hq/composition@$composed_digest" ] || { echo "full proof was refused" >&2; exit 1; }
+composition=ghcr.io/example/hq/composition@$composed_digest
+proved=[#176](https://github.com/example/hq/actions/runs/9)" ] || { echo "full proof was refused" >&2; exit 1; }
 PR="" expect_unproven "no merged pull request"
 READY=failure expect_unproven "the pull request's CI failed"
 READY="" expect_unproven "the pull request's CI has not finished"
