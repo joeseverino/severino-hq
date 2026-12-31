@@ -155,14 +155,16 @@ SMALL_TARGETS = (
     const over = top.getBoundingClientRect();
     return over.left <= x && x <= over.right && over.top <= y && y <= over.bottom;
   };
-  const clippedAway = (el, r) => {
+  // What the boxes that cut a target leave of it: a pointer reaches no more, and what they cut is over no neighbor.
+  const uncut = (el, {left, top, right, bottom}) => {
     for (const [up, style, holds] of holders(el)) {
       if (up === el || !holds) continue;
       const [x, y] = [style.overflowX, style.overflowY].map((value) => value === 'hidden' || value === 'clip');
       const b = up.getBoundingClientRect();
-      if ((y && (r.bottom <= b.top || r.top >= b.bottom)) || (x && (r.right <= b.left || r.left >= b.right))) return true;
+      if (x) [left, right] = [Math.max(left, b.left), Math.min(right, b.right)];
+      if (y) [top, bottom] = [Math.max(top, b.top), Math.min(bottom, b.bottom)];
     }
-    return false;
+    return {left, top, right, bottom, width: right - left, height: bottom - top};
   };
   // Inert: marked so, or outside the modal dialog open over the page, which
   // makes the rest of the document inert. No pointer reaches it.
@@ -210,16 +212,12 @@ SMALL_TARGETS = (
     const beneath = [];
     for (const el of new Set([...document.querySelectorAll(selector)])) {
       if (el.matches(':disabled') || inert(el) || !el.checkVisibility({visibilityProperty: true})) continue;
-      const drawn = box(el);
-      // Out of sight until focused (a skip link), or drawn by its label.
+      const drawn = uncut(el, box(el));
+      // Out of sight until focused (a skip link), drawn by its label, or cut
+      // wholly away (the parts a cell's run has no room for).
       if (drawn.width <= 1 || drawn.height <= 1) continue;
-      // Clipped wholly away by a box around it (the parts a cell's run has
-      // no room for): no pointer reaches it until what holds it shows it.
-      if (clippedAway(el, drawn)) continue;
-      // One cut at its line's end is pressed where it shows, not where its words would run to.
-      const seen = painted(el, drawn) ?? drawn;
-      if (covered(el, seen)) {
-        const over = document.elementFromPoint((seen.left + seen.right) / 2, (seen.top + seen.bottom) / 2);
+      if (covered(el, drawn)) {
+        const over = document.elementFromPoint((drawn.left + drawn.right) / 2, (drawn.top + drawn.bottom) / 2);
         const pin = pinnedOf(over);
         const why = pin ? unclear(el, drawn, pin) : 'which takes its press';
         if (!why) {
@@ -233,7 +231,7 @@ SMALL_TARGETS = (
           found.push(`${describe(el)} in ${describe(el.parentElement)} lies under ${describe(taker)}, ${why}`);
         }
         beneath.push(el);
-      } else targets.push({el, drawn, r: area(el), layer: layerOf(el, floating), pin: pinnedOf(el)});
+      } else targets.push({el, drawn, r: uncut(el, area(el)), layer: layerOf(el, floating), pin: pinnedOf(el)});
     }
     // A target is judged scrolled clear of a pinned box it can be scrolled
     // clear of, so the two are never neighbors.
