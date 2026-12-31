@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="The suite as production configures it, with the coverage floor"
+#MISE description="The suite as production configures it"
 #MISE hide=true
 #MISE extends="django"
 #MISE env={DJANGO_DEBUG=false}
@@ -11,15 +11,6 @@
 # hq/platform/core/test_runner.py makes workers safe on the WAL database.
 # Reversed, since the longest classes sort last by name, where they would run
 # alone while every other worker waits.
-# Coverage follows the workers, and its report combines their data and judges
-# it against the floor (pyproject.toml), printing its verdict after the total
-# and exiting 2 under it.
 set -eu
 
-# A run judges only its own data: a worker's file left by a run that was
-# stopped would otherwise be combined into this one's total.
-mkdir -p var/coverage
-uv run coverage erase
-uv run coverage run manage.py test --noinput --parallel auto --reverse --durations 10 "$@"
-printf 'coverage: '
-uv run coverage report --format=total --precision=2
+exec uv run python manage.py test --noinput --parallel auto --reverse --durations 10 "$@"

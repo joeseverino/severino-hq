@@ -371,7 +371,7 @@ suites share the machine's memory:
 | Job | What it runs |
 | --- | --- |
 | `lint` | every `lint:*` gate, the Go controller's static half and the derived files among them |
-| `test` | the `test:*` gates side by side: the suite as production configures it with `DJANGO_DEBUG` unset and the coverage floor, the Go controller's tests and the rest |
+| `test` | the `test:*` gates side by side: the suite as production configures it with `DJANGO_DEBUG` unset, the Go controller's tests and the rest |
 | `browser` | the browser gates ([Browser layout](#browser-layout)) |
 | `build` | the image build and what an image must pass |
 | `scan` | no secret in the history; in CI, where CodeQL's own action analyzes, no alert GitHub holds open on the analyzed ref, so a dismissed one passes |

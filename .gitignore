@@ -16,7 +16,7 @@ venv/
 # Django
 *.sqlite3
 *.sqlite3-journal
-# Every database, upload, export, collected asset and coverage file a checkout
+# Every database, upload, export and collected asset a checkout
 # writes is under var/.
 var/
 

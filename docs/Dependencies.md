@@ -27,9 +27,8 @@ the code it runs to the runtime dependencies.
 
 ## Updates
 
-Renovate proposes every move above except the suite's Python release and
-coverage floor, which are decisions; a cosign move generates the host's verifier
-again. Its configuration is
+Renovate proposes every move above except the suite's Python release,
+which is a decision; a cosign move generates the host's verifier again. Its configuration is
 [`.github/renovate.json`](../.github/renovate.json), each rule with its reason
 beside it. [`.github/workflows/renovate.yml`](../.github/workflows/renovate.yml)
 runs it every six hours under HQ's GitHub App, narrowed to this repository,

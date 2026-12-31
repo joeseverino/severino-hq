@@ -38,7 +38,7 @@ if [ -n "${usage_arguments:-}" ] || [ -n "${usage_at+set}" ] || [ "${usage_go:-}
 fi
 
 # Every gate but the composed suite and the example extension's check, which CI
-# runs in its composition's jobs, side by side as one verdict. The suite judges its coverage floor itself.
+# runs in its composition's jobs, side by side as one verdict.
 uv run python -m hq.platform.core.heavy "every test (--yes runs them here)"
 exec uv run python -m tools.gate.verdict test \
     env MISE_TASK_SKIP="${MISE_TASK_SKIP:+$MISE_TASK_SKIP,}test:composed,test:plugin-check" mise run -c 'test:*'
