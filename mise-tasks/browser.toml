@@ -68,6 +68,6 @@ vars.labels = "tools.browser.catalog_layout.ScriptedCatalogLayoutTests"
 # change may mean to move a layout, and a page the look could not draw is said
 # in its log and judged by the other legs.
 ["browser:changes"]
-description = "Every catalog entry and page of HQ shot here and at CHECK_BASE, listing each shot that draws differently: the Browser changes job's report"
+description = "Every catalog entry and page of HQ shot here and at CHECK_BASE, listing each shot that draws differently: the Visual changes job's report"
 hide = true
 run = 'uv run python -m hq.platform.core.heavy the comparison of every page && base=${CHECK_BASE:-$(uv run python -m tools.gate.landing)} && mise run dev:look --base "$base" --only-shots --widths 390,1000,1435 catalog/all estate/all'

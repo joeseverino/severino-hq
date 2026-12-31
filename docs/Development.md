@@ -239,7 +239,7 @@ Which dependency groups a sync installs, and which tasks add the others:
 
 ## The gates
 
-Every gate is a task named `<job>:<gate>` (`mise run lint:ruff` runs one).
+Every gate is a task named `<job>:<gate>` (`mise run lint:mypy` runs one).
 Each CI job is named for the task it runs (`lint`, `test`, `browser`, `build`
 and `scan`) and reaches its job's gates through a wildcard.
 `GateReferenceTests` holds every job id to its task.
@@ -304,8 +304,9 @@ command that reruns just those. How long each task took is
 
 The whole verdict is kept in `var/gate/<name>.txt`, with each failed test's
 exception and traceback and each failed task's last lines, and all the run
-printed in `var/gate/<name>.log` (`HQ_GATE_VERDICTS` names another folder). A
-gate's first line names both files.
+printed in `var/gate/<name>.log` (`HQ_GATE_VERDICTS` names another folder),
+with the run before's in `<name>.prev.txt` and `<name>.prev.log`. A gate's first
+line names both files.
 
 What a gate prints is short enough to read whole: on a failure, each failed
 task's last lines and each failed test's traceback from its last frame in the
@@ -340,9 +341,10 @@ list.
 
 `mise run fast` answers in under a minute whether a change is worth pushing. It runs:
 
-- the quick gates: each task tagged `fast` whose `sources` hold a changed
-  file, as mise's `--affected` picks them. A gate whose tool reads a file at a
-  time (`[files]` in its usage) is handed the changed files alone;
+- `lint:files`, the checks that read one file at a time (`hk.pkl`), on the
+  changed files, or on every file where a pin or a check's own rules changed;
+- the other quick gates: each task tagged `fast` or `fix` whose `sources` hold
+  a changed file, as mise's `--affected` picks them;
 - the test modules the change edits;
 - for each changed module, the one named for it in the same package's tests:
   `test_foo.py` for `foo.py`. A module with no such file runs no test.
@@ -351,12 +353,10 @@ Nothing else is worked out from the change, and tests tagged `walk` are left
 out. So a pass never proves a change: GitHub's run on the pushed branch does.
 To try a test `fast` does not name, name it: `mise run test <label>`.
 
-Before anything judges the tree, each selected gate whose tool fixes what it
-finds runs its fix mode (`--fix` in its usage), and the verdict line names the
-files they rewrote, which are left uncommitted. Only `fast` and `mise run fix`
-pass `--fix`. The gates and the tests then run together in one `mise run`,
-which goes on past a failure, so one run names every one. Its output is kept
-in `var/gate/fast.log` ([The gates](#the-gates)).
+First `lint:files` and each gate tagged `fix` write what their tools fix, and
+the verdict line names the files they rewrote, which are left uncommitted. The
+other gates and the tests then judge what that left. Each run goes on past a
+failure, so one `fast` names every one.
 
 `mise run fast [BASE]` reads the change against the merge base with `BASE` (or
 `$CHECK_BASE`), or with the branch HEAD lands on (`landing` in
@@ -440,7 +440,7 @@ worker, which would hold every tree it parsed for the rest of the run:
   walk takes and answers JSON. `django_printers` is one.
 
 The wording rules are Vale's, in `tools/lint/vale`: `.vale.ini` there says
-which files each style reads, `styles` holds the rules, and `lint:prose` runs
+which files each style reads, `styles` holds the rules, and `lint:files` runs
 them. Each rule swaps one word or character for another; a wording rule that
 would ask for a rewrite is a line in [Design](Design.md#rules), never a check.
 `hq/platform/core/plain_words.py` hands Vale the template attributes and tag
@@ -729,7 +729,7 @@ The example homelab's values have the shapes and lengths real providers give
 (both tailnet addresses and a MagicDNS name per device, long image tags, a
 zone with many records), so a layout that holds there holds on real data.
 Each is invented or shared by every network:
-`lint:source-scans` fails on an address outside the ranges set aside for
+`lint:files` fails on an address outside the ranges set aside for
 examples and shared by every network, and on a private host name.
 
 #### Engines and legs

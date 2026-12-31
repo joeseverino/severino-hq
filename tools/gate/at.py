@@ -94,10 +94,10 @@ GO_TEST = [
 # Where gotestsum writes the go test events it renders (`go doc cmd/test2json`).
 GO_EVENTS = "GOTESTSUM_JSONFILE"
 # The shell suites, each run through the task lint:shell runs them with, which
-# says which shells a suite runs under (mise-tasks/lint/shell/suites).
+# says which shells a suite runs under (mise-tasks/lint/shell).
 SHELL_SUITES = "tests/shell"
 SHELL_SUITE = "test-*.sh"
-SHELL_TASK = "lint:shell:suites"
+SHELL_TASK = "lint:shell"
 MISE = ["mise"]
 # A folder of fixtures a test reads by path, from any tree: Go's convention, which go build skips
 # (`go help packages`), and a Python test may read another tree's (a case table the controller shares).

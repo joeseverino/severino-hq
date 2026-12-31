@@ -78,9 +78,9 @@ every change. Each rule is a test class, and the class docstring is the rule:
   that a GET writes nothing.
 
 The lint gates hold the rest, each rule with its reason in its own file:
-`lint:ast-grep` (`tools/lint/ast-grep/rules`), `lint:imports` (the contracts
-in `pyproject.toml`'s `[tool.importlinter]`), `lint:js`, `lint:css`,
-`lint:prose` and `lint:deptry`. An extension takes its own path:
+`lint:files` (`hk.pkl`, `tools/lint/ast-grep/rules`), `lint:imports` (the contracts
+in `pyproject.toml`'s `[tool.importlinter]`), `lint:js`, `lint:css`
+and `lint:deptry`. An extension takes its own path:
 [Extensions](Plugins.md).
 
 Outside these, `mise run check` also needs the domain's migrations committed

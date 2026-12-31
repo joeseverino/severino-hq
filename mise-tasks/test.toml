@@ -32,8 +32,8 @@ timeout = "30m"
 # A quick gate too: here go test reruns only the packages whose files moved. The
 # race detector triples a package's memory, so it is GitHub's.
 tags = ["fast"]
-# What the Go tests read, which tools/pipeline/legs.py and fast match a change
-# against, so the Test job and fast leave them out when none moved: the
+# What the Go tests read, which fast matches a change against, so it leaves
+# them out when none moved: the
 # controller, the units and host files under deploy/ its host checks hold to,
 # and the directories of elsewhere its tests open a file in.
 sources = [

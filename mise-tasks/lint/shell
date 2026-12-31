@@ -1,9 +1,9 @@
 #!/bin/sh
-#MISE description="Each shell suite named, under every shell its first line calls for: what lint:shell and mise run test run a suite through"
+#MISE description="The shell suites pass, each under every shell its first line calls for"
 #MISE hide=true
 #MISE quiet=true
 #MISE env={GIT_TEMPLATE_DIR=""}
-#USAGE arg "<suite>..." var=#true help="The suites, tests/shell/test-*.sh, here or in another tree"
+#USAGE arg "[suites]..." var=#true help="Only these, tests/shell/test-*.sh, here or in another tree; every suite by default"
 set -eu
 
 # A repository a suite makes or clones gets none of git's template (its
@@ -19,7 +19,8 @@ if [ -x /bin/dash ] && [ ! /bin/sh -ef /bin/dash ]; then
     shells="${shells} /bin/dash"
 fi
 # mise hands the suites over shell-quoted, one word each.
-eval "set -- ${usage_suite:-}"
+eval "set -- ${usage_suites:-}"
+[ "$#" -gt 0 ] || set -- tests/shell/test-*.sh
 # Each run is a task of its own, lint:shell:suite with its shell and suite, so
 # mise runs them side by side (each suite uses its own temporary directory),
 # keeps each one's output together in the order asked, and names every run

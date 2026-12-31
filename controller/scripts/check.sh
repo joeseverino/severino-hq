@@ -4,13 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# lint:controller --fix: write what the first three checks below would refuse,
-# and leave the checking to the run that follows.
-if [ "${usage_fix:-}" = true ]; then
+# lint:controller --fix writes what the first three checks below would refuse, then checks the rest.
+fix="${usage_fix:-}"
+if [ "$fix" = true ]; then
     gofmt -w .
     go fix ./...
-    go generate ./...
-    exit 0
 fi
 
 echo "==> gofmt"
@@ -55,7 +53,12 @@ git -C "$checkout" archive "$(GIT_INDEX_FILE=$scratch/index git write-tree)" | t
 drift=$(cd "$scratch/tree" && find controller -name '*.gen.go' | while IFS= read -r generated; do
     cmp -s "$generated" "$checkout/$generated" || printf '%s\n' "$generated"
 done)
-if [ -n "$drift" ]; then
+# Only a file that differs is written: go test runs again each package that reads one written since.
+if [ "$fix" = true ]; then
+    printf '%s' "$drift" | while IFS= read -r generated || [ -n "$generated" ]; do
+        cp "$scratch/tree/$generated" "$checkout/$generated"
+    done
+elif [ -n "$drift" ]; then
     printf '%s\n' "$drift" >&2
     echo "Generated files differ from their specs. Run: go generate ./... (in controller/) and commit the result." >&2
     exit 1

@@ -1,119 +1,115 @@
-// The linters that read one file at a time, which hk hands only the files it is
-// given (mise.toml, the hk task template). Each gate is two steps:
-// <gate> reads each file it is handed that its glob matches, and <gate>-whole
-// reads the whole tree, run when a file it names changed (the tool's own
-// config, its pins) or when the gate is run alone, on every file.
+// The checks that read one file at a time (lint:files). Each step reads the files
+// it is handed that it matches: a change's own (`mise run fast`), or all of them.
+// A step's fix ends on its check, so a fix run still reports what it could not fix.
 amends "hk:/Config.pkl"
 
 import "hk:/Builtins.pkl"
 
-// What every gate reads besides its files: the tools' pins and the tasks.
-local toolchain = List("pyproject.toml", "uv.lock", "mise.toml", "mise.lock", "mise-tasks/*.toml", "tools/pipeline/toolchain.env")
 local astGrep = "ast-grep scan -c tools/lint/ast-grep/sgconfig.yml"
 
 // Ruff and ast-grep both rewrite *.py in parallel fix steps, so a check that
 // passed before the other's fix runs again on what that fix wrote.
 recheck_after_fix = true
+// One run names everything that failed.
+fail_fast = false
+
+local files = new Mapping {
+  // Ruff's own excludes hold for a file it is handed too (--force-exclude).
+  ["ruff"] {
+    glob = List("**/*.py")
+    check = "uv run ruff check --force-exclude {{files}} && uv run ruff format --check --force-exclude {{files}}"
+    fix = "uv run ruff check --fix-only --quiet --force-exclude {{files}} && uv run ruff format --quiet --force-exclude {{files}} && uv run ruff check --force-exclude {{files}}"
+  }
+  // Each rule's files: and ignores: say which modules it holds. A
+  // suppression no match needs any more fails.
+  ["ast-grep"] {
+    glob = List("**/*.py")
+    check = "\(astGrep) --error=unused-suppression {{files}}"
+    fix = "\(astGrep) --update-all {{files}} >/dev/null; \(check)"
+  }
+  // A rule's cases prove it refuses what it is for.
+  ["ast-grep-rules"] {
+    glob = List("tools/lint/ast-grep/**")
+    check = "ast-grep test -c tools/lint/ast-grep/sgconfig.yml --skip-snapshot-tests"
+  }
+  // No fix mode: a correction can rename an identifier in one file and not
+  // where it is used. _typos.toml's excludes hold for a file handed to it.
+  ["spelling"] {
+    glob = List("**/*")
+    check = "typos --force-exclude {{files}}"
+  }
+  // plain_words leaves out a file outside the tree Vale reads
+  // (plain_words.TREE), and hands Vale the template attributes and tag
+  // literals it cannot read, so one report names every finding.
+  ["prose"] {
+    glob = List("**/*.py", "**/*.html", "**/*.md", "**/*.js", "**/*.css", "**/*.go", "**/*.sh")
+    check = "uv run python -m hq.platform.core.plain_words --changed {{files}}"
+    // Vale reads the files it is handed one after another.
+    batch = true
+  }
+  // The sentence rule extensions are held to (plugin_validation), over
+  // the host's code that builds page text; the rule leaves out tests,
+  // migrations and management commands itself.
+  ["sentence-ends"] {
+    glob = List("hq/platform/application/**/*.py", "hq/domains/**/*.py")
+    check = "uv run python -m hq.platform.core.plugin_validation . {{files}}"
+  }
+  // An endpoint can sit in a file of any language, so the step
+  // is handed every file and reads those that are text.
+  ["source-scans"] {
+    glob = List("**/*")
+    check = "uv run python -m tools.source_scans {{files}}"
+  }
+  // The rules a file keeps on its own, which the extension check holds
+  // an extension's files to as well; each rule names the files it reads.
+  ["file-rules"] {
+    glob = List("**/*.html", "**/*.css", "hq/**/*.py")
+    // The inbound-events Worker's pages are HQ's templates rendered, and
+    // the rules read those templates.
+    exclude = List("worker/public/**")
+    check = "uv run python -m hq.platform.application.file_rules . {{files}}"
+    // One rule reads its words from the example estate, so Django loads, on a database that is never opened.
+    env {
+      ["DJANGO_SETTINGS_MODULE"] = "hq.config.settings"
+      ["SEVERINO_DATABASE_PATH"] = ""
+      ["SEVERINO_SANDBOX"] = "1"
+      ["DJANGO_DEBUG"] = "1"
+      ["DJANGO_SECRET_KEY"] = "gate-only-key-not-a-real-secret"
+      ["SEVERINO_HQ_PLUGINS"] = ""
+    }
+  }
+  // mise runs a file under mise-tasks/ only when it is executable, and
+  // hides one that is not; each starts with a shebang.
+  ["task-modes"] = (Builtins.check_shebang_scripts_are_executable) {
+    glob = List("mise-tasks/**")
+    exclude = List("**/*.toml")
+  }
+  ["shellcheck"] = (Builtins.shellcheck) {
+    check = "shellcheck -x {{files}}"
+    // No fix: quoting an expansion can change what a script does.
+    check_diff = null
+    check_after_diff = false
+  }
+  ["jobs-paginated"] {
+    match_any = List(
+      new { types = List("sh", "bash") },
+      new { glob = List(".github/workflows/*.yml", ".github/actions/*/action.yml") }
+    )
+    exclude = List("**/test-*.sh")
+    check = "! grep -HnE 'gh api.*/jobs|/jobs.*gh api' {{files}} | grep -v -e --paginate || { echo 'GitHub lists the jobs of a run a page at a time: add --paginate'; exit 1; }"
+  }
+  ["mktemp-suffix"] {
+    types = List("sh", "bash")
+    check = #"! grep -HnE "mktemp[^|;]*XXX+[^X\"' )]" {{files}} || { echo "BSD mktemp fills only trailing Xs, so two runs would share this path: end it on them"; exit 1; }"#
+  }
+}
 
 hooks {
   ["check"] {
-    steps {
-      // Ruff's own excludes hold for a file it is handed too (--force-exclude).
-      ["ruff"] {
-        glob = List("**/*.py")
-        check = "uv run ruff check --force-exclude {{files}} && uv run ruff format --check --force-exclude {{files}}"
-        fix = "uv run ruff check --fix-only --quiet --force-exclude {{files}} && uv run ruff format --quiet --force-exclude {{files}}"
-      }
-      ["ruff-whole"] {
-        glob = toolchain
-        check = "uv run ruff check . && uv run ruff format --check ."
-        fix = "uv run ruff check --fix-only --quiet . && uv run ruff format --quiet ."
-      }
-      // Each rule's files: and ignores: say which modules it holds, from the
-      // repository root, so a file handed to the scan is held as the whole
-      // scan holds it. A suppression no match needs any more fails.
-      ["ast-grep"] {
-        glob = List("**/*.py")
-        check = "\(astGrep) --error=unused-suppression {{files}}"
-        fix = "\(astGrep) --update-all {{files}} >/dev/null"
-      }
-      // A rule's cases (rule-tests/) prove it refuses what it is for before its
-      // scan is trusted to find nothing.
-      ["ast-grep-whole"] {
-        glob = List("tools/lint/ast-grep/**") + toolchain
-        check = "ast-grep test -c tools/lint/ast-grep/sgconfig.yml --skip-snapshot-tests && \(astGrep) --error=unused-suppression ."
-        fix = "\(astGrep) --update-all . >/dev/null"
-      }
-      // No fix mode: a correction can rename an identifier in one file and not
-      // where it is used. _typos.toml's excludes hold for a file handed to it.
-      ["spelling"] {
-        glob = List("**/*")
-        check = "typos --force-exclude {{files}}"
-      }
-      ["spelling-whole"] {
-        glob = List("_typos.toml") + toolchain
-        check = "typos"
-      }
-      // plain_words leaves out a file outside the tree Vale reads
-      // (plain_words.TREE), and hands Vale the template attributes and tag
-      // literals it cannot read, so one report names every finding.
-      ["prose"] {
-        glob = List("**/*.py", "**/*.html", "**/*.md", "**/*.js", "**/*.css", "**/*.go", "**/*.sh")
-        check = "uv run python -m hq.platform.core.plain_words --changed {{files}}"
-      }
-      ["prose-whole"] {
-        glob = List("tools/lint/vale/**", "hq/platform/core/plain_words.py", "hq/platform/application/interface_text.py") + toolchain
-        check = "uv run python -m hq.platform.core.plain_words --whole"
-      }
-      // The sentence rule extensions are held to (plugin_validation), over
-      // the host's code that builds page text; the rule leaves out tests,
-      // migrations and management commands itself.
-      ["sentence-ends"] {
-        glob = List("hq/platform/application/**/*.py", "hq/domains/**/*.py")
-        check = "uv run python -m hq.platform.core.plugin_validation . {{files}}"
-      }
-      ["sentence-ends-whole"] {
-        glob = List("hq/platform/core/plugin_validation.py") + toolchain
-        check = "uv run python -m hq.platform.core.plugin_validation . hq/platform/application hq/domains"
-      }
-      // An endpoint can sit in a file of any language, so the step
-      // is handed every file and reads those that are text.
-      ["source-scans"] {
-        glob = List("**/*")
-        check = "uv run python -m tools.source_scans {{files}}"
-      }
-      ["source-scans-whole"] {
-        glob = List("tools/source_scans.py") + toolchain
-        check = "uv run python -m tools.source_scans"
-      }
-      // The rules a file keeps on its own, which the extension check holds
-      // an extension's files to as well; each rule names the files it reads.
-      ["file-rules"] {
-        glob = List("**/*.html", "**/*.css", "hq/**/*.py")
-        // The inbound-events Worker's pages are HQ's templates rendered, and
-        // the rules read those templates.
-        exclude = List("worker/public/**")
-        check = "uv run python -m hq.platform.application.file_rules . {{files}}"
-      }
-      ["file-rules-whole"] {
-        // and the declarations its rules read their words from.
-        glob = List(
-          "hq/platform/application/file_rules.py",
-          "hq/platform/application/table_layout.py",
-          "hq/platform/core/example_estate/automation.py"
-        ) + toolchain
-        check = "uv run python -m hq.platform.application.file_rules . templates static hq tests examples"
-      }
-      // mise runs a file under mise-tasks/ only when it is executable, and
-      // hides one that is not; each starts with a shebang.
-      ["task-modes"] = (Builtins.check_shebang_scripts_are_executable) {
-        glob = List("mise-tasks/**")
-        exclude = List("**/*.toml")
-      }
-      ["task-modes-whole"] {
-        glob = toolchain
-        check = "git ls-files -z mise-tasks ':!*.toml' | xargs -0 hk util check-shebang-scripts-are-executable"
-      }
-    }
+    steps = files
+  }
+  ["fix"] {
+    fix = true
+    steps = files
   }
 }

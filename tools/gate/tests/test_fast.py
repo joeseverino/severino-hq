@@ -3,7 +3,6 @@
 import contextlib
 import io
 import os
-import subprocess
 import tempfile
 from pathlib import Path, PurePath
 from unittest import mock
@@ -52,28 +51,21 @@ class FastTests(SimpleTestCase):
         root = self.checkout()
         base = self.git("rev-parse", "HEAD")
         (root / "example/source.py").write_text("EXAMPLE = 2\n")
-        real = subprocess.run
-
-        def mise(command, *args, **kwargs):
-            """Every run of mise passes, and the fix mode's writes the derived file; every other command runs."""
-
-            if command[0] != "mise":
-                return real(command, *args, **kwargs)
-            (root / "example/derived.json").write_text("2\n")
-            return subprocess.CompletedProcess(command, 0)
-
         verdicts = root.parent / "verdicts"
-        listed = {
-            "example:files": {"usage": 'arg "[files]..." var=#true\nflag "--fix"'},
-            "example:whole": {"usage": ""},
-        }
+
+        def ran(_gate, label, _command):
+            """Every run of mise passes, and the fixes' writes the derived file."""
+
+            if label == "fixes":
+                (root / "example/derived.json").write_text("2\n")
+            return Step(label)
+
         with (
             mock.patch.object(verdict, "VERDICTS", verdicts),
-            mock.patch.object(fast, "quick_tasks", return_value=listed),
-            mock.patch.object(fast, "selected_tasks", return_value=tuple(listed)),
+            mock.patch.object(fast, "affected", return_value=[]),
             mock.patch.object(landing, "merge_base", return_value=base),
-            mock.patch.object(fast.subprocess, "run", side_effect=mise),
-            mock.patch.object(verdict.Gate, "run", side_effect=lambda label, _command: Step(label)),
+            mock.patch.object(verdict.Gate, "run", autospec=True, side_effect=ran),
+            mock.patch.dict(os.environ),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             status = fast.main(mock.Mock(text=mock.Mock(return_value="")))
@@ -88,14 +80,14 @@ class FastTests(SimpleTestCase):
 @tag("source")
 class SelectableTests(SimpleTestCase):
     def test_every_gate_fast_may_run_is_selected_by_what_it_reads(self):
-        """fast runs a gate only when mise's --affected picks it among those tagged QUICK, by its
+        """fast runs a gate only when mise's --affected picks it among those tagged FIX or QUICK, by its
         sources: one with no sources is picked on every change."""
 
         from tests.mise_tasks import matched
 
         listed = mise_tasks()
         for name, task in listed.items():
-            if fast.QUICK not in (task.get("tags") or ()):
+            if not {fast.FIX, fast.QUICK} & {*(task.get("tags") or ())}:
                 continue
             with self.subTest(name):
                 self.assertTrue(

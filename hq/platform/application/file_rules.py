@@ -1,6 +1,6 @@
 """The rules a template, stylesheet or module keeps on its own, each judged one file at a time.
 
-One declaration for both doors: the host's quick gate (``lint:file-rules``)
+One declaration for both doors: the host's quick gate (``lint:files``)
 hands it the files a change touched, and the extension check
 (``plugin_validation``) reads a package's whole tree. Each rule carries the
 cases it refuses and passes, which one test walks.

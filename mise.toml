@@ -8,7 +8,7 @@
 #   mise run fast       the inner loop: only what the change touches
 #   mise run check      every gate CI runs; check:release before a release
 #   mise run <job>      one of CI's jobs: lint, test, browser, build, scan
-#   mise run <gate>     one gate a verdict names, e.g. `mise run lint:ruff`
+#   mise run <gate>     one gate a verdict names, e.g. `mise run lint:mypy`
 #   mise tasks          what an agent starts from; --hidden for every task
 #
 # A gate is a task named <job>:<gate>, declared in its job's file under
@@ -100,14 +100,14 @@ shellcheck = "0.12.0"
 arbitre = "3.1.0"
 # The workflows' security audit (lint:workflows), offline.
 zizmor = "1.33.1"
-# The prose linter: HQ's wording rules, in tools/lint/vale/.vale.ini (lint:prose).
+# The prose linter: HQ's wording rules, in tools/lint/vale/.vale.ini (lint:files).
 vale = "3.33.1"
-# The spelling check, American English, in _typos.toml (lint:spelling).
+# The spelling check, American English, in _typos.toml (lint:files).
 typos = "1.53.0"
-# Structural rules over the source, in tools/lint/ast-grep/ (lint:ast-grep).
+# Structural rules over the source, in tools/lint/ast-grep/ (lint:files).
 ast-grep = "0.51.4"
 # Hands the linters that read a file at a time only the files a change touched
-# (hk.pkl, the hk task template).
+# (hk.pkl, lint:files).
 "aqua:jdx/hk" = "2.18.0"
 yq = "4.55.1"
 jq = "1.8.2"
@@ -115,10 +115,10 @@ uv = "0.14.0"
 # The Scorecard the pinned ossf/scorecard-action builds against (its go.mod).
 # Lazy, as age is: only lint:scorecard runs it.
 scorecard = { version = "5.7.0", lazy = true }
-# Seals a failed Compose run's output (tools/pipeline/seal-failure-logs.sh). Lazy:
+# Seals a failed Production image run's output (tools/pipeline/seal-failure-logs.sh). Lazy:
 # `mise install` leaves it to its first use, held to mise.lock all the same.
 age = { version = "1.4.0", lazy = true }
-# The image scan (image:trivy, here and in Compose) and the Dockerfile checks
+# The image scan (image:trivy, here and in Production image) and the Dockerfile checks
 # (lint:trivy-config). Installed with the toolchain, never lazily: a fast gate
 # in the lint job runs it, and that job must find it whatever ran before.
 trivy = "0.77.0"
@@ -201,19 +201,6 @@ env = { SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "
 tags = ["derived"]
 usage = 'flag "--fix" help="Rewrite the file instead of checking: mise run fix runs it"'
 run = 'uv run python manage.py {{ vars.command }} $([ "${usage_fix:-}" = true ] || echo --check)'
-
-# A quick gate whose linter reads a file at a time, as hk runs it (hk.pkl):
-# handed files, as fast hands each the files a change touched, the step
-# `vars.step` reads those its glob matches, and `<step>-whole` the whole tree
-# when one of them is a file it names; handed none, `<step>-whole` reads the
-# whole tree. hk.pkl says what each reads, so mise selects it on any change.
-[task_templates.hk]
-tags = ["fast"]
-sources = ["**/*"]
-outputs = []
-# A task's usage is added to this one: a gate whose tool fixes declares --fix.
-usage = 'arg "[files]..." var=#true help="Only these, as fast hands it the files a change touched; none reads the whole tree"'
-run = 'eval "set -- ${usage_files:-}"; mode=$([ "${usage_fix:-}" = true ] && echo --fix || echo --check); if [ "$#" -gt 0 ]; then exec hk check "$mode" --no-stage -S {{ vars.step }} -S {{ vars.step }}-whole -- "$@"; else exec hk check "$mode" --no-stage -S {{ vars.step }}-whole --all; fi'
 
 # A browser gate: django's env, WebKit and the lint tools
 # (axe-core, which the survey runs) installed first, and the test labels its
@@ -352,67 +339,19 @@ arg "[base]" env="CHECK_BASE" help="The ref to diff against; default the branch 
 '''
 run = "uv run python -m tools.gate.fast"
 
-# fast's tests, beside its quick gates in one run of mise (tools/gate/fast.py). Its
-# own output setting outranks the summary of that run's config (mise.fast.toml), so
-# the tests print as they run, where the verdict reads which failed. The walks (over
-# every page, seed, rule or kind) are CI's.
+# fast's tests, beside its quick gates in one run of mise (tools/gate/fast.py).
+# The walks (over every page, seed, rule or kind) are CI's.
 [tasks."fast:tests"]
 description = "fast's test run: mise run fast"
 hide = true
 extends = "django"
-output = "prefix"
 usage = 'arg "<labels>..." var=#true help="The test modules fast picked"'
-# The tests' own mise runs read the checkout's config alone.
-run = 'eval "set -- ${usage_labels}"; exec env -u MISE_ENV uv run python manage.py test --noinput --parallel auto --exclude-tag walk --exclude-tag heavy "$@"'
+run = 'eval "set -- ${usage_labels}"; exec uv run python manage.py test --noinput --parallel auto --exclude-tag walk --exclude-tag heavy "$@"'
 
 [tasks.lint]
 description = "Run every linter and static check"
 usage = 'long_about "Every lint:* gate, as CI runs them: lint, types, structure, dependencies, security and derived files."'
 run = "uv run python -m tools.gate.verdict lint mise run -c 'lint:*'"
-# What a pull request's Lint job reads, which tools/pipeline/legs.py matches
-# its change against (docs/Development.md, What a pull request runs).
-# Lint reads every tracked file: the source tests walk the tree and lint:patch
-# reads the whole change. So these name each top-level path, and a new one no
-# leg names runs every leg until it is placed here and in each leg it reaches.
-sources = [
-  ".github/**/*",
-  "composition/**/*",
-  "controller/**/*",
-  "demo/**/*",
-  "deploy/**/*",
-  "docs/**/*",
-  "examples/**/*",
-  "hq/**/*",
-  "hq_bridge/**/*",
-  "hq_runner/**/*",
-  "hq_sdk/**/*",
-  "mise-tasks/**/*",
-  "static/**/*",
-  "templates/**/*",
-  "tests/**/*",
-  "tools/**/*",
-  "worker/**/*",
-  ".editorconfig",
-  ".gitattributes",
-  ".gitignore",
-  ".worktreeinclude",
-  "AGENTS.md",
-  "CLAUDE.md",
-  "Dockerfile",
-  "Dockerfile.dockerignore",
-  "LICENSE",
-  "README.md",
-  "_typos.toml",
-  "hk.pkl",
-  "manage.py",
-  "mise.fast.toml",
-  "mise.lock",
-  "mise.toml",
-  "osv-scanner.toml",
-  "pyproject.toml",
-  "uv.lock",
-]
-outputs = []
 
 [tasks.scan]
 hide = true

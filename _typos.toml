@@ -1,4 +1,4 @@
-# The spelling check (lint:spelling), here and over each extension's project
+# The spelling check (lint:files), here and over each extension's project
 # (tools/pipeline/check-plugin.sh): HQ writes American English.
 
 [files]

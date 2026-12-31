@@ -8,6 +8,7 @@ that passed printed `mise tasks log`'s.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -46,13 +47,13 @@ ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 # A traceback's frame in code of the test's own, not of unittest's asserts.
 OWN_FRAME = re.compile(r'^  File "(?![^"]*/unittest/)')
 # How many of a failed task's last lines, and of a traceback's first, are kept.
-TAIL, TRACEBACK = 20, 60
+TAIL, TRACEBACK = 40, 60
 # Past this many failing tests the line names the first few and counts the rest,
 # and the rerun names their classes.
 SHOWN = 10
 # How many error annotations GitHub shows of one step, how many of a failed task's last lines one holds, and
 # where a line is cut, so the whole stays under the 4,096 characters the runner keeps of a message.
-ANNOTATED, ANNOTATED_LINES, ANNOTATED_WIDTH = 10, 12, 250
+ANNOTATED, ANNOTATED_LINES, ANNOTATED_WIDTH = 10, 24, 150
 # The command that reruns a test by label, by the task or gate it failed under.
 TESTS_RERUN = {"test:composed": "mise run test --composed"}
 TEST_RERUN = "mise run test"
@@ -155,7 +156,9 @@ class Step:
 
 
 def last_lines(text: str) -> list[str]:
-    return [ESCAPE.sub("", line) for line in text.splitlines() if line.strip()][-TAIL:]
+    said = (ESCAPE.sub("", line) for line in text.splitlines() if line.strip())
+    # mise writes a task's own command first, which its name already says.
+    return [line for line in said if not line.startswith("$ ")][-TAIL:]
 
 
 def narrowed(labels: list[str]) -> list[str]:
@@ -199,6 +202,13 @@ def annotation(title: str, lines: list[str]) -> str:
     return f"::error title={title.replace(':', '%3A').replace(',', '%2C')}::{said}"
 
 
+def before(kept: Path) -> None:
+    """Move the last run's file to <name>.prev beside it, unless another run closing now has."""
+
+    with contextlib.suppress(FileNotFoundError):
+        kept.replace(kept.with_stem(f"{kept.stem}.prev"))
+
+
 class Gate:
     """One gate's run, opened before anything it prints and closed on its verdict.
 
@@ -214,6 +224,8 @@ class Gate:
         stem = re.sub(r"[^\w.-]+", "-", name).strip("-")
         self.path, self.log = VERDICTS / f"{stem}.txt", VERDICTS / f"{stem}.log"
         self.log.parent.mkdir(parents=True, exist_ok=True)
+        # mise keeps one run of a task, so a failure a rerun would write over is moved beside it.
+        before(self.log)
         self.log.write_bytes(b"")
         # A CI job's log is the only one kept of it, and a person at a terminal follows the run, or debugs in it.
         self.shows_all = bool(os.environ.get("CI")) or sys.stdout.isatty()
@@ -320,6 +332,7 @@ class Gate:
         # Whole beside it first, so a reader never sees half of one.
         whole = self.path.with_name(f"{self.path.name}.{os.getpid()}")
         whole.write_text("\n".join(kept) + "\n", encoding="utf-8")
+        before(self.path)
         whole.replace(self.path)
         with self.log.open("a", encoding="utf-8") as log:
             log.write(f"{line}\n")

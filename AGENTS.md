@@ -26,8 +26,9 @@ What the listing does not say:
   it edits, and for each changed module the one named for it in the same
   package's tests (`test_foo.py` for `foo.py`). It infers nothing more, so GitHub's
   run on the pushed branch proves a change and `fast` passing does not. A
-  test it does not name is run by label. A check that can be handed files is
-  an hk step with a glob and a `-whole` twin (`hk.pkl`).
+  test it does not name is run by label.
+- A check that reads one file at a time is a step of `lint:files` (`hk.pkl`):
+  `hk check -S ruff` runs that one on the files you changed, `--all` on every one.
 - In a worktree of your own, try a change on `dev`, a throwaway
   server, never on `dev:live`, the main checkout's server on real data.
 - Before changing how the estate's findings are derived, or what their read
@@ -239,7 +240,7 @@ than styling a page.
 - A Ruff rule is switched off only in `pyproject.toml`, with the reason beside
   it; a line-level `# noqa` names its code and says why.
 - A `# type: ignore[code]` is for a wrong stub, with the reason.
-- A new `lint:ast-grep` rule is a file of its own, with its reason, in
+- A new ast-grep rule is a file of its own, with its reason, in
   `tools/lint/ast-grep/rules`, with its scope in its own `files:` and
   `ignores:` (`sgconfig.yml` there names the scopes), and its cases in
   `rule-tests/`.

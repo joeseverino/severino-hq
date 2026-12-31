@@ -825,7 +825,7 @@ Each MCP request runs its synchronous work on a thread of its own, as Django's
 handler gives each web request, so one slow call never queues another agent's.
 The door enters `thread_of_its_own` (`hq/platform/core/outside_requests.py`),
 the one way HQ's work outside Django's request cycle gets that thread and its
-connections checked before and closed after; `lint:ruff` holds that nothing
+connections checked before and closed after; Ruff holds that nothing
 else does it. A listen stream gives its request's thread and connections back
 once admitted, so an open stream holds neither; its brakes each borrow a thread
 for the moment they are asked. The agent limits' counts are kept in the serving

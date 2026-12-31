@@ -9,7 +9,7 @@ import json
 import re
 import subprocess
 import sys
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import override
@@ -35,14 +35,13 @@ _SHOWN_ATTRIBUTES = frozenset(
 _IDENTIFIER = re.compile(r"[a-z0-9_.:/#?&=%\- ]*\Z")
 # The wording rules' config, in the checkout a gate runs from.
 VALE_CONFIG = Path(__file__).resolve().parents[3] / "tools/lint/vale/.vale.ini"
-# What lint:prose hands Vale, from the repository's root, and what it leaves out.
+# What lint:files hands Vale, from the repository's root, and what it leaves out.
 TREE = (
     *("hq", "hq_sdk", "templates", "static", "controller", "tools", "tests", "demo", "deploy", "composition"),
     *("docs", "mise-tasks", "AGENTS.md", "README.md", "CLAUDE.md", "manage.py"),
 )
 _LEFT_OUT = ("node_modules", "vendor", "__pycache__")
 _GENERATED = ".gen.go"
-_TREE_GLOB = f"--glob=!{{{','.join(f'**/{name}/**' for name in _LEFT_OUT)},**/*{_GENERATED}}}"
 # What plain_words reads itself: the templates' pieces.
 WHOLE = ("templates", "hq", "hq_sdk")
 # The extension Vale reads a piece as, which the config's [formats] names.
@@ -153,14 +152,14 @@ def findings(alerts: dict, origins: list) -> list[str]:
     return found
 
 
-def _vale(text: str = "", files: Iterable[Path | str] = (), flags: Iterable[str] = ()) -> tuple[int, dict]:
+def _vale(text: str = "", files: Iterable[Path] = ()) -> tuple[int, dict]:
     """Vale's exit status and its alerts, which an error leaves empty: on
-    ``files`` as lint:prose reads the tree, or else on ``text``."""
+    ``files`` as lint:files reads the tree, or else on ``text``."""
 
-    files = [str(path) for path in files]
+    read = [str(path) for path in files]
     vale = subprocess.run(
-        ["vale", f"--config={VALE_CONFIG}", "--output=JSON", *flags, *(files or [f"--ext={_EXTENSION}"])],
-        input=None if files else text,
+        ["vale", f"--config={VALE_CONFIG}", "--output=JSON", *(read or [f"--ext={_EXTENSION}"])],
+        input=None if read else text,
         capture_output=True,
         text=True,
         check=False,
@@ -198,7 +197,7 @@ def tree_findings(alerts: dict) -> list[str]:
 
 
 def within(path: Path, tops: Iterable[str]) -> bool:
-    """Whether the whole run reads ``path``, from the repository's root, under ``tops``."""
+    """Whether lint:files reads ``path``, from the repository's root, under ``tops``."""
 
     return (
         path.parts[:1] in {(top,) for top in tops}
@@ -208,29 +207,22 @@ def within(path: Path, tops: Iterable[str]) -> bool:
 
 
 def main(arguments: list[str]) -> int:
-    """With ``--whole``, run from the repository's root, Vale reads ``TREE``
-    and plain_words ``WHOLE``; otherwise both read the ``paths`` given, with
-    ``--changed`` only those of them the whole run reads."""
+    """Vale and plain_words read the ``paths`` given, with ``--changed`` only
+    those of them lint:files reads."""
 
-    flags = {"--whole", "--changed"} & set(arguments)
-    given = [Path(path) for path in arguments if path not in flags]
-    tree: Sequence[Path | str] = given
-    tree_flags: tuple[str, ...] = ()
-    if "--whole" in flags:
-        paths, tree, tree_flags = [Path(path) for path in WHOLE], TREE, (_TREE_GLOB,)
-    elif "--changed" in flags:
-        read_here = [path for path in given if within(path, TREE)]
-        paths, tree = [path for path in read_here if within(path, WHOLE)], read_here
-    else:
-        paths = given
-    status, found, read = _found(paths, tree, tree_flags)
+    given = [Path(path) for path in arguments if path != "--changed"]
+    paths = given
+    if len(given) < len(arguments):
+        given = [path for path in given if within(path, TREE)]
+        paths = [path for path in given if within(path, WHOLE)]
+    status, found, read = _found(paths, given)
     if status:
         return status
     print("\n".join(found) if found else f"{read} read: no finding")
     return 1 if found else 0
 
 
-def _found(paths: list[Path], tree: Iterable[Path | str], tree_flags: tuple[str, ...]) -> tuple[int, list[str], str]:
+def _found(paths: list[Path], tree: Iterable[Path]) -> tuple[int, list[str], str]:
     """Vale's exit status, every finding on ``paths`` and on ``tree``, and what
     was read."""
 
@@ -239,7 +231,7 @@ def _found(paths: list[Path], tree: Iterable[Path | str], tree_flags: tuple[str,
     if status:
         return status, [], ""
     found = findings(alerts, origins)
-    status, alerts = _vale(files=tree, flags=tree_flags)
+    status, alerts = _vale(files=tree)
     if status:
         return status, [], ""
     return 0, tree_findings(alerts) + found, f"{len(origins)} attributes and tag literals"

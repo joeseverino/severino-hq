@@ -19,7 +19,7 @@ so a change that passes on a laptop passes in CI
 | Prove a change | a draft pull request from its branch into the integration branch (`pass/...`) it lands on: CI runs every leg the change reaches |
 
 Tests and lint rules hold the architecture: the `test_architecture*.py`
-modules, `lint:ast-grep` and
+modules, the ast-grep rules and
 `test_the_host_source_never_names_an_installed_extension`. The rest of the bar
 is written in `AGENTS.md`:
 [Rules that eliminate bug classes](../AGENTS.md#rules-that-eliminate-bug-classes)

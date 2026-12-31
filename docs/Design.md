@@ -100,7 +100,7 @@ A thing has one name. Those a page most often reaches for:
 | a wait | "shortly" |
 
 A capability and the button that runs it say the same words.
-*Gate:* `lint:prose`, whose Vale style `tools/lint/vale/styles/Plain` swaps
+*Gate:* `lint:files`, whose Vale style `tools/lint/vale/styles/Plain` swaps
 each retired label for its one name (`Retired.yml`), over the paths
 `tools/lint/vale/.vale.ini` gives it.
 

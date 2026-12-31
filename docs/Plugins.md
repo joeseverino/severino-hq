@@ -132,7 +132,7 @@ The host's own code is held to the same rule.
 
 The same source check holds each of the package's files to the rules the
 host's own keep one at a time (`hq.platform.application.file_rules`, the
-host's `lint:file-rules`), among them that a package ships no `templates`
+host's `lint:files`), among them that a package ships no `templates`
 directory. Each rule's message names the one way to write it.
 
 The shape of that surface is what the modules declare: each one's `__all__`

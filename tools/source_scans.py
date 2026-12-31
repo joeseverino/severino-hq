@@ -1,4 +1,4 @@
-"""`mise run lint:source-scans [files]`: no tracked text file names a reachable endpoint.
+"""The source-scans step of lint:files: no tracked text file names a reachable endpoint.
 
 This repository is public, so an address, a host key or a deployment's own name
 committed here is published whether or not anything treats it as a secret; what
