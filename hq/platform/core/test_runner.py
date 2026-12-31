@@ -327,6 +327,9 @@ def _init_worker_on_file_databases(counter, *args, **kwargs):
     lazily()
     DatabaseCreation.setup_worker_connection = use_the_file_clone
     stall_watch.workers = counter
+    # Before the worker's system check, which would read the sections: in a run with no database every
+    # worker opens the one file at once, and the one locked out leaks its connection.
+    switched_on.hold(switched_on.EVERY)
     started = _init_worker(counter, *args, **kwargs)
     prepare_this_process()
     return started
