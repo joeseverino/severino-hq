@@ -1,5 +1,5 @@
 # Copy to `dev.local.toml` in the repository root; git ignores it. Only
-# `mise run dev` reads it, and a new worktree never copies it in, so no other
+# `mise run dev:live` reads it, and a new worktree never copies it in, so no other
 # server can take this bind or database. The values below are placeholders.
 #
 # The names are HQ's own settings. mise expands nothing here: write absolute

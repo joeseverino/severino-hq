@@ -1,7 +1,5 @@
-# Written by `mise run fix` from each task's vars.writes in mise-tasks/*.toml,
-# the one declaration of a derived file (docs/Development.md, Derived files).
-# An attribute of hand-written files goes in a .gitattributes beside them.
-/.gitattributes linguist-generated
+# The derived files (docs/Development.md, Derived files), which diffs fold
+# and audit:loc leaves out.
 /controller/**/*.gen.go linguist-generated
 /controller/api/hq-connections.openapi.json linguist-generated
 /controller/api/hq-controller.openapi.json linguist-generated

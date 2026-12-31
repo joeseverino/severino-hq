@@ -10,7 +10,7 @@ as HQ; no page is made for the demo alone.
 | --- | --- |
 | `mise run demo:build [seed]` | Seeds a throwaway database, signs in, follows every link from the dashboard and saves each page to `var/demo` (another seed: `var/demo-<seed>`). |
 | `mise run browser:demo` | Builds, then serves `var/demo` over plain HTTP and checks it in WebKit (below), or in the engine `HQ_BROWSER_ENGINE` names. A leg of the `browser` gate and of CI's Browser job. |
-| `mise run dev:scratch --demo [--seed <seed>]` | Builds that seed and serves it on loopback, on a port the system picks; the log names the address. |
+| `mise run dev --demo [--seed <seed>]` | Builds that seed and serves it on loopback, on a port the system picks; the log names the address. |
 | `mise run dev:look --rule survey demo/all` | Builds the showcase if its sources changed, then judges each page `browser:demo` loads with every layout check the browser gates hold, at their widths, served as its static host serves it; `demo/<path>` names one page, `--seed` another set. |
 | `mise run dev:look --docs` | Builds the showcase and redraws every screenshot in the docs from it in WebKit, each framed as `SHOTS` in `tools/demo_shots.py` declares, so none shows a real HQ. Run it after a change to a page one shows. |
 

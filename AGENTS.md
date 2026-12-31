@@ -15,10 +15,10 @@ mise prints the tasks live, so this file does not list them:
 
 | To see | Run |
 | --- | --- |
-| the verbs to start from, each with when to reach for it | `mise tasks` |
+| the tasks to start from | `mise tasks` |
 | the steps they run, each runnable by the name a gate's output gives it | `mise tasks --hidden` |
 | what a task takes, without running it | `mise tasks info <task>` |
-| the examples a task carries (`dev:look`'s) | `mise run <task> --help` |
+| when to reach for a task, and its examples | `mise run <task> --help` |
 
 What the listing does not say:
 
@@ -28,8 +28,8 @@ What the listing does not say:
   run on the pushed branch proves a change and `fast` passing does not. A
   test it does not name is run by label. A check that can be handed files is
   an hk step with a glob and a `-whole` twin (`hk.pkl`).
-- In a worktree of your own, try a change on `dev:scratch`, a throwaway
-  server, never on `dev`, the main checkout's server on real data.
+- In a worktree of your own, try a change on `dev`, a throwaway
+  server, never on `dev:live`, the main checkout's server on real data.
 - Before changing how the estate's findings are derived, or what their read
   sets declare, profile them with `mise run audit:findings`: the stress
   estate, or with `--path` a copy of a real database, which it never writes.

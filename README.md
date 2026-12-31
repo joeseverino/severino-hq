@@ -179,7 +179,7 @@ docs/          architecture, operations and guides
 ```sh
 git clone https://github.com/joeseverino/severino-hq.git && cd severino-hq
 mise trust && mise install
-mise run dev:scratch --seed showcase
+mise run dev
 ```
 
 It ends on an `Open:` link, and each start opens the data the last one left;

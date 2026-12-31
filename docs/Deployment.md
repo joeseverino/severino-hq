@@ -1030,7 +1030,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_LOG_LEVEL` | development | a standard Python log level; `INFO` by default. What the host program waits to read (`severino.host`) is said at any |
 | `DJANGO_TEMPLATE_CACHE` | development | whether rendered templates are cached; on unless `DJANGO_DEBUG` |
 | `DJANGO_WHITENOISE_AUTOREFRESH` | development | serves static files from the source trees, uncached; refused with `DJANGO_DEBUG` off in a deployment check |
-| `HQ_DEV_PROFILE` | development | the development server's profile, `secure` for `dev` or `scratch` for `dev:scratch`; set by mise.toml |
+| `HQ_DEV_PROFILE` | development | the development server's profile, `secure` for `dev:live` or `scratch` for `dev`; set by mise.toml |
 | `HQ_DEV_ACCOUNT` | development | the scratch server's throwaway account, which its sign-in link signs in; set by mise.toml |
 | `UVICORN_HOST` | platform | the address the server listens on, which places HQ's own machine; set by the image's server before it serves, and for a development server by its task; the scratch sign-in link is routed only on loopback |
 | `UVICORN_PORT` | platform | the port the server listens on, which HQ's own path and the scratch sign-in link name; set by the image's server before it serves, and by `tools/dev/serve.py` once it has bound it |
@@ -1051,8 +1051,8 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `HQ_BROWSER_ENGINE` | development | the engine a run of browser tests draws in, installed as the run starts: `webkit` by default, or `chromium` |
 | `HQ_BROWSER_FINDINGS` | development | the folder a share of CI's browser run writes its findings to, which the Browser verdict job reads; unset, the run fails on its own findings; set by CI |
 | `HYPOTHESIS_PROFILE` | development | the Hypothesis profile every property runs under: `dev` by default, `ci` where Hypothesis detects CI, `search` for new examples each run, which the weekly Fuzz workflow sets |
-| `CI` | development | `true` where GitHub runs the tests, the one place a heavy test runs unasked; set by GitHub Actions |
-| `HQ_RUN_HEAVY` | development | `1` lets the runs a task starts hold heavy tests outside CI; set by a task given `--yes` |
+| `HQ_HEAVY` | development | `github` leaves the longest test runs to GitHub; set in `mise.local.toml` on a small machine, and unset they run |
+| `HQ_RUN_HEAVY` | development | `1` runs the longest tests even where `HQ_HEAVY` is `github`; set by `test --yes` and by `check` |
 | `HQ_TEST_REPORTS` | development | the folder a gate names for a test run to write each failed test into, with its exception and traceback; set by `tools/gate/verdict.py` |
 | `HQ_TEST_PROFILES` | development | the folder each test process writes one profile per test class into, for the report `mise run test --profile` prints; set by the test runner |
 

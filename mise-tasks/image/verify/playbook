@@ -3,7 +3,6 @@
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends=["image:build --runner-tag severino-hq-runner:ci-local"]
-#MISE depends_post=["image:docker stop"]
 # PLAYBOOK_HOST names the one host to run, fresh or upgraded, as CI gives each a
 # runner; both, one after the other, by default.
 set -eu

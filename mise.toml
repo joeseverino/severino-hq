@@ -254,8 +254,9 @@ env = { UV_NO_CACHE = "1", SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1
 # gitignored dev.local.toml (tools/dev/dev.local.example.toml), which no other
 # task reads. The profile's invariants come after the file, so it cannot
 # change them.
-[tasks.dev]
-description = "The operator's long-lived server on real data, behind a TLS proxy with single sign-on and 1Password secrets, with the automation worker beside it and no controller (docs/Development.md, Development servers); an agent runs dev:scratch"
+[tasks."dev:live"]
+hide = true
+description = "The operator's long-lived server on real data, behind a TLS proxy with single sign-on and 1Password secrets, with the automation worker beside it and no controller (docs/Development.md, Development servers)"
 raw = true
 usage = '''
 flag "--fresh" help="Delete its database and migrate a new one"
@@ -264,7 +265,7 @@ flag "--sign-in-key" help="Print the Issuer, Subject, Audience and public key it
 '''
 run = "tools/dev/dev.sh"
 
-[tasks.dev.env]
+[tasks."dev:live".env]
 _.file = "dev.local.toml"
 UVICORN_HOST = { required = "Copy tools/dev/dev.local.example.toml to dev.local.toml and fill it in" }
 UVICORN_PORT = { required = true }
@@ -287,7 +288,7 @@ SEVERINO_HQ_REVISION = "{{ exec(command='git rev-parse HEAD') }}"
 # Loopback, DEBUG on, a database of this checkout's own under var/dev/scratch,
 # so each worktree has its own. Shared by the scratch server and the commands
 # that open its database, which read its throwaway key from secret.env.
-[task_templates."dev:scratch-env".env]
+[task_templates."dev-env".env]
 _.file = "var/dev/scratch/secret.env"
 HQ_DEV_PROFILE = "scratch"
 # The throwaway account a new scratch database is seeded with.
@@ -301,23 +302,24 @@ SEVERINO_EXPORTS_ROOT = "{{ config_root }}/var/dev/scratch/exports"
 SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS = "1"
 SEVERINO_LOG_LEVEL = "WARNING"
 
-[tasks."dev:scratch"]
-extends = "dev:scratch-env"
+[tasks.dev]
+extends = "dev-env"
 raw = true
-description = "To try a change in a browser: a throwaway server on loopback, DEBUG on, its database kept between starts (--seed fills a new one, --fresh begins anew); --demo to browse the saved demo"
+description = "Run HQ locally with example data"
 usage = '''
+long_about "To try a change in a browser: a throwaway server on loopback with DEBUG on. Its database is kept between starts."
 flag "--demo" help="Serve the public demo's static site on loopback instead, built first by demo:build when its sources moved: --seed names which, showcase by default"
 flag "--fresh" help="Delete the scratch database and make a new one; without it, each start opens the last one as it was left"
-flag "--seed <seed>" help="Fill a new database with a data set by its name in SEEDS (hq/platform/core/seeds.py), which manage.py seed holds it to: the example homelab as showcase (advanced security checks) or standard, a state of one mechanism (app-updates, update-merging), empty, or scale (years of records)"
+flag "--seed <seed>" help="Fill a new database with another data set than showcase, by its name in SEEDS (hq/platform/core/seeds.py), which manage.py seed holds it to: the example homelab as showcase (advanced security checks) or standard, a state of one mechanism (app-updates, update-merging), empty, or scale (years of records)"
 flag "--port <port>" help="Another port than 8020, such as beside a server of another checkout; 0 takes any free one"
 flag "--reload" negate="--no-reload" help="Restart on each change to Python or a template, as it does by default; --no-reload serves the code it started with, without the reloader's supervising process and its memory"
-flag "--runner" help="To walk Playbooks end to end, as dev always does: serve the bridge and start the real automation worker as it starts and on each scan or run asked, scanning tools/dev/scratch_playbooks and running each play on this machine alone; a fresh install (the default empty set) walks from Adopt all on Playbooks (docs/Development.md)"
+flag "--runner" help="To walk Playbooks end to end, as dev:live always does: serve the bridge and start the real automation worker as it starts and on each scan or run asked, scanning tools/dev/scratch_playbooks and running each play on this machine alone; a fresh install (--seed empty) walks from Adopt all on Playbooks (docs/Development.md)"
 flag "--plan" help="Print what it would run under and exit"
 '''
 run = "tools/dev/dev.sh"
 
 [tasks."dev:session"]
-extends = "dev:scratch-env"
+extends = "dev-env"
 hide = true
 description = "To reach the scratch server from a script: a signed-in session cookie for it"
 # A program reads the cookie, so stdout is the command's own, unlabeled.
@@ -327,7 +329,7 @@ run = '. ./tools/lib/extension-set.sh && compose_extensions && exec uv run pytho
 # `mise run manage --scratch`: the env is the scratch server's, which mise
 # fixes per task, so the scratch half is a step of its own.
 [tasks."manage:scratch"]
-extends = "dev:scratch-env"
+extends = "dev-env"
 hide = true
 raw = true
 description = "manage.py on this checkout's scratch database, extensions loaded: mise run manage --scratch"
@@ -340,11 +342,14 @@ run = ". ./tools/lib/extension-set.sh && compose_extensions && exec uv run pytho
 # line are files under mise-tasks/: check, test, browser and build.
 
 [tasks.fast]
-description = "While editing, in under a minute: the quick gates that read the paths a change touched, the test modules it edits and the one named for each module it changes. GitHub's run on the pushed branch proves a change; a pass here does not"
+description = "Check what you changed, in about a minute"
 extends = "django"
 # The lint tools the quick gates and the stylesheet tests run.
 depends = ["setup:lint-tools"]
-usage = 'arg "[base]" env="CHECK_BASE" help="The ref to diff against; default the branch HEAD lands on"'
+usage = '''
+long_about "It runs the quick gates that read the files you changed, the test modules you edited, and the test module named for each module you changed. A pass does not prove the change: GitHub's run on the pushed branch does."
+arg "[base]" env="CHECK_BASE" help="The ref to diff against; default the branch HEAD lands on"
+'''
 run = "uv run python -m tools.gate.fast"
 
 # fast's tests, beside its quick gates in one run of mise (tools/gate/fast.py). Its
@@ -361,7 +366,8 @@ usage = 'arg "<labels>..." var=#true help="The test modules fast picked"'
 run = 'eval "set -- ${usage_labels}"; exec env -u MISE_ENV uv run python manage.py test --noinput --parallel auto --exclude-tag walk --exclude-tag heavy "$@"'
 
 [tasks.lint]
-description = "After editing, or when fast is not enough: CI's lint job, every lint:* gate: lint, types, structure, dependencies, security, derived files"
+description = "Run every linter and static check"
+usage = 'long_about "Every lint:* gate, as CI runs them: lint, types, structure, dependencies, security and derived files."'
 run = "uv run python -m tools.gate.verdict lint mise run -c 'lint:*'"
 # What a pull request's Lint job reads, which tools/pipeline/legs.py matches
 # its change against (docs/Development.md, What a pull request runs).
@@ -409,6 +415,7 @@ sources = [
 outputs = []
 
 [tasks.scan]
+hide = true
 description = "To reproduce what CI's scan job raised: gitleaks finds no secret in the history, and in CI no CodeQL alert is open on GitHub for the analyzed ref"
 run = "uv run python -m tools.gate.verdict scan mise run -c 'scan:*'"
 

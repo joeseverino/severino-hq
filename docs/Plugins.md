@@ -1637,8 +1637,8 @@ field is asked within `stored_values`, which also wraps a function.
 
 An extension's pages are worth looking at only with records in them, so it
 ships a demo the host's showcase and standard data sets write beside the
-example homelab (`hq/platform/core/seeds.py`). A composed `mise run dev:scratch
---seed showcase`, `mise run dev:look --composed` and the layout gate then draw
+example homelab (`hq/platform/core/seeds.py`). A composed `mise run dev`,
+`mise run dev:look --composed` and the layout gate then draw
 its pages with data, its record pages included.
 
 ```python

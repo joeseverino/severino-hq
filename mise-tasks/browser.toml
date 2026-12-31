@@ -7,9 +7,8 @@ description = "Build the demo and check it in WebKit"
 hide = true
 depends = [{ task = "setup:browser", args = ["webkit"] }]
 timeout = "30m"
-usage = 'flag "--yes" help="Run it here: outside CI it stops before it begins, since GitHub runs it on the push"'
 run = [
-  "uv run python -m hq.platform.core.heavy the demo, built and every page of it checked",
+  "uv run python -m hq.platform.core.heavy the demo check",
   { task = "demo:build" },
   "uv run --group browser python -m unittest tools.demo_check -v",
 ]
@@ -71,5 +70,4 @@ vars.labels = "tools.browser.catalog_layout.ScriptedCatalogLayoutTests"
 ["browser:changes"]
 description = "Every catalog entry and page of HQ shot here and at CHECK_BASE, listing each shot that draws differently: the Browser changes job's report"
 hide = true
-usage = 'flag "--yes" help="Run it here: outside CI it stops before it begins, since GitHub runs it on the push"'
-run = 'uv run python -m hq.platform.core.heavy every catalog entry and estate page shot here and at the base && base=${CHECK_BASE:-$(uv run python -m tools.gate.forks)} && mise run dev:look --base "$base" --only-shots --widths 390,1000,1435 catalog/all estate/all'
+run = 'uv run python -m hq.platform.core.heavy the comparison of every page && base=${CHECK_BASE:-$(uv run python -m tools.gate.forks)} && mise run dev:look --base "$base" --only-shots --widths 390,1000,1435 catalog/all estate/all'

@@ -6,7 +6,7 @@ Setup, the gates, and where things live.
 
 Install [mise](https://mise.jdx.dev) and a `python3`, then run README's lines
 under [Working on it](../README.md#working-on-it): `mise install` brings uv
-with the other tools `fast` and `check` run, and `dev:scratch` serves this
+with the other tools `fast` and `check` run, and `dev` serves this
 checkout, its log ending on an `Open:` link that signs a browser in as the
 throwaway account.
 
@@ -90,13 +90,13 @@ database it opens; `tools/dev/dev.sh` refuses what env cannot express.
 
 | Server | For |
 | --- | --- |
-| `dev:scratch` | a throwaway server on this checkout's scratch database, loopback only, on port 8020; its sign-in link works once |
-| `dev:scratch --port 0` | one beside a server of another checkout, on any free port |
-| `dev:scratch --fresh --seed <seed>` | one on a new database filled with that set, the last one deleted; without `--fresh`, each start opens the database as the last one left it |
-| `dev:scratch --no-reload` | one that only needs to answer: one process instead of three |
-| `dev:scratch --runner` | one with the automation worker beside it, to walk Playbooks end to end ([The automation worker beside a development server](#the-automation-worker-beside-a-development-server)) |
-| `dev` | the long-lived server behind a TLS proxy, configured by the gitignored `dev.local.toml` (copy `tools/dev/dev.local.example.toml`), with the automation worker always beside it |
-| `dev --sign-in-key` | prints the Issuer, Subject, Audience and public key `dev`'s sign-in client registers at the identity provider ([Single sign-on](Single-Sign-On.md)), its key kept beside `dev`'s database |
+| `dev` | a throwaway server on this checkout's scratch database, the example homelab in it, loopback only, on port 8020; its sign-in link works once |
+| `dev --port 0` | one beside a server of another checkout, on any free port |
+| `dev --fresh --seed <seed>` | one on a new database filled with that set, the last one deleted; without `--fresh`, each start opens the database as the last one left it |
+| `dev --no-reload` | one that only needs to answer: one process instead of three |
+| `dev --runner` | one with the automation worker beside it, to walk Playbooks end to end ([The automation worker beside a development server](#the-automation-worker-beside-a-development-server)) |
+| `dev:live` | the long-lived server behind a TLS proxy, configured by the gitignored `dev.local.toml` (copy `tools/dev/dev.local.example.toml`), with the automation worker always beside it |
+| `dev:live --sign-in-key` | prints the Issuer, Subject, Audience and public key `dev:live`'s sign-in client registers at the identity provider ([Single sign-on](Single-Sign-On.md)), its key kept beside `dev:live`'s database |
 
 Every one collects versioned assets and runs Uvicorn with reload on the
 production ASGI path, through `tools/dev/serve.py`, which answers a loopback
@@ -113,15 +113,15 @@ before it serves (`hq/config/dev_asgi.py`, the application factory Uvicorn
 loads), as the container migrates at boot. A landing that adds a migration
 needs no restart.
 
-No server runs the controller, `dev` included: the readings a page shows are
+No server runs the controller, `dev:live` included: the readings a page shows are
 those its database already holds, and a reading HQ asks for stays asked
 until a controller answers it.
 
-Only `dev` reads `dev.local.toml`, and a new worktree does not copy it, so the
+Only `dev:live` reads `dev.local.toml`, and a new worktree does not copy it, so the
 others never take its bind or database. Each checkout has its own scratch
 database, so servers in different worktrees run side by side, each on a port of
 its own; a second server on one database is refused, and so is a port that is
-taken. `dev` refuses a linked worktree and a bind past
+taken. `dev:live` refuses a linked worktree and a bind past
 loopback and the tailnet range; scratch refuses anything but loopback.
 
 The scratch server's `Open:` link signs in its throwaway account
@@ -143,17 +143,17 @@ open the second's link with `127.0.0.1` in place of `localhost`.
 
 ### The automation worker beside a development server
 
-`mise run dev` always serves the bridge and runs the real automation worker
-(`hq_runner`) beside it, and `mise run dev:scratch --runner` does the same
+`mise run dev:live` always serves the bridge and runs the real automation worker
+(`hq_runner`) beside it, and `mise run dev --runner` does the same
 for a scratch server. Without `--runner`, a scratch server's scan or run
 stays queued.
 
-A workflow is walked to its end on a fresh install, the `empty` set
-`dev:scratch` seeds by default, since everything a run needs comes from the
+A workflow is walked to its end on a fresh install, the `empty` set,
+since everything a run needs comes from the
 worker as it starts, which no seed can hold: the commit of the local
 playbooks, and the machine this server runs on. The showcase's catalog names
 a commit no repository holds, and its two machines stand busy on purpose.
-`mise run dev:scratch --fresh --runner`, then:
+`mise run dev --fresh --seed empty --runner`, then:
 
 1. Playbooks shows the local commit waiting for adoption: press Adopt all.
 2. Report a mount's use: choose `scratch-host` and press it. Its run page
@@ -202,7 +202,7 @@ What it holds to:
   Playbooks offers that machine alone and a run's page names where it ran.
   A scratch server with no such machine declares `scratch-host` at this
   host's addresses in its own database, through the operator's create
-  command, when the worker first starts; `dev` declares nothing in its real
+  command, when the worker first starts; `dev:live` declares nothing in its real
   data, and with no such machine its worker has no login. The login reaches
   127.0.0.1 and every play there sets its connection to local, so a run acts
   on this Mac alone.
@@ -485,17 +485,13 @@ its writer and that gate; everything else reads the declaration:
   rest run as their own tasks. A file whose source has not moved is left
   untouched, its timestamp included, by both kinds of writer
   (`DerivedFileCommand` and `tools.derived.hold`);
-- `.gitattributes` marks each declared file `linguist-generated`, written by
-  `lint:drift-gitattributes` (a hand-written attribute goes in a
-  `.gitattributes` in its own directory);
+- `.gitattributes` names each one by hand, so a diff folds it and
+  `audit:loc` leaves it out: add a new file's line there;
 - `tools/tests/test_drift_sources.py` fails on a drift gate that neither
   declares its files nor records itself, and on a declared file that is not
   in the checkout.
 
-`mise run fix` then formats as the lint gates read. It also lowers each count
-in `tools/lint/eslint-suppressions.json` that has fallen to what ESLint finds (`fix:suppressions`), so a change that removes a
-suppressed problem leaves its count right. A count that rose is a new problem:
-`fix` leaves it, and `lint:js` refuses it.
+`mise run fix` then formats as the lint gates read.
 
 Each `lint:drift-*` gate checks one against its source without writing. Its
 failure names the command that rewrites that file alone, in seconds; `fast`
@@ -523,7 +519,7 @@ package, joined by `:`, and another set by naming its manifests:
 
 ```sh
 HQ_LOCAL_PYTHONPATH=<worktree>/packages/<name>/src mise run test --composed
-HQ_LOCAL_PLUGINS=tests.fixtures.example_hq_plugin.plugin:plugin mise run dev:scratch
+HQ_LOCAL_PLUGINS=tests.fixtures.example_hq_plugin.plugin:plugin mise run dev
 ```
 
 Every step that composes the set (the composed suite, the dev servers and
@@ -601,16 +597,16 @@ extension's change reaches a pull request once it is pushed and pinned
 through mise's own task lock, since test runs side by side push an 8 GB Mac
 into swap and end no sooner. Every other gate starts when it is asked for. A
 worktree runs `fast` and the tests it names, and the whole suites are
-GitHub's; `mise run check --yes` runs them here one after another, for a
-machine with room for it.
+GitHub's; `mise run check` runs them here one after another, for a machine
+with room for it.
 
 A test tagged `heavy` takes a CI runner two minutes or more, and a browser
-sweep (`@sweep`) is one while it reads every page. Outside CI, a run that has
-loaded one, named or brought in by an import, stops before it begins, exits 2
-and says what it would have run (`hq/platform/core/heavy.py`); so do the whole
-of `test`, `browser` and `check`. `--yes` after the task runs it here. One
-share of a sweep (`HQ_SHARD=1/4`) needs no flag, nor does
-`check --release`.
+sweep (`@sweep`) is one while it reads every page. A machine too small for
+them sets `HQ_HEAVY=github` in `mise.local.toml`. There, a run that has loaded
+one stops before it begins and exits 2 (`hq/platform/core/heavy.py`); so do
+the whole of `test`, `browser` and `check`, and `dev:look` on every page.
+`mise run test --yes` runs a test here all the same. One share of a sweep
+(`HQ_SHARD=1/4`) always runs.
 
 ### What the gates need
 
@@ -621,10 +617,9 @@ each pin lives. Beyond those:
   contracts model the host's runner with the current account, which must not
   be root. The readiness tests need `var/` writable.
 - **System tools:** `ssh-keygen`, `sqlite3` and `zstd` for the shell suites.
-- **A container runtime** for `build`'s gates and `perf --image`. On a Mac each
-  of those tasks starts colima's VM when no daemon answers and stops it when
-  the run that started it ends (`mise-tasks/image/docker`), since a running VM
-  never hands its memory back to macOS; a VM started by hand is left alone.
+- **A container runtime** for `build`'s gates and `perf --image`. Start it
+  before the task. On an Apple silicon Mac, colima runs the images with
+  `colima start --vm-type vz --vz-rosetta --cpus 4 --memory 5`.
 - **Network, the first time:** mise downloads and verifies each tool.
   Scorecard's vulnerability check queries `api.osv.dev` on every run.
 
@@ -1126,7 +1121,7 @@ endpoint in another:
 
 ```sh
 otel-tui --host 127.0.0.1
-OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 mise run dev:scratch
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 mise run dev
 ```
 
 The same variable on `mise run smoke:runner` sends the worker's pass. A web
@@ -1181,7 +1176,7 @@ namespaces and capability names are independent of package paths:
 
 Django never guesses a database or a signing key: with DEBUG or without, it
 refuses to start without `SEVERINO_DATABASE_PATH` and `DJANGO_SECRET_KEY`.
-`dev` also needs `SEVERINO_ADDRESS`, the address its proxy serves, in
+`dev:live` also needs `SEVERINO_ADDRESS`, the address its proxy serves, in
 `dev.local.toml`. Every mise task that runs Django sets the key and names the database: the
 scratch tasks this checkout's `var/dev/scratch/`, and each gate
 `SEVERINO_SANDBOX` in place of a path, so each process it runs makes a run

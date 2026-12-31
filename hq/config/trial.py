@@ -2,7 +2,7 @@
 
 The image runs it as ``hq-trial``, which serves the example homelab from the
 container's own disk to the computer that runs it (docs/Security.md, The
-trial). ``dev:scratch`` makes its database with the same ``make``.
+trial). ``dev`` makes its database with the same ``make``.
 
     hq-trial
     python -m hq.config.trial make var/dev/scratch showcase --owner operator

@@ -13,7 +13,7 @@ so a change that passes on a laptop passes in CI
 
 | To | Run |
 | --- | --- |
-| Try a change in a browser, beside servers in other checkouts | `mise run dev:scratch --port 0`, on loopback with a database of its own ([Development servers](Development.md#development-servers)) |
+| Try a change in a browser, beside servers in other checkouts | `mise run dev --port 0`, on loopback with a database of its own ([Development servers](Development.md#development-servers)) |
 | See what a page change looks like | `mise run dev:look`, screenshots as the browser gates draw them |
 | Check a change while editing | `mise run fast`, the quick gates and the tests named for what changed |
 | Prove a change | a draft pull request from its branch into the integration branch (`pass/...`) it lands on: CI runs every leg the change reaches |
@@ -34,7 +34,7 @@ business rule" ([API](API.md)).
 
 ![An agent's call: its own token, MCP or the machine API, the pause switch, its grant, the operator's policy, then a run, or a hold until a person approves it in the web UI](images/ai/agent-call.png)
 
-<sup>Source: [`docs/images/ai/agent-call.fig`](images/ai/agent-call.fig), pre-rendered with [`brand`](https://github.com/joeseverino/branding-engine) by `mise run fix:figures`.</sup>
+<sup>Source: [`docs/images/ai/agent-call.fig`](images/ai/agent-call.fig), rendered with [`brand`](https://github.com/joeseverino/branding-engine): `brand figure <file> --scale 1`.</sup>
 
 ### Let an agent in
 

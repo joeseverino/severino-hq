@@ -1,7 +1,7 @@
 #!/bin/sh
-#MISE description="To check the production images: build the host's and the automation worker's as CI builds them, then every image:verify:* check; with IMAGE set (and RUNNER_IMAGE, the worker's), check those images without a build"
+#MISE description="Build the production images and check them"
+#USAGE long_about "It builds HQ's image and the automation worker's as CI does, then runs every image:verify:* check. With IMAGE set (and RUNNER_IMAGE, the worker's), it checks those images without a build."
 #MISE timeout="1h"
-#MISE depends_post=["image:docker stop"]
 #USAGE flag "--tag <tag>" help="The name to build it as; severino-hq:ci-local by default"
 #USAGE flag "--revision <commit>" help="The commit it is built for, HEAD by default; a pull request builds its head, not the merge it checks out"
 #USAGE flag "--runner-tag <tag>" default="severino-hq-runner:ci-local" help="The name to build the automation worker's image as"
@@ -12,7 +12,8 @@
 # and the checks read, and RUNNER_IMAGE the worker's image built beside it.
 # Each check runs to the end, and the last lines name every one that failed.
 set -eu
-mise run image:docker start
+# shellcheck source=tools/lib/docker.sh
+. ./tools/lib/docker.sh
 
 set --
 [ "${usage_push_runner:-}" != true ] || set -- --push-runner

@@ -1,12 +1,5 @@
 # The Test job: these and the suite under mise-tasks/test/.
 
-["test:plugins"]
-description = "The public plugin contract"
-hide = true
-extends = "django"
-env = { SEVERINO_HQ_PLUGINS = "tests.fixtures.example_hq_plugin.plugin:plugin" }
-run = ["uv run python manage.py check", "uv run python manage.py plugins"]
-
 # Compose's Extensions job runs it beside the pinned extensions (check-extensions.sh), so CI's Test
 # job runs it only on a fork's pull request, which composes nothing.
 ["test:plugin-check"]

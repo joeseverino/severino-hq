@@ -1,8 +1,7 @@
 #!/bin/sh
-#MISE description="Build the production image as CI builds it, from this checkout's working tree as it stands (a base is measured with perf --base), and with --runner-tag the automation worker's image beside it; with IMAGE handing one over, only a daemon for its checks"
+#MISE description="Build the production image as CI builds it, from this checkout's working tree as it stands (a base is measured with perf --base), and with --runner-tag the automation worker's image beside it; with IMAGE set, nothing is built"
 #MISE timeout="30m"
 #MISE hide=true
-#MISE depends_post=["image:docker stop"]
 #USAGE flag "--tag <tag>" default="severino-hq:ci-local" help="The name to build it as"
 #USAGE flag "--revision <commit>" help="The commit it is built for, HEAD by default; a pull request builds its head, not the merge it checks out"
 #USAGE flag "--runner-tag <tag>" help="Also build the automation worker's image (the Dockerfile's runner stage) as this name, from the same tree"
@@ -10,7 +9,8 @@
 
 # IMAGE names the image under test; the pipeline passes the one it built.
 set -eu
-mise run image:docker start
+# shellcheck source=tools/lib/docker.sh
+. ./tools/lib/docker.sh
 [ -z "${IMAGE:-}" ] || exit 0
 
 # shellcheck source=tools/lib/source-url.sh

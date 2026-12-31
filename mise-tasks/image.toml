@@ -7,5 +7,4 @@ description = "It comes up healthy"
 hide = true
 timeout = "30m"
 depends = ["image:build"]
-depends_post = ["image:docker stop"]
 run = 'tools/pipeline/image-health.sh "${IMAGE:-severino-hq:ci-local}"'

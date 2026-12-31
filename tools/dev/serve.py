@@ -61,7 +61,7 @@ def main() -> None:
         log_config=QUIET,
         proxy_headers=False,
         reload=asked.reload,
-        # A template edit restarts it too: with DEBUG off, as `dev` runs,
+        # A template edit restarts it too: with DEBUG off, as `dev:live` runs,
         # templates are cached until the server restarts.
         reload_includes=["*.html"] if asked.reload else None,
         reload_dirs=asked.reload_dir or None,

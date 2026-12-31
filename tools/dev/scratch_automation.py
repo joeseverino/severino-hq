@@ -1,5 +1,5 @@
 """The automation worker beside a development server: always beside `mise run
-dev`, and beside `mise run dev:scratch --runner`.
+dev:live`, and beside `mise run dev --runner`.
 
 `watch` stands where the host's automation units stand, starting the real
 worker (`work`) when HQ rings the automation doorbell. What it holds to and
@@ -58,7 +58,7 @@ POLL_SECONDS = 1.0
 DOORBELL = "automation-doorbell"
 # The machine a scratch server declares itself as, when its inventory has none at this host's addresses.
 HERE = "scratch-host"
-# The profile whose server declares it: dev:scratch's (tools/dev/dev.sh).
+# The profile whose server declares it: dev's (tools/dev/dev.sh).
 DECLARES = "scratch"
 # The verification `work` reports for a commit of the local repository.
 VOUCHED = {"verified": True, "reason": "valid", "author": "dev"}

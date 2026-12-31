@@ -82,7 +82,7 @@ def agent_door(client: str, grant: Iterable[str]) -> Principal:
     served = [host for host in settings.ALLOWED_HOSTS if not is_loopback(host)]
     if served or not settings.ALLOWED_HOSTS:
         raise CommandError(
-            "hq_call --agent runs only on a server loopback alone reaches, as dev:scratch's is; "
+            "hq_call --agent runs only on a server loopback alone reaches, as dev's is; "
             f"this one serves {', '.join(served) or 'any host'}."
         )
     client = client.strip()

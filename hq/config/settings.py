@@ -88,7 +88,7 @@ DEBUG = env_bool("DJANGO_DEBUG", default=False)
 # mise task that runs Django sets both.
 _STARTED_WRONG = (
     "Locally, run Django through a mise task, which sets it: `mise run manage -- <command>`, "
-    "or `mise run dev:scratch` and `mise run manage --scratch -- <command>` for the scratch server."
+    "or `mise run dev` and `mise run manage --scratch -- <command>` for the scratch server."
 )
 
 SECRET_KEY = env_secret("DJANGO_SECRET_KEY")

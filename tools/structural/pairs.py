@@ -139,8 +139,7 @@ def is_test(unit):
 
 
 def generated(root: Path, paths: Iterable[str]) -> set[str]:
-    """Those of ``paths`` a task declares it writes, which .gitattributes marks
-    and its drift gate holds to that task's own output."""
+    """Those of ``paths`` .gitattributes marks as generated."""
 
     asked = subprocess.run(
         ["git", "check-attr", "-z", "--stdin", "linguist-generated"],

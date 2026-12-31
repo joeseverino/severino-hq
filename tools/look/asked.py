@@ -19,7 +19,7 @@ from django.conf import settings
 from django.template.autoreload import get_template_directories
 from django.urls import get_resolver
 
-from hq.platform.core import seeds
+from hq.platform.core import heavy, seeds
 from hq.platform.core.tests.browser.estate_pages import estate_pages
 from hq.platform.core.tests.test_browser_derived_fixtures import derived_pages
 from hq.platform.core.tests.test_browser_fixtures import PAGES
@@ -469,6 +469,8 @@ def refuse_early() -> None:
     composed, a name only an extension's page can be is refused too, with
     the flag that loads them."""
 
+    if {"all", "catalog/all", "estate/all"}.intersection(_asked().repeated("pages")):
+        heavy.refuse("the look at every page", by="GitHub's Browser job")
     said = []
     try:
         _checked(None)

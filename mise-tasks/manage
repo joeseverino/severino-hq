@@ -1,8 +1,9 @@
 #!/bin/sh
-#MISE description="For a Django command: manage.py on a new empty database, host alone, as the gates set it up; --scratch on what dev:scratch serves"
+#MISE description="Run a Django management command"
+#USAGE long_about "It runs manage.py on a new empty database, with no extension. --scratch runs it on the database dev serves."
 #MISE raw=true
 #MISE extends="django"
-#USAGE flag "--scratch" help="On this checkout's scratch database instead, extensions loaded: what dev:scratch serves"
+#USAGE flag "--scratch" help="On this checkout's scratch database instead, extensions loaded: what dev serves"
 #USAGE arg "[command]..." var=#true double_dash="automatic" help="The manage.py command and its arguments, passed as typed"
 set -eu
 
