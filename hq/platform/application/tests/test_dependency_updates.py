@@ -19,6 +19,7 @@ from ..cadence import ask
 from ..capabilities import execute_capability
 from ..derivation_testing import frozen
 from ..freshness import cadence
+from ..public_registry import listed_since
 from ..read_requests import asked_reads
 from ..reading_due import LEASE, RETRY_SOONEST
 from ..report_testing import bridged, refused_part
@@ -196,7 +197,7 @@ class RingTests(TestCase):
 
     def ring(self, before):
         with bindings.audit_operation(operation="registry.refresh", principal=internal_principal(SCHEDULER)):
-            return dependency_updates.ring_runs(before)
+            return dependency_updates.ring_runs(listed_since(before))
 
     def asks(self):
         return [read.subject for read in asked_reads() if read.kind == KIND]

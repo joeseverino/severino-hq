@@ -591,7 +591,7 @@ image. Each piece has one owner:
 | `portainer.*` | each environment, network, volume, image and Compose project, and how each container is run | `controller/providers/portainer_readings.go` |
 | `registry.image` | an image's version tags, its labels, and the digest each running tag names now | `oci_registry.py` |
 | `registry.digest` | the package list (SBOM) and build record (provenance) its publisher attached | `attestations.py` |
-| `registry.upstream` | its source repository's releases and published advisories | `public_registry.read_upstream` |
+| `registry.upstream` | its source repository's releases and published advisories, read again when `registry.image` lists a newer tag whose release is not held | `public_registry.read_upstream` |
 | `registry.vulnerabilities` | those packages checked against OSV | `osv.py` |
 | `ImageStanding` | whether an image is current, and what is known against it | `containers/running.py`, `containers/image_findings.py` |
 | the container standard | how much of its machine a container can reach | `containers/standard.py` |

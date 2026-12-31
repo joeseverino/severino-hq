@@ -8,7 +8,7 @@ scheduled ``registry.refresh`` job; pages read what it stores through
 """
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from ipaddress import ip_address
 from typing import Any
@@ -61,7 +61,7 @@ from .security import Capability, Principal
 lazy from . import osv, services, zones
 lazy from .app_updates import app_updates, held_of, plan_for
 lazy from .attestations import reduce
-lazy from .containers.running import containers
+lazy from .containers.running import aim_of, containers
 lazy from .dependency_updates import ring_runs
 lazy from .github_public import get
 lazy from .images import ImageRef, newer, version
@@ -533,6 +533,33 @@ def listed_tags() -> dict[str, frozenset[str]]:
     return {record.image: frozenset(record.tags) for record in records_of(PublishedImageRecord)}
 
 
+def listed_since(before: Mapping[str, frozenset[str]]) -> dict[str, tuple[str, ...]]:
+    """The tags of each image its registry lists now and did not ``before``;
+    an image ``before`` holds no reading of lists none anew."""
+
+    return {
+        image: tuple(sorted(tags - before[image]))
+        for image, tags in listed_tags().items()
+        if image in before and tags - before[image]
+    }
+
+
+def _ask_releases(listed: Mapping[str, tuple[str, ...]], at: datetime) -> None:
+    """Have the upstream releases of each running image read as of ``at``
+    where a tag ``listed`` anew is newer than the one it runs and no release
+    held is its. One whose reads fail waits for its next try."""
+
+    behind = {
+        standing.upstream
+        for item in containers()
+        for standing in (item.standing,)
+        for tag in listed.get(standing.image.name, ())
+        if standing.upstream and tag in standing.newer
+        if (aim := aim_of(standing, replace(standing.image, tag=tag, digest="").reference())) and aim.release is None
+    }
+    reading_due.ask(UPSTREAM_KIND, behind, at, told=True)
+
+
 def refresh(*, principal: Principal, force: bool = False) -> dict[str, Any]:
     """Read what is due from the public registries and store it, each kind
     before the next is listed.
@@ -548,12 +575,14 @@ def refresh(*, principal: Principal, force: bool = False) -> dict[str, Any]:
     began = timezone.now()
     recorded = []
     for kind in SOURCES:
-        listed = listed_tags() if kind == IMAGE_KIND else None
+        before = listed_tags() if kind == IMAGE_KIND else None
         if _refresh(kind, began, force=force):
             recorded.append(kind)
-            # A tag the image reading lists anew asks its repository's run.
-            if listed is not None:
+            # A tag the image reading lists anew asks its repository's run,
+            # and what its source says of the release.
+            if before is not None and (listed := listed_since(before)):
                 ring_runs(listed)
+                _ask_releases(listed, began)
     return {"ok": True, "recorded": recorded}
 
 
