@@ -2,6 +2,7 @@
 #MISE description="Compose a built host image with this checkout's extension set, for a run here"
 #MISE timeout="30m"
 #MISE hide=true
+#MISE depends_post=["image:docker stop"]
 #USAGE flag "--host <image>" required=#true help="The host image to compose on, as image:build tagged it"
 #USAGE flag "--tag <tag>" default="severino-hq:composed-local" help="The name to build the composed image as"
 #USAGE flag "--context <tree>" help="The tree whose composition/Dockerfile and compose_plugins compose it, this checkout by default; a base's worktree composes as that commit's release did"
@@ -69,8 +70,8 @@ if [ "$(sorted "${references}")" != "$(sorted "${asked}")" ]; then
     exit 1
 fi
 
-# shellcheck source=tools/lib/docker.sh
-. ./tools/lib/docker.sh
+# The VM boots once the wheels are staged, the first step that needs it.
+mise run image:docker start
 docker build -f "${tree}/composition/Dockerfile" --target candidate -t "${usage_tag:?}" \
     --build-arg HQ_IMAGE="${usage_host:?}" \
     --build-arg STAGED=build/candidate \

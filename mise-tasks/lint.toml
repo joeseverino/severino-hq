@@ -271,7 +271,8 @@ run = "controller/scripts/check.sh"
 
 # Each derived file against its source. A gate tagged derived is its file's
 # one declaration (docs/Development.md, Derived files): vars.writes names each
-# file it writes whole. fix:derived runs every one's fix mode.
+# file it writes whole. fix:derived runs every one's fix mode, and .gitattributes
+# marks what they write.
 
 ["lint:drift-shared-ui-reference"]
 description = "docs/Shared-UI.md is each shared part's rules as its Part declares them"
@@ -345,6 +346,22 @@ usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it f
 vars = { writes = "hq/domains/control_plane/github_permissions.py" }
 # The writer reads the fix flag itself.
 run = "uv run python -m tools.github_permissions"
+
+["lint:drift-gitattributes"]
+description = ".gitattributes marks linguist-generated each file a task declares it writes"
+hide = true
+tags = ["fix", "derived"]
+sources = [
+  ".gitattributes",
+  "tools/gitattributes.py",
+  "mise.toml",
+  "mise-tasks/*.toml",
+]
+outputs = []
+usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it first"'
+vars = { writes = ".gitattributes" }
+# The writer reads the fix flag itself.
+run = "uv run python -m tools.gitattributes"
 
 ["lint:shell:suite"]
 description = "One shell suite under the shell named, or as its first line says for -: a run lint:shell makes of every suite"

@@ -469,8 +469,9 @@ its writer and that gate; everything else reads the declaration:
   rest run as their own tasks. A file whose source has not moved is left
   untouched, its timestamp included, by both kinds of writer
   (`DerivedFileCommand` and `tools.derived.hold`);
-- `.gitattributes` names each one by hand, so a diff folds it and
-  `audit:loc` leaves it out: add a new file's line there;
+- `.gitattributes` marks each declared file `linguist-generated`, written by
+  `lint:drift-gitattributes` (a hand-written attribute goes in a
+  `.gitattributes` in its own directory);
 - `tools/tests/test_drift_sources.py` fails on a drift gate that neither
   declares its files nor records itself, and on a declared file that is not
   in the checkout.
@@ -601,9 +602,10 @@ each pin lives. Beyond those:
   contracts model the host's runner with the current account, which must not
   be root. The readiness tests need `var/` writable.
 - **System tools:** `ssh-keygen`, `sqlite3` and `zstd` for the shell suites.
-- **A container runtime** for `build`'s gates and `perf --image`. Start it
-  before the task. On an Apple silicon Mac, colima runs the images with
-  `colima start --vm-type vz --vz-rosetta --cpus 4 --memory 5`.
+- **A container runtime** for `build`'s gates and `perf --image`. On a Mac each
+  of those tasks starts colima's VM when no daemon answers and stops it when
+  the run that started it ends (`mise-tasks/image/docker`), since a running VM
+  never hands its memory back to macOS; a VM started by hand is left alone.
 - **Network, the first time:** mise downloads and verifies each tool.
   Scorecard's vulnerability check queries `api.osv.dev` on every run.
 

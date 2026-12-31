@@ -1,4 +1,4 @@
-"""Each lint:drift-* gate declares the files it writes, which fix:derived reads."""
+"""Each lint:drift-* gate declares the files it writes, which fix:derived and .gitattributes read."""
 
 import re
 
@@ -18,7 +18,7 @@ DECLARE = "Tag it derived and name each file its fix writes in its vars.writes (
 @tag("source")
 class DriftSourcesTests(SimpleTestCase):
     def test_every_drift_gate_declares_the_files_it_writes(self) -> None:
-        """fix:derived runs those tagged derived."""
+        """fix:derived runs those tagged derived, and .gitattributes marks what they declare."""
 
         gates = {name: task for name, task in mise_tasks().items() if name.startswith(DRIFT)}
         derived = {name for name, task in mise_tasks().items() if DERIVED in task["tags"]}

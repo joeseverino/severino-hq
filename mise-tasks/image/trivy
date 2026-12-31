@@ -2,6 +2,7 @@
 #MISE description="Trivy over an image, as Compose scans the composed one: its CycloneDX SBOM is written, and a fixable HIGH or CRITICAL vulnerability in that SBOM, or a HIGH or CRITICAL secret in the image, fails"
 #MISE timeout="30m"
 #MISE hide=true
+#MISE depends_post=["image:docker stop"]
 #USAGE arg "[image]" help="The image to scan; without one, the host image is built and scanned"
 #USAGE flag "--sbom <file>" default="var/trivy/sbom.cdx.json" help="Where the image's CycloneDX SBOM goes, with the scans' reports beside it"
 
@@ -13,8 +14,7 @@
 # scanner off. TRIVY_CACHE_DIR, when set, is where the vulnerability
 # database is kept.
 set -eu
-# shellcheck source=tools/lib/docker.sh
-. ./tools/lib/docker.sh
+mise run image:docker start
 
 image="${usage_image:-}"
 if [ -z "${image}" ]; then

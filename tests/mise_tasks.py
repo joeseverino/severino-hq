@@ -24,7 +24,7 @@ def mise_tasks() -> dict[str, dict[str, Any]]:
         text=True,
     )
     tasks = {task["name"]: task for task in json.loads(listed.stdout)}
-    # Each lint:drift-* gate declares the file it writes, so a listing with
+    # lint:drift-gitattributes declares the file it writes, so a listing with
     # no such task is a read that failed (an empty answer, a task file mise left
     # out), which a writer fed by it would write as the truth.
     if not any(writes(task) for task in tasks.values()):

@@ -3,6 +3,7 @@
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends=["image:build"]
+#MISE depends_post=["image:docker stop"]
 set -eu
 # shellcheck source=tools/lib/image-tree.sh
 . ./tools/lib/image-tree.sh

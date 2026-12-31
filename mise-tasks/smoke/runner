@@ -1,6 +1,7 @@
 #!/bin/sh
 #MISE description="To see the automation worker run a real playbook: one run through its entry point, fetched at its commit from a local git repository and run by ansible-runner and ansible-playbook on this machine alone (connection local), over a fake bridge, with the runner group installed, or with --image in the worker's image; outside check, since no gate installs that group"
 #MISE hide=true
+#MISE depends_post=["image:docker stop"]
 #USAGE flag "--image <image>" help="Run it in this worker image (image:build --runner-tag), confined as hq-host confines the worker's container, instead of in an environment of the runner group here"
 set -eu
 if [ -z "${usage_image:-}" ]; then
@@ -12,8 +13,7 @@ if [ -z "${usage_image:-}" ]; then
     exit
 fi
 
-# shellcheck source=tools/lib/docker.sh
-. ./tools/lib/docker.sh
+mise run image:docker start
 # The confinement AutomationArgs (controller/host/automation.go) gives the
 # worker, less what reaches the host: a read-only root as the web account, no
 # capability, and a noexec tmpfs for its scratch, where the smoke's repository

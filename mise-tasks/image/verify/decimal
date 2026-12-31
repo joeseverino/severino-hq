@@ -3,6 +3,7 @@
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends=["image:build"]
+#MISE depends_post=["image:docker stop"]
 set -eu
 # A Python built without libmpdec still imports decimal, as _pydecimal, which
 # runs money arithmetic many times slower; only _decimal says which one it got.

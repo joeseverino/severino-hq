@@ -3,6 +3,7 @@
 #USAGE long_about "Run it before saying HQ got faster or lighter. It measures each page's weight, server time and Chromium time, and the server's memory and cold start. --base compares with a base."
 #MISE extends="django"
 #MISE depends=[{task="setup:browser", args=["chromium"]}]
+#MISE depends_post=["image:docker stop"]
 #USAGE arg "<pages>" var=#true help="Pages as dev:look names them: estate/<path>, a path (/infrastructure/containers/), a route name (control_plane:containers), or estate/all or all for every page the navigation lists"
 #USAGE flag "--image" help="Measure the image production runs instead of dev: the one IMAGE names, else the host image image:build makes, composed with the extension set by image:compose (a base from its own composition/Dockerfile); with --host-alone the host image alone"
 #USAGE flag "--seed <name>" default="showcase" help="The data set every server measured is seeded with, as dev --seed names it (hq/platform/core/seeds.py)"
@@ -19,8 +20,5 @@ set -eu
 compose_extensions
 
 # An image measured runs in Docker, and a base's image:build is its own ref's.
-if [ "${usage_image:-}" = true ]; then
-    # shellcheck source=tools/lib/docker.sh
-    . ./tools/lib/docker.sh
-fi
+[ "${usage_image:-}" != true ] || mise run image:docker start
 exec uv run --group browser python -m tools.perf.report

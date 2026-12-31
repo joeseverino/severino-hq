@@ -117,9 +117,9 @@ dependents ask for the fixed release. None is needed now.
 ## Moving a pin
 
 1. Change the pin where the table says, and regenerate its lock (`uv lock`,
-   `mise lock`, `go mod tidy`). A controller module moves with
-   `go -C controller get <module>@latest`, then `go -C controller mod tidy`,
-   and `mise run fix` for the code a tool generates. Never
+   `mise lock`, `go mod tidy`). The controller's modules move with
+   `mise run upgrade:go`, then `mise run fix` for the code a tool generates;
+   one module alone moves with `go -C controller get <module>@latest`. Never
    `go get -u`, which moves every module a tool depends on past the versions
    it is built and tested with.
 2. `mise run check`. A browser or Playwright change can move rendering: it
