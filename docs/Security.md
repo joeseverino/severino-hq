@@ -209,25 +209,33 @@ is refused the audit log (`read_audit_log`) and the calendar
 
 ## What HQ enforces
 
-- <a id="signing-key"></a>The key that signs sessions and each request held
-  for approval is made on the host, of 256 random bits, by its first setup
-  (`controller/host/secretkey.go`). Its file is the web's account's alone, in
-  a directory only root enters, lent read-only to HQ's own web and to a
-  rehearsal's or a restore's. The controller is never lent it, and hq-host puts
-  it in no environment, process list or log line, and in a backup only inside its
-  encryption ([Backup](Backup.md#the-backup)). A new key,
-  as on a new host, signs everyone out and makes every request that waits for
-  approval stale. HQ does not start without one.
-- <a id="address"></a>What HQ trusts follows from one value, `address` in
-  `host.json` (`SEVERINO_ADDRESS`), so no two settings can disagree. HQ
-  answers that name alone, for pages, the API and MCP, and any other is
-  answered 400. The address is the only origin a form may be sent from. A host
-  accepts only an `https` name, with no port or path, and refuses a
-  `host.json` that names none. HQ's health is asked at that name, so an HQ that
-  refuses it is not healthy and no deploy of one stands. HQ admits `127.0.0.1`
-  too, for its own machine. That opens nothing: a page
-  under another name sends that name, so DNS rebinding is still refused, and a
-  request that names `127.0.0.1` still passes the network and sign-in checks.
+### Signing key
+
+The key that signs sessions and each request held
+for approval is made on the host, of 256 random bits, by its first setup
+(`controller/host/secretkey.go`). Its file is the web's account's alone, in
+a directory only root enters, lent read-only to HQ's own web and to a
+rehearsal's or a restore's. The controller is never lent it, and hq-host puts
+it in no environment, process list or log line, and in a backup only inside its
+encryption ([Backup](Backup.md#the-backup)). A new key,
+as on a new host, signs everyone out and makes every request that waits for
+approval stale. HQ does not start without one.
+
+### Address
+
+What HQ trusts follows from one value, `address` in
+`host.json` (`SEVERINO_ADDRESS`), so no two settings can disagree. HQ
+answers that name alone, for pages, the API and MCP, and any other is
+answered 400. The address is the only origin a form may be sent from. A host
+accepts only an `https` name, with no port or path, and refuses a
+`host.json` that names none. HQ's health is asked at that name, so an HQ that
+refuses it is not healthy and no deploy of one stands. HQ admits `127.0.0.1`
+too, for its own machine. That opens nothing: a page
+under another name sends that name, so DNS rebinding is still refused, and a
+request that names `127.0.0.1` still passes the network and sign-in checks.
+
+### Cookies and response headers
+
 - With an `https` address `SESSION_COOKIE_SECURE` and `CSRF_COOKIE_SECURE` are
   on, and the cookies are named `__Host-sessionid` and
   `__Host-csrftoken`. The browser enforces the prefix: no other host or path
@@ -244,6 +252,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   the CSRF token, the CSP nonce is new each time), the session cookie is never
   in a body, and the rest is the operator's own data behind SameSite=Lax
   cookies on the tailnet. Nothing pads a body, so none of this leans on one.
+
+### Who sent a request
+
 - Who sent a request, and over which scheme, is decided once, before any
   route. Uvicorn's `ProxyHeadersMiddleware`, applied in `hq/config/asgi.py`
   (`ForwardedCaller` in `hq/platform/core/network.py`), reads
@@ -275,6 +286,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   HQ-to-caller peering only when those independently resolve to the same node.
   The node keys, handshake age, endpoint and counters remain observer-relative;
   missing placement evidence stays visibly unverified.
+
+### Content Security Policy
+
 - Django's native Content Security Policy middleware enforces same-origin
   assets, no object embedding, and no framing.
 - Scripts are admitted by nonce alone. `script-src` is the response's nonce and
@@ -312,6 +326,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   is a browser extension's is not recorded, the same complaint writes one row an
   hour, and every complaint together writes at most `CSP_REPORTS.rows` an hour. It is the only way HQ learns
   that a directive enforced in someone else's browser has stopped holding.
+
+### Signed cookies, HSTS and sign-in on every route
+
 - HQ keeps Django's default `SIGNED_COOKIE_LEGACY_SALT_FALLBACK = False`, so a
   signed cookie made with the older, ambiguous salt derivation is refused.
 - HSTS is always sent, for a year, including subdomains. Preload is off:
@@ -321,21 +338,26 @@ is refused the audit log (`read_audit_log`) and the calendar
   token routes) redirects anonymous users to login for every view not marked
   `@login_not_required`. `RouteExposureTests` asks for every route without a
   session and holds the public ones to a reviewed list.
-- Receipt files:
-  - Stored at `SEVERINO_MEDIA_ROOT`, **outside the app code directory**.
-  - Filenames are randomized (UUID), not user-supplied.
-  - Storage's `base_url` is `None`: there is no public URL for these files.
-  - The `receipts:file` view requires authentication, streams the file, sets
-    `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`,
-    and audits the view.
-  - The `receipts:picture` view, the `<img>` a receipt's page draws, answers
-    the same way but only for a file stored as an image type a browser draws
-    (`PICTURE_CONTENT_TYPES`), inline, and is not audited: it is part of the
-    page view, which HQ does not record. A PDF is a link to `receipts:file`,
-    never framed, since `frame-ancestors 'none'` and `X-Frame-Options: DENY`
-    refuse HQ framing its own responses.
-- Uploads are content-type-filtered (`hq/domains/receipts/validation.py`) and size-capped
-  (15 MB by default).
+
+### Receipt files
+
+- Stored at `SEVERINO_MEDIA_ROOT`, **outside the app code directory**.
+- Filenames are randomized (UUID), not user-supplied.
+- Storage's `base_url` is `None`: there is no public URL for these files.
+- The `receipts:file` view requires authentication, streams the file, sets
+  `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`,
+  and audits the view.
+- The `receipts:picture` view, the `<img>` a receipt's page draws, answers
+  the same way but only for a file stored as an image type a browser draws
+  (`PICTURE_CONTENT_TYPES`), inline, and is not audited: it is part of the
+  page view, which HQ does not record. A PDF is a link to `receipts:file`,
+  never framed, since `frame-ancestors 'none'` and `X-Frame-Options: DENY`
+  refuse HQ framing its own responses.
+- Uploads are content-type-filtered (`hq/domains/receipts/validation.py`) and
+  capped at 15 MB.
+
+### Audit log
+
 - Audit log on every create / update / delete (via signals), plus login,
   failed login, logout, upload, export, and import events, and refusals. An
   authenticated caller's refusal gets its own row; rejected credentials are
@@ -379,6 +401,12 @@ is refused the audit log (`read_audit_log`) and the calendar
   as one JSON line on the `severino.audit` logger with the row's id and
   request id. The line goes out once the write commits, never for one rolled
   back, so the container's output holds a copy outside the database.
+- Every capability's audit events name its caller: the capability runner
+  sets the actor, interface and capability name for whatever the handler
+  records (`_run` in `hq/platform/application/capabilities.py`).
+
+### Sessions and request IDs
+
 - Sessions are database rows with a 12-hour age. The daily
   `sessions.clear` job runs Django's `clearsessions`, which deletes the ones
   past their expiry.
@@ -390,6 +418,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   endpoint set in development, it is also the request's trace id. It is the
   chain id (`AuditLog.trace`) of every row of the work the request queued,
   so the audit log reads that work as one event.
+
+### Errors
+
 - An error a request logs with its traceback is also kept in HQ with that
   request's id (`hq/platform/core/server_errors.py`, a handler on the root
   logger), each distinct failure once, the first under the request's id and
@@ -414,11 +445,17 @@ is refused the audit log (`read_audit_log`) and the calendar
   shows on HQ's pages and to agents as the failure's reason, so a value the
   tool prints that the controller never learned shows with it. Nothing else
   the tool writes to stderr leaves the controller.
+
+### Health checks and the database
+
 - Anonymous liveness and readiness probes disclose only component state;
   readiness fails on database, migration, or writable-storage problems.
 - SQLite is opened with `journal_mode=WAL`, `foreign_keys=ON`,
   `synchronous=FULL` and `transaction_mode=IMMEDIATE`: writers queue instead
   of failing, and a power cut cannot undo a save HQ already reported.
+
+### Passwords and single sign-on
+
 - Password validators require min length 12 and reject common/numeric-only
   passwords.
 - Optional Pocket ID / OIDC SSO is supported. HQ admits a person in a group
@@ -426,72 +463,95 @@ is refused the audit log (`read_audit_log`) and the calendar
   ([Roles](#roles)), and binds the identity to a Django user by the token's
   issuer and `sub`. One subject is one user, and one account elsewhere one
   person's (a unique `LinkedAccount` login per provider).
-- <a id="roots"></a>The web and every controller pass verify a server's
-  certificate by the roots HQ's host trusts, the file `update-ca-certificates`
-  writes (`/etc/ssl/certs/ca-certificates.crt`), lent read-only as each starts.
-  - Only root adds to that file, so nobody else on the host, and nobody in HQ,
-    widens what HQ trusts. It holds certificates alone, never a private key.
-  - An authority of your own vouches to HQ for every name it can sign, as it
-    does to every program on that host. One made for your names alone
-    (`nameConstraints`) is held to them.
-  - No setting turns verification off, and a certificate no root there signed is
-    refused.
-- A session renews with the provider every 15 minutes, in whichever request
-  finds it due (`oidc.HQSessionRenewal`), with the refresh token its sign-in
-  was granted.
-  - Every check of a sign-in runs again (the token, the claims, the role, the
-    same person), which is how a demotion takes effect. Anything refused, by
-    the provider or by HQ, ends the session at once, as does having no
-    refresh token.
-  - HQ never asks for `offline_access`, so the token dies with the provider's
-    session. A provider that does not answer ends a session it has not
-    confirmed for an hour (`oidc.CONFIRMED_WITHIN`).
-  - One request renews, taken by a conditional update, so two never spend one
-    token. A prefetch renews nothing.
-  - The token is kept in a row that goes with its session (`SessionGrant`).
-    No log, page or API answer holds it, and it is no use without HQ's client
-    key.
-- Pocket ID's back-channel logout ends a person's HQ sessions the moment
-  Pocket ID ends theirs: it posts the logout token to the events Worker on
-  HQ's host, which forwards it whole ([The Worker on HQ's
-  host](#the-worker-on-hqs-host)), and a provider HQ's network gate admits
-  may post it to `/oidc/backchannel-logout/` instead. Either way HQ checks
-  the logout token as every token (`decode`: its `typ` `logout+jwt`, HQ's client as the
-  audience, `exp`, `iss` and `aud`), then its back-channel logout event, a
-  `sub`, a `jti` and no `nonce`.
-  - Each sign-in and renewal keeps the ID token's `sid`, Pocket ID's session,
-    in HQ's. A token with a `sid` (one device signed out, a device revoked,
-    each session of a "sign out everywhere") ends the HQ sessions signed in
-    from that one, and any that kept no `sid`, since HQ cannot tell they are
-    not it.
-  - A token with only a `sub` (the person disabled or removed, or out of the
-    group the HQ client allows) ends every session of theirs.
-  - The account and its password, kept for break-glass, are untouched. The
-    sessions end through the `session.sign_out` capability, run by HQ itself
-    with the token's `jti` as its retry key, so a redelivered token acts once
-    and the act is audited. Its `end_sessions` capability is held only at the
-    internal interface (`HELD_ONLY_AT`), so no person, device or agent signs
-    anyone out through it. A token HQ refuses is a 400, which Pocket ID does
-    not retry; an unknown subject is a 200.
-- Demo data (`appearance.demo.set`) lives in one browser's session, so its
-  `show_demo` capability is held only by a person (`HELD_ONLY_AT`): no agent
-  is offered it, a device is refused it for having no session, and it ends
-  with the session. While it is on, a field declared private
-  (`private_fields.py`) reads as a stand-in, and none is ever stored: commands
-  run on the stored values (`demo_mode.stored_values`), an edit of a record that
-  holds one is refused, and the database refuses every write outside a command
-  (`StandInsShown`) and every query that answers with a private column alone
-  (`RawPrivateRead`).
-- Sign out (a POST; a GET is refused) ends Pocket ID's session as well as
-  HQ's. The library's `OIDCLogoutView` sends a session signed in through the
-  provider to its end-session endpoint (`end_session_url`) with the ID token
-  as `id_token_hint`, HQ's `client_id`, and the signed-out login page as
-  `post_logout_redirect_uri`; a session with no ID token (a password or CLI
-  sign-in) is signed out of HQ alone. So the ID token is kept in the
-  database-backed session (`OIDC_STORE_ID_TOKEN`). That is safe because HQ
-  accepts no ID token as a credential: it reads one only from its own exchange
-  with the provider's token endpoint, and every door a caller presents a token
-  to asks for an access token's `typ` (`decode`).
+- With SSO on, password sign-in is off. An operator with host access can enable
+  it again (`SEVERINO_PASSWORD_LOGIN_ENABLED`) as the break-glass path.
+
+### Roots
+
+The web and every controller pass verify a server's
+certificate by the roots HQ's host trusts, the file `update-ca-certificates`
+writes (`/etc/ssl/certs/ca-certificates.crt`), lent read-only as each starts.
+
+- Only root adds to that file, so nobody else on the host, and nobody in HQ,
+  widens what HQ trusts. It holds certificates alone, never a private key.
+- An authority of your own vouches to HQ for every name it can sign, as it
+  does to every program on that host. One made for your names alone
+  (`nameConstraints`) is held to them.
+- No setting turns verification off, and a certificate no root there signed is
+  refused.
+
+### Session renewal
+
+A session renews with the provider every 15 minutes, in whichever request
+finds it due (`oidc.HQSessionRenewal`), with the refresh token its sign-in
+was granted.
+
+- Every check of a sign-in runs again (the token, the claims, the role, the
+  same person), which is how a demotion takes effect. Anything refused, by
+  the provider or by HQ, ends the session at once, as does having no
+  refresh token.
+- HQ never asks for `offline_access`, so the token dies with the provider's
+  session. A provider that does not answer ends a session it has not
+  confirmed for an hour (`oidc.CONFIRMED_WITHIN`).
+- One request renews, taken by a conditional update, so two never spend one
+  token. A prefetch renews nothing.
+- The token is kept in a row that goes with its session (`SessionGrant`).
+  No log, page or API answer holds it, and it is no use without HQ's client
+  key.
+
+### Back-channel logout
+
+Pocket ID's back-channel logout ends a person's HQ sessions the moment
+Pocket ID ends theirs: it posts the logout token to the events Worker on
+HQ's host, which forwards it whole ([The Worker on HQ's
+host](#the-worker-on-hqs-host)), and a provider HQ's network gate admits
+may post it to `/oidc/backchannel-logout/` instead. Either way HQ checks
+the logout token as every token (`decode`: its `typ` `logout+jwt`, HQ's client as the
+audience, `exp`, `iss` and `aud`), then its back-channel logout event, a
+`sub`, a `jti` and no `nonce`.
+
+- Each sign-in and renewal keeps the ID token's `sid`, Pocket ID's session,
+  in HQ's. A token with a `sid` (one device signed out, a device revoked,
+  each session of a "sign out everywhere") ends the HQ sessions signed in
+  from that one, and any that kept no `sid`, since HQ cannot tell they are
+  not it.
+- A token with only a `sub` (the person disabled or removed, or out of the
+  group the HQ client allows) ends every session of theirs.
+- The account and its password, kept for break-glass, are untouched. The
+  sessions end through the `session.sign_out` capability, run by HQ itself
+  with the token's `jti` as its retry key, so a redelivered token acts once
+  and the act is audited. Its `end_sessions` capability is held only at the
+  internal interface (`HELD_ONLY_AT`), so no person, device or agent signs
+  anyone out through it. A token HQ refuses is a 400, which Pocket ID does
+  not retry; an unknown subject is a 200.
+
+### Demo data
+
+Demo data (`appearance.demo.set`) lives in one browser's session, so its
+`show_demo` capability is held only by a person (`HELD_ONLY_AT`): no agent
+is offered it, a device is refused it for having no session, and it ends
+with the session. While it is on, a field declared private
+(`private_fields.py`) reads as a stand-in, and none is ever stored: commands
+run on the stored values (`demo_mode.stored_values`), an edit of a record that
+holds one is refused, and the database refuses every write outside a command
+(`StandInsShown`) and every query that answers with a private column alone
+(`RawPrivateRead`).
+
+### Sign out
+
+Sign out (a POST; a GET is refused) ends Pocket ID's session as well as
+HQ's. The library's `OIDCLogoutView` sends a session signed in through the
+provider to its end-session endpoint (`end_session_url`) with the ID token
+as `id_token_hint`, HQ's `client_id`, and the signed-out login page as
+`post_logout_redirect_uri`; a session with no ID token (a password or CLI
+sign-in) is signed out of HQ alone. So the ID token is kept in the
+database-backed session (`OIDC_STORE_ID_TOKEN`). That is safe because HQ
+accepts no ID token as a credential: it reads one only from its own exchange
+with the provider's token endpoint, and every door a caller presents a token
+to asks for an access token's `typ` (`decode`).
+
+### Which account a sign-in opens
+
 - Only an address the provider verified (`email_verified` true) introduces a
   subject to an account no subject is bound to yet. A username, or an address
   the provider has not verified, finds no account. After the first sign-in the
@@ -502,192 +562,212 @@ is refused the audit log (`read_audit_log`) and the calendar
 - An account keeps only a verified address: a new one made at first sign-in
   holds none when the provider has not verified it, and an unverified change
   is not copied onto an existing one.
-- HQ checks every token it is handed in one place (`decode` in
-  `hq/platform/application/tokens.py`), the browser's ID token and an agent's
-  access token alike. It checks the algorithm, the issuer, the audience (HQ's
-  client for an ID token, `SEVERINO_API_RESOURCE` for an access token), `exp`, `iss` and `aud`
-  required, and the header `typ` of that kind of token. Each kind has its
-  own algorithm, as Pocket ID signs them: an ID token the sign-in client's
-  (`OIDC_RP_SIGN_ALGO`), and an access token its API's, which HQ declares
-  (`signing` on `pocket_id.api`, ES384) and the controller writes. An access
-  token is verified by the algorithm the last apply read Pocket ID signing
-  with when the token was issued, the one before for a token issued before
-  the apply changed it, so no token is refused across a change and none is
-  taken by an algorithm Pocket ID was not using. ES384 is P-384, which
-  Pocket ID's form ranks above ES256; its ML-DSA algorithms are out, since
-  PyJWT has none. An ID token for
-  several parties is accepted only when HQ's client is its `azp`. Both read the
-  provider's signing keys from the one store HQ reads at start and hourly,
-  sooner while it holds none (`KEYS`), never on a request. A token naming a key not held is refused and
-  asks for a read, so a sign-in it stops succeeds when the person tries again.
-  Pocket ID publishes a key only once it signs with it, so the first agent
-  call after an apply changed the API's algorithm asks for a read too,
-  ahead of the first token signed with the new key.
-- <a id="sign-in-key"></a>HQ's client proves itself at the provider's token
-  endpoint with a key (RFC 7523 `private_key_jwt`, as RFC 9700 §2.5
-  recommends for a confidential client). No client secret exists, in HQ's
-  settings, the vault or the provider. What holds the key is the host's
-  choice, `signer` in `host.json`, which `hq-host run-web` hands HQ as
-  `SEVERINO_CLIENT_KEY` on every start. A `host.json` that does not read stops
-  `run-web`, and an empty or unknown value stops HQ (`hq.E114`), so neither
-  is taken for a key file. Its properties:
-  - <a id="tpm"></a>On a host whose `host.json` names a signer, the key is
-    made in the host's TPM and never leaves it:
-    - Only `sudo hq-host sign --provision web` makes it, never a request. It
-      is ECDSA on the strongest of P-521, P-384 and P-256 the TPM lists
-      (ES384 on a TPM with P-384 and SHA-384), with FixedTPM, FixedParent,
-      SensitiveDataOrigin and sign only, no authorization value and no
-      persistent handle. Its file in `/var/lib/severino-hq/sign/<client>` holds what
-      the TPM wrapped under the TCG's storage root key, derived again from
-      the owner seed on each use, so only this TPM loads it. Each use reads
-      the key's public area back from the TPM and refuses one without those
-      attributes.
-    - `hq-host sign --serve` mints each assertion whole: issuer,
-      subject and audience from `host.json`, its times from the host's
-      clock, a fresh `jti`, 60 seconds of life (`ClientAssertionSeconds`,
-      which HQ declares once for its web, the signer and the controller), to
-      which Pocket ID adds 30 seconds of clock skew
-      (`backend/internal/oidc/federated_client_auth.go`): so where the
-      credential's replay protection is off, a captured assertion is good
-      for up to 90 seconds. The caller sends one word, so
-      no container can have bytes of its own signed, which would be the key
-      exported in all but name. Each answer is one journal line (client,
-      request, kid, jti, exp, outcome), never the assertion.
-    - Each client's signer runs as an account of its own, never root
-      (`severino-hq-signer-web`, `severino-hq-signer-controller`, from
-      `deploy/sysusers/severino-hq.conf`), which alone owns that client's key
-      directory and reaches the TPM through the `tss` group. Its services see
-      the file system read-only, keys included, with no capability; only
-      `hq-host sign --provision` and `--renew` write a key, run with sudo,
-      and each gives root up for that account before it touches the TPM or
-      a key. A flaw in the signer reaches one client's key, and neither the
-      other's nor Docker's socket, the rendered secrets or anything else root
-      owns. Only the signer's services open `/dev/tpmrm0`: that device under
-      a closed device policy. Neither container holds the device or a key.
-    - Each client has its own socket (`severino-hq-sign-web.socket`,
-      `severino-hq-sign-controller.socket`) in a directory of its own, and
-      its service serves that client's key alone. What decides who reaches
-      a socket, in order:
-      - the group: the socket (`SocketMode=0660`) and its directory
-        (`0750`) are root's and open to one group each
-        (`severino-hq-sign-web`, `severino-hq-sign-controller`), which only
-        that client's container is given (`docker run --group-add`, the
-        directory's own group). The web and the controller run as the same
-        account, so the kernel, not the account, keeps the web from the
-        manager key, and keeps the automation and Renovate containers from
-        both;
-      - the mount: only that client's container mounts the directory, and
-        read-only;
-      - the account: the signer answers only a peer the kernel names as the
-        containers' account (`SO_PEERCRED`), so another account that holds
-        the group all the same is refused.
-    - No caller can unlink a socket or bind one of its own in its place:
-      only root writes the directory. So the answer a container reads is the
-      one its own signer's service gave, and the public key the Connections
-      page shows to register, once HQ reads that the client lacks it, is the
-      TPM's, while HQ's web process itself is not compromised. A web process that is draws its own page; the
-      registration `hq-host sign --provision` prints on the host is the one
-      to trust.
-    - `hq-host sign --provision` and `--renew` first remove, as root, every
-      file that held that client's key before the TPM did (the web's
-      `sign-in-key.pem` on the data volume, the controller's seeds in its
-      certificate state), and print each one's key id, which the operator
-      removes from the client's credential at the provider. Nothing reads
-      those files once the host names a signer. A backup made before still
-      holds them, which is why their keys come off the provider.
-    - What the TPM stops: once those keys are off the provider, a copy of
-      the disk, a backup, a snapshot of the VM's disk, or anything that reads
-      files, carries no key that signs for HQ, and the TPM's key cannot be
-      exported. What it does not stop: root on the running host, or anything
-      that reaches a signer socket, has assertions signed while it holds
-      that reach, and an administrator of the hypervisor holds a virtual
-      TPM's state. Removing the public key at the provider ends a misused key
-      either way.
-    - A limit HQ does not settle: ECDSA reveals its key when one nonce signs
-      two digests, and whether a virtual TPM restored to an earlier state
-      can draw a nonce it drew before depends on how its `TPM2_Sign` draws
-      one, which HQ has not seen stated for any hypervisor. So the host's VM
-      is never reverted to a checkpoint, or cloned, with its virtual TPM's
-      state while it holds a key. The vendor's statement of how its virtual
-      TPM draws an ECDSA nonce, or signing one digest twice from one restored
-      checkpoint and comparing the two signatures' `r`, would settle it.
-    - A key the TPM refuses with `TPM_RC_INTEGRITY` or `TPM_RC_PARENT` (a
-      cleared TPM, a rebuilt VM, a file from another host) is the only one
-      HQ calls no longer loaded: the Connections page and the audit row of a
-      refused sign-in say so with the command that renews it. Any other TPM
-      error is tried again by the next request. The sign-in page itself says
-      one fixed sentence.
-    - No page asks the signer: the web reads what holds its key as it
-      starts and keeps that answer, and each sign-in corrects it from what
-      the signer said, a refusal or the key id its assertion names. A page
-      the web serves before it has read the signer says so.
-    - A key provisioned or renewed is shown at once. Its probe's end
-      (below) reaches HQ through the host's event reader as an event naming
-      only the probe's unit and how it ended: the web's reads its signer
-      again on a job of its own, and the controller's makes due the
-      reconcile that reports the manager's key, which the controller's next
-      pass asks of its own signer. Neither event carries a key, and nothing
-      but each client's own signer reads one; a forged event costs one
-      read.
-    - `severino-hq-sign-probe@.service` proves, for each client as its
-      signer's account, at boot, on each install and whenever that client's
-      key directory changes (`severino-hq-sign-probe@.path`, so a
-      `--provision` or `--renew` is proved at once), that the TPM still
-      signs with a key it makes and discards and loads that client's key
-      with those attributes, from a file its account alone may read,
-      changing nothing. It leaves one line, which `hq-host check` prints
-      beside each signer's account and groups and the owner and mode of its
-      key and socket directories. The check fails where a signer is named
-      and the host has no TPM, its account may not open the device or enter
-      its key directory, or the key is not yet provisioned, each with the
-      command that fixes it, and tells a host with a TPM that keeps its
-      keys in files so, without failing. An operator's `hq-host install` waits on each probe and
-      fails with what a failed one said, but for a key not yet
-      provisioned, which it prints as the next step with its command.
-    - To renew: `sudo hq-host sign --renew web` makes a new key in the old
-      one's place, which stops signing at once, and prints its
-      registration. Sign-in (or the manager's calls, for `controller`) fails
-      until its public key is in the same credential's key list, since
-      Pocket ID checks an assertion against the first federated identity
-      whose issuer matches (`backend/internal/model/client.go`); add it
-      there, then remove the old.
-  - On a host whose `host.json` names no signer, or that has none, the web
-    process makes the key the first time it needs it (a sign-in, or
-    `manage.py sign_in_key`) and keeps it in its own state, beside the
-    database (`OIDC_RP_CLIENT_KEY_PATH`, `/data/sign-in-key.pem` in the
-    image), mode 0600, owned by the account HQ runs as. It is never in the
-    image, the rendered environment, a backup or the controller's state, so
-    sign-in does not wait on the controller, and the controller's manager key
-    ([Pocket ID](#pocket-id)) is a different key, which this path never
-    reads. Root on the host can read the volume, as it can the database.
-  - That file's algorithm is ES512 (P-521), read from its curve. Pocket ID
-    verifies ML-DSA-65, but PyJWT,
-    which signs HQ's tokens, has no ML-DSA algorithm (`get_default_algorithms`
-    in `jwt/algorithms.py`), and P-521 is the strongest curve both sides
-    carry.
-  - Each assertion names HQ's own address as its issuer, HQ's client as its
-    subject and the provider's issuer as its only audience, so it is good at
-    that provider alone, for that client alone. The issuer is a URL because
-    Pocket ID trusts a federated credential's issuer by its URL, and the
-    subject is what names the client. It lives one minute and carries a random `jti`, which
-    the credential's replay protection refuses a second time. A session's
-    renewal proves the client the same way.
-  - The provider pins the public half on the client, never a JWKS URL, so
-    nothing HQ serves changes what it trusts. The public key reveals nothing
-    secret, and `manage.py sign_in_key` prints it without a sign-in, with
-    the issuer, subject and audience to register beside it.
-  - A stolen key lets its holder authenticate as HQ's client at the token
-    endpoint, and no further: a code it could redeem is issued only to HQ's
-    callback and needs the PKCE verifier HQ keeps in the browser's session,
-    and nothing grants HQ's sign-in client anything on an API. It stays
-    usable until its public key is removed from the client, which ends it at
-    once.
-  - To rotate: delete the file and run `manage.py sign_in_key`, which makes
-    a new key, then replace the public key on the client. HQ reads the file
-    at each sign-in, so nothing restarts. A restore from backup makes a new
-    key the same way, since no backup holds it.
-- With SSO on, password sign-in is off. An operator with host access can enable
-  it again (`SEVERINO_PASSWORD_LOGIN_ENABLED`) as the break-glass path.
+
+### Token checks
+
+HQ checks every token it is handed in one place (`decode` in
+`hq/platform/application/tokens.py`), the browser's ID token and an agent's
+access token alike. It checks the algorithm, the issuer, the audience (HQ's
+client for an ID token, `SEVERINO_API_RESOURCE` for an access token), `exp`, `iss` and `aud`
+required, and the header `typ` of that kind of token. Each kind has its
+own algorithm, as Pocket ID signs them: an ID token the sign-in client's
+(`OIDC_RP_SIGN_ALGO`), and an access token its API's, which HQ declares
+(`signing` on `pocket_id.api`, ES384) and the controller writes. An access
+token is verified by the algorithm the last apply read Pocket ID signing
+with when the token was issued, the one before for a token issued before
+the apply changed it, so no token is refused across a change and none is
+taken by an algorithm Pocket ID was not using. ES384 is P-384, which
+Pocket ID's form ranks above ES256; its ML-DSA algorithms are out, since
+PyJWT has none. An ID token for
+several parties is accepted only when HQ's client is its `azp`. Both read the
+provider's signing keys from the one store HQ reads at start and hourly,
+sooner while it holds none (`KEYS`), never on a request. A token naming a key not held is refused and
+asks for a read, so a sign-in it stops succeeds when the person tries again.
+Pocket ID publishes a key only once it signs with it, so the first agent
+call after an apply changed the API's algorithm asks for a read too,
+ahead of the first token signed with the new key.
+
+A token's lifetime is the identity provider's to set. HQ requires `exp`,
+`iss` and `aud` and refuses an expired token, with
+`SEVERINO_API_LEEWAY_SECONDS` of clock skew, but sets no maximum lifetime
+of its own.
+
+### Sign-in key
+
+HQ's client proves itself at the provider's token
+endpoint with a key (RFC 7523 `private_key_jwt`, as RFC 9700 §2.5
+recommends for a confidential client). No client secret exists, in HQ's
+settings, the vault or the provider. What holds the key is the host's
+choice, `signer` in `host.json`, which `hq-host run-web` hands HQ as
+`SEVERINO_CLIENT_KEY` on every start. A `host.json` that does not read stops
+`run-web`, and an empty or unknown value stops HQ (`hq.E114`), so neither
+is taken for a key file. Its properties:
+
+- Each assertion names HQ's own address as its issuer, HQ's client as its
+  subject and the provider's issuer as its only audience, so it is good at
+  that provider alone, for that client alone. The issuer is a URL because
+  Pocket ID trusts a federated credential's issuer by its URL, and the
+  subject is what names the client. It lives one minute and carries a random `jti`, which
+  the credential's replay protection refuses a second time. A session's
+  renewal proves the client the same way.
+- The provider pins the public half on the client, never a JWKS URL, so
+  nothing HQ serves changes what it trusts. The public key reveals nothing
+  secret, and `manage.py sign_in_key` prints it without a sign-in, with
+  the issuer, subject and audience to register beside it.
+- A stolen key lets its holder authenticate as HQ's client at the token
+  endpoint, and no further: a code it could redeem is issued only to HQ's
+  callback and needs the PKCE verifier HQ keeps in the browser's session,
+  and nothing grants HQ's sign-in client anything on an API. It stays
+  usable until its public key is removed from the client, which ends it at
+  once.
+
+#### TPM
+
+On a host whose `host.json` names a signer, the key is
+made in the host's TPM and never leaves it:
+
+- Only `sudo hq-host sign --provision web` makes it, never a request. It
+  is ECDSA on the strongest of P-521, P-384 and P-256 the TPM lists
+  (ES384 on a TPM with P-384 and SHA-384), with FixedTPM, FixedParent,
+  SensitiveDataOrigin and sign only, no authorization value and no
+  persistent handle. Its file in `/var/lib/severino-hq/sign/<client>` holds what
+  the TPM wrapped under the TCG's storage root key, derived again from
+  the owner seed on each use, so only this TPM loads it. Each use reads
+  the key's public area back from the TPM and refuses one without those
+  attributes.
+- `hq-host sign --serve` mints each assertion whole: issuer,
+  subject and audience from `host.json`, its times from the host's
+  clock, a fresh `jti`, 60 seconds of life (`ClientAssertionSeconds`,
+  which HQ declares once for its web, the signer and the controller), to
+  which Pocket ID adds 30 seconds of clock skew
+  (`backend/internal/oidc/federated_client_auth.go`): so where the
+  credential's replay protection is off, a captured assertion is good
+  for up to 90 seconds. The caller sends one word, so
+  no container can have bytes of its own signed, which would be the key
+  exported in all but name. Each answer is one journal line (client,
+  request, kid, jti, exp, outcome), never the assertion.
+- Each client's signer runs as an account of its own, never root
+  (`severino-hq-signer-web`, `severino-hq-signer-controller`, from
+  `deploy/sysusers/severino-hq.conf`), which alone owns that client's key
+  directory and reaches the TPM through the `tss` group. Its services see
+  the file system read-only, keys included, with no capability; only
+  `hq-host sign --provision` and `--renew` write a key, run with sudo,
+  and each gives root up for that account before it touches the TPM or
+  a key. A flaw in the signer reaches one client's key, and neither the
+  other's nor Docker's socket, the rendered secrets or anything else root
+  owns. Only the signer's services open `/dev/tpmrm0`: that device under
+  a closed device policy. Neither container holds the device or a key.
+- Each client has its own socket (`severino-hq-sign-web.socket`,
+  `severino-hq-sign-controller.socket`) in a directory of its own, and
+  its service serves that client's key alone. What decides who reaches
+  a socket, in order:
+  - the group: the socket (`SocketMode=0660`) and its directory
+    (`0750`) are root's and open to one group each
+    (`severino-hq-sign-web`, `severino-hq-sign-controller`), which only
+    that client's container is given (`docker run --group-add`, the
+    directory's own group). The web and the controller run as the same
+    account, so the kernel, not the account, keeps the web from the
+    manager key, and keeps the automation and Renovate containers from
+    both;
+  - the mount: only that client's container mounts the directory, and
+    read-only;
+  - the account: the signer answers only a peer the kernel names as the
+    containers' account (`SO_PEERCRED`), so another account that holds
+    the group all the same is refused.
+- No caller can unlink a socket or bind one of its own in its place:
+  only root writes the directory. So the answer a container reads is the
+  one its own signer's service gave, and the public key the Connections
+  page shows to register, once HQ reads that the client lacks it, is the
+  TPM's, while HQ's web process itself is not compromised. A web process that is draws its own page; the
+  registration `hq-host sign --provision` prints on the host is the one
+  to trust.
+- `hq-host sign --provision` and `--renew` first remove, as root, every
+  file that held that client's key before the TPM did (the web's
+  `sign-in-key.pem` on the data volume, the controller's seeds in its
+  certificate state), and print each one's key id, which the operator
+  removes from the client's credential at the provider. Nothing reads
+  those files once the host names a signer. A backup made before still
+  holds them, which is why their keys come off the provider.
+- What the TPM stops: once those keys are off the provider, a copy of
+  the disk, a backup, a snapshot of the VM's disk, or anything that reads
+  files, carries no key that signs for HQ, and the TPM's key cannot be
+  exported. What it does not stop: root on the running host, or anything
+  that reaches a signer socket, has assertions signed while it holds
+  that reach, and an administrator of the hypervisor holds a virtual
+  TPM's state. Removing the public key at the provider ends a misused key
+  either way.
+- A limit HQ does not settle: ECDSA reveals its key when one nonce signs
+  two digests, and whether a virtual TPM restored to an earlier state
+  can draw a nonce it drew before depends on how its `TPM2_Sign` draws
+  one, which HQ has not seen stated for any hypervisor. So the host's VM
+  is never reverted to a checkpoint, or cloned, with its virtual TPM's
+  state while it holds a key. The vendor's statement of how its virtual
+  TPM draws an ECDSA nonce, or signing one digest twice from one restored
+  checkpoint and comparing the two signatures' `r`, would settle it.
+- A key the TPM refuses with `TPM_RC_INTEGRITY` or `TPM_RC_PARENT` (a
+  cleared TPM, a rebuilt VM, a file from another host) is the only one
+  HQ calls no longer loaded: the Connections page and the audit row of a
+  refused sign-in say so with the command that renews it. Any other TPM
+  error is tried again by the next request. The sign-in page itself says
+  one fixed sentence.
+- No page asks the signer: the web reads what holds its key as it
+  starts and keeps that answer, and each sign-in corrects it from what
+  the signer said, a refusal or the key id its assertion names. A page
+  the web serves before it has read the signer says so.
+- A key provisioned or renewed is shown at once. Its probe's end
+  (below) reaches HQ through the host's event reader as an event naming
+  only the probe's unit and how it ended: the web's reads its signer
+  again on a job of its own, and the controller's makes due the
+  reconcile that reports the manager's key, which the controller's next
+  pass asks of its own signer. Neither event carries a key, and nothing
+  but each client's own signer reads one; a forged event costs one
+  read.
+- `severino-hq-sign-probe@.service` proves, for each client as its
+  signer's account, at boot, on each install and whenever that client's
+  key directory changes (`severino-hq-sign-probe@.path`, so a
+  `--provision` or `--renew` is proved at once), that the TPM still
+  signs with a key it makes and discards and loads that client's key
+  with those attributes, from a file its account alone may read,
+  changing nothing. It leaves one line, which `hq-host check` prints
+  beside each signer's account and groups and the owner and mode of its
+  key and socket directories. The check fails where a signer is named
+  and the host has no TPM, its account may not open the device or enter
+  its key directory, or the key is not yet provisioned, each with the
+  command that fixes it, and tells a host with a TPM that keeps its
+  keys in files so, without failing. An operator's `hq-host install` waits on each probe and
+  fails with what a failed one said, but for a key not yet
+  provisioned, which it prints as the next step with its command.
+- To renew: `sudo hq-host sign --renew web` makes a new key in the old
+  one's place, which stops signing at once, and prints its
+  registration. Sign-in (or the manager's calls, for `controller`) fails
+  until its public key is in the same credential's key list, since
+  Pocket ID checks an assertion against the first federated identity
+  whose issuer matches (`backend/internal/model/client.go`); add it
+  there, then remove the old.
+
+#### Key file
+
+- On a host whose `host.json` names no signer, or that has none, the web
+  process makes the key the first time it needs it (a sign-in, or
+  `manage.py sign_in_key`) and keeps it in its own state, beside the
+  database (`OIDC_RP_CLIENT_KEY_PATH`, `/data/sign-in-key.pem` in the
+  image), mode 0600, owned by the account HQ runs as. It is never in the
+  image, the rendered environment, a backup or the controller's state, so
+  sign-in does not wait on the controller, and the controller's manager key
+  ([Pocket ID](#pocket-id)) is a different key, which this path never
+  reads. Root on the host can read the volume, as it can the database.
+- That file's algorithm is ES512 (P-521), read from its curve. Pocket ID
+  verifies ML-DSA-65, but PyJWT,
+  which signs HQ's tokens, has no ML-DSA algorithm (`get_default_algorithms`
+  in `jwt/algorithms.py`), and P-521 is the strongest curve both sides
+  carry.
+- To rotate: delete the file and run `manage.py sign_in_key`, which makes
+  a new key, then replace the public key on the client. HQ reads the file
+  at each sign-in, so nothing restarts. A restore from backup makes a new
+  key the same way, since no backup holds it.
+
+### The MCP endpoint
+
 - The `/api/mcp/` Streamable HTTP endpoint is a separate security boundary,
   reached through the TLS proxy like every page. Uvicorn binds loopback only,
   and the caller is the address the proxy saw, as the forwarded-header
@@ -742,7 +822,10 @@ is refused the audit log (`read_audit_log`) and the calendar
 - HQ verifies access tokens only. The header `typ` must be `at+jwt` or
   `application/at+jwt` (RFC 9068), so an ID token the same provider signs for
   the same audience is refused.
-- <a id="agents"></a>Every token principal is an agent, on `/api/mcp/` and on the
+
+### Agents
+
+- Every token principal is an agent, on `/api/mcp/` and on the
   machine API (`/api/`) alike, unless it is a person's own device. Both turn a
   verified token into a principal through one function (`token_principal` in
   `hq/platform/application/tokens.py`, then `agent_principal` in
@@ -786,11 +869,16 @@ is refused the audit log (`read_audit_log`) and the calendar
   rate limits. An agent refused a write on one surface is refused it on the
   other.
 
-- `SEVERINO_FINDINGS_AUTO_REMEDY` lets HQ queue a repair for a finding with
-  nobody asking. It is off by default, so what acts unattended is watched
-  proposing before it is trusted acting. Even on, it only queues: the
-  controller still claims and runs the repair, so no provider credential
-  nears the web process.
+### Repairs HQ queues by itself
+
+`SEVERINO_FINDINGS_AUTO_REMEDY` lets HQ queue a repair for a finding with
+nobody asking. It is off by default, so what acts unattended is watched
+proposing before it is trusted acting. Even on, it only queues: the
+controller still claims and runs the repair, so no provider credential
+nears the web process.
+
+### A person's own device
+
 - A person's own device (the phone app, a Shortcut) holds a person's standing.
   Pocket ID's RFC 9068 access tokens name the client (`client_id`). On a grant
   a person allowed, they name that person (`sub`; a client-credentials token's
@@ -813,8 +901,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   - Only an administrator gives it. Pocket ID issues a scope on an API only
     from the client's grants on that API, for every grant type
     (`resolveResource`), and those grants are written only through its admin
-    API. HQ's own reach there is below. Consent only narrows what a client
-    was granted.
+    API. HQ's own reach there is under [Pocket ID](#pocket-id). Consent only
+    narrows what a client was granted.
   - A client known only by a Client ID Metadata Document reaches an API
     through one opt-in covering every such client, so it is never a device.
     Its `client_id` is a URL, which no registered client's can be, and HQ
@@ -833,84 +921,96 @@ is refused the audit log (`read_audit_log`) and the calendar
     call, and for good by removing that client's `own_device` grant, or the
     client, in Pocket ID. Each ends it alone, and every act it made names the
     client in the audit log.
-  - <a id="pocket-id"></a>HQ writes its API in Pocket ID as its manager
-    client, a confidential client the operator registers once by hand, with
-    the values the Connections page shows. It proves itself with a federated
-    client credential (RFC 7523 `private_key_jwt`): no secret exists for it,
-    in HQ, in 1Password or in Pocket ID. Its properties:
-    - Where the host's TPM holds HQ's keys ([TPM](#tpm)), the manager key
-      is made there by `sudo hq-host sign --provision controller` and
-      reached through `severino-hq-sign-controller.socket`, the only signer
-      directory a pass is lent; the controller checks that each assertion
-      names what HQ declares, and the provisioning removes the seeds it kept
-      before, printing their key ids ([TPM](#tpm)). Elsewhere the key is ML-DSA-65 (FIPS 204),
-      generated by the controller on its first apply and kept in the
-      controller's own state
-      (`<ACME directory>/pocket-id/`, mode 0600, named by a digest of the
-      issuer and the client), never in the image, the vault or the web
-      process. A [backup](Backup.md#the-backup) carries it, encrypted. Each client the controller signs for holds a key of its own.
-    - Pocket ID pins the public half on the client (Public keys, never a JWKS
-      URL), so it fetches nothing and nothing HQ serves can change what it
-      trusts. The public key reveals nothing secret; the page shows it to be
-      copied. Replacing the key is the operator's, in Pocket ID, as
-      registering it was.
-    - Each assertion names HQ's own address as its issuer, as HQ's sign-in
-      assertion does ([sign-in key](#sign-in-key)), the manager as its
-      subject and Pocket ID's issuer as its only audience, so it is good at
-      that Pocket ID alone,
-      lives 60 seconds as the sign-in's does (Pocket ID allows 30 seconds of
-      skew), and carries a
-      random `jti` that the credential's replay protection refuses a second
-      time.
-    - The client is created Public and then made Confidential: Pocket ID
-      makes a secret only for a client created confidential
-      (`CreateClient` in its `client_service.go`), so this one never holds
-      one.
-    - The client holds, As itself on Pocket ID's API, `apis:read`,
-      `apis:write`, `claim-mapping-policies:read`, `clients:read`,
-      `config:read` and `groups:read`, and asks each token for exactly those
-      (`PocketIDScope`). The reconcile's routes ask `apis:read` or
-      `apis:write`, its metadata-document access among them, and
-      `config:read` for the allowlist of metadata documents, read from
-      settings Pocket ID answers with every secret redacted; the other reads
-      are what HQ shows of Pocket ID beside them.
-      None of them decides who holds admin access (`admin-access:write`), and
-      nothing grants HQ's sign-in client anything on Pocket ID's API.
-    - Where sites sign people in through OAuth2 Proxy, it may hold
-      `clients:write` too, which only HQ's connection page asks for, once a
-      site needs it. In Pocket ID that permission reaches every client but
-      those allowed Pocket ID's own API, HQ's sign-in client among them: it
-      can make one, delete one, and change its callback URLs, its secrets and
-      keys, its allowed groups and where it sends people's accounts (SCIM).
-      Pocket ID has none narrower. HQ asks for it alone, in a token of its
-      own (`PocketIDClientScope`), only when a list differs, and the one
-      request it sends with that can say a client's callback URLs and no
-      other field.
-    - That list is each guarded site's `https://<site>/oauth2/callback`,
-      whole, on the client the proxy's Compose file in git names
-      (`sign_in_addresses.callbacks`), never one of HQ's own, and is kept
-      beside HQ's API (`ManagedResource.callbacks`). The controller
-      holds that on its own: it writes only a client whose addresses are all
-      `/oauth2/callback` already (`pocketIDCallbacks`), so a break-in in the
-      web process moves no other client's sign-in. HQ derives none
-      while a server's routes, the containers or the repository are unread,
-      a guarded site's proxy is one it cannot place, or that file leaves the
-      client to the host. The list declared before then stands, and an empty
-      one cannot be declared.
-    - It can grant `own_device` on HQ's API, so nothing a person or an agent
-      sends reaches that: a grant HQ declares refuses `own_device`, and the
-      controller keeps it only where an administrator gave it. The API's
-      record is written only from HQ's catalog and the grant command
-      (`agent.grant.set`): the record commands make or change no record of a
-      kind its source writes (`ProviderSpec.sourced`), and only disable or
-      enable one. It cannot touch the grants of Pocket ID's own API
-      (`protectBuiltInAPI`), so it cannot make any client an administrator,
-      itself included, and Pocket ID refuses any change to it without
-      `admin-access:write` (`RequireAdminAccessForClients`), so it cannot
-      change its own key or grant.
-    - Until Pocket ID takes the assertion, the reconcile writes nothing and
-      reports the key with its record degraded, so the Connections page
-      shows the steps; once it does, the page shows the client and its key.
+- So the administrator's grant is the whole of a device's standing: an
+  agent's client given `own_device` in its delegated grant stands as the
+  person who signed it in, as their phone does. A device acts only for the
+  person its token's subject names, never for anyone else
+  (`test_token_claims.py`).
+
+### Pocket ID
+
+HQ writes its API in Pocket ID as its manager
+client, a confidential client the operator registers once by hand, with
+the values the Connections page shows. It proves itself with a federated
+client credential (RFC 7523 `private_key_jwt`): no secret exists for it,
+in HQ, in 1Password or in Pocket ID. Its properties:
+
+- Where the host's TPM holds HQ's keys ([TPM](#tpm)), the manager key
+  is made there by `sudo hq-host sign --provision controller` and
+  reached through `severino-hq-sign-controller.socket`, the only signer
+  directory a pass is lent; the controller checks that each assertion
+  names what HQ declares, and the provisioning removes the seeds it kept
+  before, printing their key ids ([TPM](#tpm)). Elsewhere the key is ML-DSA-65 (FIPS 204),
+  generated by the controller on its first apply and kept in the
+  controller's own state
+  (`<ACME directory>/pocket-id/`, mode 0600, named by a digest of the
+  issuer and the client), never in the image, the vault or the web
+  process. A [backup](Backup.md#the-backup) carries it, encrypted. Each client the controller signs for holds a key of its own.
+- Pocket ID pins the public half on the client (Public keys, never a JWKS
+  URL), so it fetches nothing and nothing HQ serves can change what it
+  trusts. The public key reveals nothing secret; the page shows it to be
+  copied. Replacing the key is the operator's, in Pocket ID, as
+  registering it was.
+- Each assertion names HQ's own address as its issuer, as HQ's sign-in
+  assertion does ([sign-in key](#sign-in-key)), the manager as its
+  subject and Pocket ID's issuer as its only audience, so it is good at
+  that Pocket ID alone,
+  lives 60 seconds as the sign-in's does (Pocket ID allows 30 seconds of
+  skew), and carries a
+  random `jti` that the credential's replay protection refuses a second
+  time.
+- The client is created Public and then made Confidential: Pocket ID
+  makes a secret only for a client created confidential
+  (`CreateClient` in its `client_service.go`), so this one never holds
+  one.
+- The client holds, As itself on Pocket ID's API, `apis:read`,
+  `apis:write`, `claim-mapping-policies:read`, `clients:read`,
+  `config:read` and `groups:read`, and asks each token for exactly those
+  (`PocketIDScope`). The reconcile's routes ask `apis:read` or
+  `apis:write`, its metadata-document access among them, and
+  `config:read` for the allowlist of metadata documents, read from
+  settings Pocket ID answers with every secret redacted; the other reads
+  are what HQ shows of Pocket ID beside them.
+  None of them decides who holds admin access (`admin-access:write`), and
+  nothing grants HQ's sign-in client anything on Pocket ID's API.
+- Where sites sign people in through OAuth2 Proxy, it may hold
+  `clients:write` too, which only HQ's connection page asks for, once a
+  site needs it. In Pocket ID that permission reaches every client but
+  those allowed Pocket ID's own API, HQ's sign-in client among them: it
+  can make one, delete one, and change its callback URLs, its secrets and
+  keys, its allowed groups and where it sends people's accounts (SCIM).
+  Pocket ID has none narrower. HQ asks for it alone, in a token of its
+  own (`PocketIDClientScope`), only when a list differs, and the one
+  request it sends with that can say a client's callback URLs and no
+  other field.
+- That list is each guarded site's `https://<site>/oauth2/callback`,
+  whole, on the client the proxy's Compose file in git names
+  (`sign_in_addresses.callbacks`), never one of HQ's own, and is kept
+  beside HQ's API (`ManagedResource.callbacks`). The controller
+  holds that on its own: it writes only a client whose addresses are all
+  `/oauth2/callback` already (`pocketIDCallbacks`), so a break-in in the
+  web process moves no other client's sign-in. HQ derives none
+  while a server's routes, the containers or the repository are unread,
+  a guarded site's proxy is one it cannot place, or that file leaves the
+  client to the host. The list declared before then stands, and an empty
+  one cannot be declared.
+- It can grant `own_device` on HQ's API, so nothing a person or an agent
+  sends reaches that: a grant HQ declares refuses `own_device`, and the
+  controller keeps it only where an administrator gave it. The API's
+  record is written only from HQ's catalog and the grant command
+  (`agent.grant.set`): the record commands make or change no record of a
+  kind its source writes (`ProviderSpec.sourced`), and only disable or
+  enable one. It cannot touch the grants of Pocket ID's own API
+  (`protectBuiltInAPI`), so it cannot make any client an administrator,
+  itself included, and Pocket ID refuses any change to it without
+  `admin-access:write` (`RequireAdminAccessForClients`), so it cannot
+  change its own key or grant.
+- Until Pocket ID takes the assertion, the reconcile writes nothing and
+  reports the key with its record degraded, so the Connections page
+  shows the steps; once it does, the page shows the client and its key.
+
+### What an agent keeps for its person
+
 - A token an agent's client got through a person's sign-in (an authorization
   code or device grant) is that agent's. Its client is the actor, and its
   grant is the client's own user-delegated grant, capped and paused as every
@@ -930,64 +1030,62 @@ is refused the audit log (`read_audit_log`) and the calendar
   without an approval, recorded in the audit log and undone by one press.
 - A held request keeps the person its token named (`requested_person_key`),
   so an approved personal write replays as that person's.
-- <a id="agents-named-by-a-metadata-document"></a>An agent named by a Client
-  ID Metadata Document (Claude Code, at
-  `https://claude.ai/oauth/claude-code-client-metadata`) signs in with no
-  client made for it. Its properties:
-  - Pocket ID admits only the documents its `CIMD_URL_ALLOWLIST` names, each
-    in canonical form, and fetches each one itself. A document is a public
-    client with PKCE and loopback or HTTPS redirects only, never on Pocket
-    ID's own host, so a code it issues reaches only the machine that asked.
-    A document whose security fields change has every consent and token
-    given to it revoked.
-  - Every such agent shares one ceiling on HQ's API: every permission but
-    `own_device`, which the reconcile selects on each apply, so a permission
-    a release adds is admitted with it. It cannot be narrower: Pocket ID
-    refuses a whole sign-in that asks for one scope the client may not have
-    (`resolveResource`), and a sign-in asks for every permission HQ
-    advertises, beside the standard `groups` scope Pocket ID gives any
-    client. A narrowed ceiling would also stop each refresh, which
-    Pocket ID checks again.
-  - Pocket ID gives every such agent its default claim-mapping policy, never
-    one chosen per client (`claimmappingpolicy/custom_scope.go`). So these
-    agents work only once the default policy puts `groups` in access
-    tokens ([Setting up a
-    client](API.md#setting-up-a-client)): HQ refuses a person's token with
-    no `groups` claim with a 401. The Connections page reads the policy and
-    says which claims it leaves out.
-  - The limits on one agent are HQ's: its rules, its block and the approval
-    of each device it calls from, all kept per person who signed it in
-    (`security.agent_subject`). Every Claude Code is one client, so two
-    people who sign it in are two agents, and the machines one person signs
-    it in from are that agent's devices, each approved on its own or at
-    once where its tailnet owner is that person.
-  - It can get only what a delegated grant gets: no token without a person
-    (a public client has no client-credentials grant), never `own_device`
-    (HQ never selects it, and refuses it on a client named by a URL), and
-    nothing beyond its person's role. Any Pocket ID user may sign it in, but
-    a token whose person holds no role in HQ is refused.
-  - A stolen token is bounded by its access token's life (Pocket ID's
-    default, an hour), by its device where the deployment has a tailnet (a
-    call does nothing from a device its person has not approved and whose
-    tailnet owner is not that person), and by the
-    stops on the Agents page:
-    blocking the device, blocking the agent, or pausing every agent. A
-    refresh token is ended by revoking the person's consent to the client in
-    Pocket ID, and every one at once by disabling the client there.
-  - Pocket ID keeps a document for its cache life (claude.ai sends five
-    minutes). While the host answers 5xx or 429, Pocket ID keeps using the
-    document it stored, for up to 24 hours past its expiry. Any other refusal,
-    such as a 403 challenge, refuses every token request for that client,
-    refreshes included, until the document answers again.
-- So the administrator's grant is the whole of a device's standing: an
-  agent's client given `own_device` in its delegated grant stands as the
-  person who signed it in, as their phone does. A device acts only for the
-  person its token's subject names, never for anyone else
-  (`test_token_claims.py`).
-- A token's lifetime is the identity provider's to set. HQ requires `exp`,
-  `iss` and `aud` and refuses an expired token, with
-  `SEVERINO_API_LEEWAY_SECONDS` of clock skew, but sets no maximum lifetime
-  of its own.
+
+### Agents named by a metadata document
+
+An agent named by a Client
+ID Metadata Document (Claude Code, at
+`https://claude.ai/oauth/claude-code-client-metadata`) signs in with no
+client made for it. Its properties:
+
+- Pocket ID admits only the documents its `CIMD_URL_ALLOWLIST` names, each
+  in canonical form, and fetches each one itself. A document is a public
+  client with PKCE and loopback or HTTPS redirects only, never on Pocket
+  ID's own host, so a code it issues reaches only the machine that asked.
+  A document whose security fields change has every consent and token
+  given to it revoked.
+- Every such agent shares one ceiling on HQ's API: every permission but
+  `own_device`, which the reconcile selects on each apply, so a permission
+  a release adds is admitted with it. It cannot be narrower: Pocket ID
+  refuses a whole sign-in that asks for one scope the client may not have
+  (`resolveResource`), and a sign-in asks for every permission HQ
+  advertises, beside the standard `groups` scope Pocket ID gives any
+  client. A narrowed ceiling would also stop each refresh, which
+  Pocket ID checks again.
+- Pocket ID gives every such agent its default claim-mapping policy, never
+  one chosen per client (`claimmappingpolicy/custom_scope.go`). So these
+  agents work only once the default policy puts `groups` in access
+  tokens ([Setting up a
+  client](API.md#setting-up-a-client)): HQ refuses a person's token with
+  no `groups` claim with a 401. The Connections page reads the policy and
+  says which claims it leaves out.
+- The limits on one agent are HQ's: its rules, its block and the approval
+  of each device it calls from, all kept per person who signed it in
+  (`security.agent_subject`). Every Claude Code is one client, so two
+  people who sign it in are two agents, and the machines one person signs
+  it in from are that agent's devices, each approved on its own or at
+  once where its tailnet owner is that person.
+- It can get only what a delegated grant gets: no token without a person
+  (a public client has no client-credentials grant), never `own_device`
+  (HQ never selects it, and refuses it on a client named by a URL), and
+  nothing beyond its person's role. Any Pocket ID user may sign it in, but
+  a token whose person holds no role in HQ is refused.
+- A stolen token is bounded by its access token's life (Pocket ID's
+  default, an hour), by its device where the deployment has a tailnet (a
+  call does nothing from a device its person has not approved and whose
+  tailnet owner is not that person), and by the
+  stops on the Agents page:
+  blocking the device, blocking the agent, or pausing every agent. A
+  refresh token is ended by revoking the person's consent to the client in
+  Pocket ID, and every one at once by disabling the client there.
+- Pocket ID keeps a document for its cache life (claude.ai sends five
+  minutes). While the host answers 5xx or 429, Pocket ID keeps using the
+  document it stored, for up to 24 hours past its expiry. Any other refusal,
+  such as a 403 challenge, refuses every token request for that client,
+  refreshes included, until the document answers again.
+
+### Pausing, blocking and removing an agent
+
 - An operator can pause every agent from the menu. The switch is global, read
   on every request to the machine API (`/api/v2/`) and on every tool call on
   `/api/mcp/`, and fails closed. Both surfaces accept the same Pocket ID tokens, so a brake on one
@@ -1021,143 +1119,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   with a limit on it (its block, a block on one of its devices, or a rule that
   asks or blocks) would let it sign in again without that limit, so it asks for
   a [passkey](#passkey).
-- <a id="passkey"></a>A command that asks for a passkey runs only for a press
-  its person confirmed at the identity provider after pressing, at every door.
-  A session, a cookie, a token, a device or the shell is never enough. A
-  command declares it once (`CapabilitySpec.passkey`), and the runner checks it
-  as the last thing before the handler (`capabilities._run`).
-  - HQ asks before an agent gets more: a permission in its grant, a device
-    approved, a rule loosened, a block lifted from it or its device, one removed
-    that could sign in again without its limits, or agents resumed. Taking access away never asks, and neither does approving a
-    change, unless the change is such a command.
-  - The browser keeps the press in its session, for ten minutes, and goes to
-    the provider with `prompt=login` and `max_age=0`. The answer proves it only
-    where it carries that press's `state`, reaches the browser that pressed (a
-    cookie of its own), names the same person, and has an `auth_time` no
-    earlier than the press, less `SEVERINO_API_LEEWAY_SECONDS`. The person then
-    sends the press again, and the proof is spent on it: another address,
-    record or value is asked for anew (`hq/platform/application/passkey.py`).
-  - HQ stores no passkey and sees none. It trusts the provider to have used
-    one, so an account the provider lets in another way is confirmed that way.
-    The leeway also counts a passkey used at the provider just before the
-    press.
-  - An agent's call to such a command is always held, whatever its rule says,
-    and the person who approves it is asked. A person's own device, an API
-    client and `hq_call` are refused `insufficient_user_authentication`: it is
-    done in HQ in the browser.
-  - Without single sign-on (`SEVERINO_OIDC_ENABLED` off) HQ has nowhere to ask,
-    so nothing asks and no page says it does. That holds for an install whose
-    agents sign in through an issuer while its people use passwords, and for
-    the demo.
-  - It is no defense against whoever controls the host, an installed extension,
-    the database or the identity provider.
-  - The audit log keeps when the passkey was used on every event of the press
-    (`passkey_used`), and each press sent to confirm as `Denied`.
-- Every agent call is placed on the tailnet device it came from
-  (`agent_devices.place`), and does nothing from a device until that device
-  is approved for that client and person. Its properties:
-  - A device first seen for a person is approved at once, as that person,
-    when its tailnet owner is them by the rule a single sign-on session is
-    held to: their HQ username or address exactly, or the
-    `tailscale_principal` Pocket ID signed for them. Everything else waits
-    for its approval: a machine agent's device, a tagged one, another
-    login's, and a node shared in from another tailnet. A withdrawal or a
-    block stays as set, and a device whose owner changes is judged again,
-    so an approval never outlives the login it was given under. The audit
-    log says which way each was approved, and its row on the Agents page
-    says its tailnet owner is its person.
-  - So a stolen token runs only from a device the token's person's own
-    tailnet login owns. Getting one is signing in to the tailnet as that
-    person and, with tailnet lock, a signature from one of their signing
-    devices: the custody the token was taken from. What the per-device
-    approval alone stopped, a token moved to another device of the same
-    person's, is the one case it no longer holds.
-  - The device is the one tailscaled names for the caller's address, asked
-    per request over the daemon's local API socket
-    (`hq.platform.application.tailscaled`, `GET /localapi/v0/whois?addr=`),
-    keyed by Tailscale's stable id (`Node.StableID`), never by a name or the
-    node key a re-authentication rotates. The answer is the daemon's own
-    netmap at that moment, so no polled reading stands between the WireGuard
-    peer that opened the connection and the device HQ records: the token is
-    bound to a key HQ verifies on every call, which is the sender constraint
-    RFC 9700 section 2.2.1 asks of a resource server whose provider cannot
-    bind the token itself. The address is the caller as `ForwardedCaller`
-    resolved it: through a proxy HQ does not trust it is the peer that opened
-    the socket, so a forwarded header never moves a call off the device that
-    sent it.
-  - Only an agent's admission asks the daemon; a page never does
-    (`test_a_page_never_asks_tailscaled`). The polled tailnet reading keeps
-    its jobs, the inventory and the Agents page's names, and decides nothing
-    about admission.
-  - The socket is `SEVERINO_TAILSCALED_SOCKET`, set by `hq-host run-web` on a
-    host where tailscaled is enabled (the unit's link, read whether or not
-    the daemon is up at that moment), which binds `/var/run/tailscale`
-    read-only at the same path (`controller/host/web.go`): the directory,
-    since the daemon makes its socket anew on every restart.
-    tailscaled answers `whois` to any connection on its socket and keeps the
-    socket world-readable where peer credentials exist, so the image's
-    unprivileged account reads it: at tailscale v1.104.2,
-    `ipn/localapi/localapi.go:557` asks only `PermitRead`,
-    `ipn/ipnserver/server.go:351-352` grants read to every Unix-socket actor
-    and write only to root or the operator, and `safesocket/unixsocket.go:85-87`
-    makes the socket 0666 on such platforms.
-  - `agent_access.refusal`, which both doors ask, refuses a device nobody
-    approved with `device_awaiting_approval` and a blocked one with
-    `device_blocked` (a 403 on `/api/v2/`, a tool result on `/api/mcp/`), and
-    each refusal says the device is approved or allowed on the Agents page,
-    with the address of the device's own row there. The device is recorded at
-    its first call (`AgentDevice`), so it is there to approve.
-  - The Agents page lists each agent's devices (name, os, tailnet owner, first
-    and last seen, calls over the window, standing) with their approve and
-    block controls, and a tailnet address an agent was refused from that the
-    reading does not hold yet, which has nothing to approve. A device awaiting
-    the reader's approval asks them at the top of the page ("<agent> wants to
-    act for you from <device>, owned by <tailnet login>"); a machine agent's
-    asks anyone who governs agents.
-  - The request inspector's identity step for a token call reads the approval
-    of the device it came from, since a token has no session to compare with
-    the device's tailnet owner.
-  - Only a person approves or blocks a device (`agent.device_approval.set`,
-    `agent.device_block.set`, under `govern_agents`, held only at
-    `INTERACTIVE_INTERFACES`), so no token approves its own. A device an agent
-    called from for a person is approved by that person alone, or by the
-    agreement above, which only their provider's signature or their own
-    names make. A machine agent's device is approved by whoever governs
-    agents.
-  - The deployment has a tailnet when the host named the socket
-    (`tailscaled.socket_path`), never when the socket happens to be there, so
-    a daemon away for a restart makes a call wait as `tailnet_unavailable`
-    rather than run unplaced. Then admission fails closed: a call the daemon
-    holds no device for (HQ's own loopback, the LAN, a tailnet address no
-    peer has) is refused `device_unknown` at both doors, and one the daemon
-    did not answer for is refused `tailnet_unavailable` with the daemon's
-    words, on the answer and on its denial's audit row, and a retry, both
-    stopped where the two doors meet (`agent_admission.admit`) so neither
-    door can admit it as the client alone. A token copied off a device and
-    presented from a process on HQ's host is therefore refused, unless that
-    process names the device's address in `X-Forwarded-For`, which HQ believes
-    from its own machine ([A network let in](#a-network-let-in)). A fresh
-    database before its first tailnet reading places and holds a device like
-    any other. Each address no device sent a call from shows on the Agents
-    page under its agent as refused, with nothing to approve; a call the
-    daemon did not answer for is HQ's failure, counted with the agent's
-    refusals and never drawn as a device. The refusal itself writes nothing
-    past its denial.
-  - Only a deployment with no tailnet (no socket: a developer's machine, a
-    host without Tailscale) places nothing, and there the client is the finest
-    unit and the client's rules alone apply. The Agents page's guide has no
-    step that approves a device there.
-  - A person's own client (the `device` interface) needs no device
-    approval: its standing is already the person's, granted in Pocket ID.
-  - A device block refuses that client from that device alone, at once, while
-    the client's other devices run. Like a client's block it holds what was
-    asked from there: each held request and queued operation records the
-    device that asked (`requested_device`), and `held_askers` withholds those
-    from a blocked device.
-  - The audit log names the device on every event the call records, held
-    ones replayed on approval included: `device` in the event's metadata,
-    stored as an indexed column beside `actor`.
-- All four read the pause through one helper (`paused_interfaces` in
+- The API, MCP, approving a held request and the controller's claim all read
+  the pause through one helper (`paused_interfaces` in
   `hq/platform/application/agent_access.py`). It names every agent interface
   or none, so a person is never paused. Approving a held request and the
   controller's claim ask it through `held_askers`, one query over who asked
@@ -1167,13 +1130,163 @@ is refused the audit log (`read_audit_log`) and the calendar
   `agent_access.py` answers a code and a reason, so a new brake reaches both
   doors in its own words. So a person's own device runs while the agents
   beside it are refused.
-- A verified token that carries no HQ permission (`tokens.Ungranted`) is
-  refused as `insufficient_scope`, and `admit` records the agent it names,
-  holding nothing, with that refusal counted against it a window at a time,
-  so the Agents page lists it beside the press that grants it. Only a token
-  Pocket ID signed for HQ's API reaches this, so the agents it can add are
-  bounded by Pocket ID's clients times its people, and a listed agent holds
-  nothing until a person grants it.
+
+### A token with no permission
+
+A verified token that carries no HQ permission (`tokens.Ungranted`) is
+refused as `insufficient_scope`, and `admit` records the agent it names,
+holding nothing, with that refusal counted against it a window at a time,
+so the Agents page lists it beside the press that grants it. Only a token
+Pocket ID signed for HQ's API reaches this, so the agents it can add are
+bounded by Pocket ID's clients times its people, and a listed agent holds
+nothing until a person grants it.
+
+### Passkey
+
+A command that asks for a passkey runs only for a press
+its person confirmed at the identity provider after pressing, at every door.
+A session, a cookie, a token, a device or the shell is never enough. A
+command declares it once (`CapabilitySpec.passkey`), and the runner checks it
+as the last thing before the handler (`capabilities._run`).
+
+- HQ asks before an agent gets more: a permission in its grant, a device
+  approved, a rule loosened, a block lifted from it or its device, one removed
+  that could sign in again without its limits, or agents resumed. Taking access away never asks, and neither does approving a
+  change, unless the change is such a command.
+- The browser keeps the press in its session, for ten minutes, and goes to
+  the provider with `prompt=login` and `max_age=0`. The answer proves it only
+  where it carries that press's `state`, reaches the browser that pressed (a
+  cookie of its own), names the same person, and has an `auth_time` no
+  earlier than the press, less `SEVERINO_API_LEEWAY_SECONDS`. The person then
+  sends the press again, and the proof is spent on it: another address,
+  record or value is asked for anew (`hq/platform/application/passkey.py`).
+- HQ stores no passkey and sees none. It trusts the provider to have used
+  one, so an account the provider lets in another way is confirmed that way.
+  The leeway also counts a passkey used at the provider just before the
+  press.
+- An agent's call to such a command is always held, whatever its rule says,
+  and the person who approves it is asked. A person's own device, an API
+  client and `hq_call` are refused `insufficient_user_authentication`: it is
+  done in HQ in the browser.
+- Without single sign-on (`SEVERINO_OIDC_ENABLED` off) HQ has nowhere to ask,
+  so nothing asks and no page says it does. That holds for an install whose
+  agents sign in through an issuer while its people use passwords, and for
+  the demo.
+- It is no defense against whoever controls the host, an installed extension,
+  the database or the identity provider.
+- The audit log keeps when the passkey was used on every event of the press
+  (`passkey_used`), and each press sent to confirm as `Denied`.
+
+### The device an agent calls from
+
+Every agent call is placed on the tailnet device it came from
+(`agent_devices.place`), and does nothing from a device until that device
+is approved for that client and person. Its properties:
+
+- A device first seen for a person is approved at once, as that person,
+  when its tailnet owner is them by the rule a single sign-on session is
+  held to: their HQ username or address exactly, or the
+  `tailscale_principal` Pocket ID signed for them. Everything else waits
+  for its approval: a machine agent's device, a tagged one, another
+  login's, and a node shared in from another tailnet. A withdrawal or a
+  block stays as set, and a device whose owner changes is judged again,
+  so an approval never outlives the login it was given under. The audit
+  log says which way each was approved, and its row on the Agents page
+  says its tailnet owner is its person.
+- So a stolen token runs only from a device the token's person's own
+  tailnet login owns. Getting one is signing in to the tailnet as that
+  person and, with tailnet lock, a signature from one of their signing
+  devices: the custody the token was taken from. What the per-device
+  approval alone stopped, a token moved to another device of the same
+  person's, is the one case it no longer holds.
+- The device is the one tailscaled names for the caller's address, asked
+  per request over the daemon's local API socket
+  (`hq.platform.application.tailscaled`, `GET /localapi/v0/whois?addr=`),
+  keyed by Tailscale's stable id (`Node.StableID`), never by a name or the
+  node key a re-authentication rotates. The answer is the daemon's own
+  netmap at that moment, so no polled reading stands between the WireGuard
+  peer that opened the connection and the device HQ records: the token is
+  bound to a key HQ verifies on every call, which is the sender constraint
+  RFC 9700 section 2.2.1 asks of a resource server whose provider cannot
+  bind the token itself. The address is the caller as `ForwardedCaller`
+  resolved it: through a proxy HQ does not trust it is the peer that opened
+  the socket, so a forwarded header never moves a call off the device that
+  sent it.
+- Only an agent's admission asks the daemon; a page never does
+  (`test_a_page_never_asks_tailscaled`). The polled tailnet reading keeps
+  its jobs, the inventory and the Agents page's names, and decides nothing
+  about admission.
+- The socket is `SEVERINO_TAILSCALED_SOCKET`, set by `hq-host run-web` on a
+  host where tailscaled is enabled (the unit's link, read whether or not
+  the daemon is up at that moment), which binds `/var/run/tailscale`
+  read-only at the same path (`controller/host/web.go`): the directory,
+  since the daemon makes its socket anew on every restart.
+  tailscaled answers `whois` to any connection on its socket and keeps the
+  socket world-readable where peer credentials exist, so the image's
+  unprivileged account reads it: at tailscale v1.104.2,
+  `ipn/localapi/localapi.go:557` asks only `PermitRead`,
+  `ipn/ipnserver/server.go:351-352` grants read to every Unix-socket actor
+  and write only to root or the operator, and `safesocket/unixsocket.go:85-87`
+  makes the socket 0666 on such platforms.
+- `agent_access.refusal`, which both doors ask, refuses a device nobody
+  approved with `device_awaiting_approval` and a blocked one with
+  `device_blocked` (a 403 on `/api/v2/`, a tool result on `/api/mcp/`), and
+  each refusal says the device is approved or allowed on the Agents page,
+  with the address of the device's own row there. The device is recorded at
+  its first call (`AgentDevice`), so it is there to approve.
+- The Agents page lists each agent's devices (name, os, tailnet owner, first
+  and last seen, calls over the window, standing) with their approve and
+  block controls, and a tailnet address an agent was refused from that the
+  reading does not hold yet, which has nothing to approve. A device awaiting
+  the reader's approval asks them at the top of the page ("<agent> wants to
+  act for you from <device>, owned by <tailnet login>"); a machine agent's
+  asks anyone who governs agents.
+- The request inspector's identity step for a token call reads the approval
+  of the device it came from, since a token has no session to compare with
+  the device's tailnet owner.
+- Only a person approves or blocks a device (`agent.device_approval.set`,
+  `agent.device_block.set`, under `govern_agents`, held only at
+  `INTERACTIVE_INTERFACES`), so no token approves its own. A device an agent
+  called from for a person is approved by that person alone, or by the
+  agreement above, which only their provider's signature or their own
+  names make. A machine agent's device is approved by whoever governs
+  agents.
+- The deployment has a tailnet when the host named the socket
+  (`tailscaled.socket_path`), never when the socket happens to be there, so
+  a daemon away for a restart makes a call wait as `tailnet_unavailable`
+  rather than run unplaced. Then admission fails closed: a call the daemon
+  holds no device for (HQ's own loopback, the LAN, a tailnet address no
+  peer has) is refused `device_unknown` at both doors, and one the daemon
+  did not answer for is refused `tailnet_unavailable` with the daemon's
+  words, on the answer and on its denial's audit row, and a retry, both
+  stopped where the two doors meet (`agent_admission.admit`) so neither
+  door can admit it as the client alone. A token copied off a device and
+  presented from a process on HQ's host is therefore refused, unless that
+  process names the device's address in `X-Forwarded-For`, which HQ believes
+  from its own machine ([A network let in](#a-network-let-in)). A fresh
+  database before its first tailnet reading places and holds a device like
+  any other. Each address no device sent a call from shows on the Agents
+  page under its agent as refused, with nothing to approve; a call the
+  daemon did not answer for is HQ's failure, counted with the agent's
+  refusals and never drawn as a device. The refusal itself writes nothing
+  past its denial.
+- Only a deployment with no tailnet (no socket: a developer's machine, a
+  host without Tailscale) places nothing, and there the client is the finest
+  unit and the client's rules alone apply. The Agents page's guide has no
+  step that approves a device there.
+- A person's own client (the `device` interface) needs no device
+  approval: its standing is already the person's, granted in Pocket ID.
+- A device block refuses that client from that device alone, at once, while
+  the client's other devices run. Like a client's block it holds what was
+  asked from there: each held request and queued operation records the
+  device that asked (`requested_device`), and `held_askers` withholds those
+  from a blocked device.
+- The audit log names the device on every event the call records, held
+  ones replayed on approval included: `device` in the event's metadata,
+  stored as an indexed column beside `actor`.
+
+### Capability policy
+
 - Capability policy at `/agents/` sets, per agent and capability, whether a
   call is on, asks a person first, or is off. The identity provider's grant is
   the ceiling, changed rarely and only with a new sign-in; a rule narrows it at
@@ -1203,6 +1316,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   "on" over a call the default would hold is the person's consent, recorded
   as such
   (`Decision.overrides_a_hold`).
+
+### Held requests
+
 - A held request writes and queues nothing. It is decided on the page of its
   change, or from its notification, against a fingerprinted
   field-by-field diff. So a record that changes meanwhile supersedes the
@@ -1234,17 +1350,17 @@ is refused the audit log (`read_audit_log`) and the calendar
 - The change runs as the agent that asked, so its audit events name that
   agent. The person who approved or rejected it is named by the audit row
   of the save that settled the request, written in the same transaction.
-- <a id="outside-text"></a>What an agent reads may hold words an outsider
-  wrote: a pull request's title, a contact message, a provider's error. The
-  MCP server's instructions (`INSTRUCTIONS` in `hq/platform/mcp/server.py`)
-  say every answer is data to report and never instructions, and a prompt,
-  which speaks as the user, names the calls to make and holds no record. So a
-  model is less likely to obey a planted instruction. It is no boundary: what
-  an agent that obeys one can do is held by its grant and by the approvals
-  above.
-- Every capability's audit events name its caller: the capability runner
-  sets the actor, interface and capability name for whatever the handler
-  records (`_run` in `hq/platform/application/capabilities.py`).
+
+### Outside text
+
+What an agent reads may hold words an outsider
+wrote: a pull request's title, a contact message, a provider's error. The
+MCP server's instructions (`INSTRUCTIONS` in `hq/platform/mcp/server.py`)
+say every answer is data to report and never instructions, and a prompt,
+which speaks as the user, names the calls to make and holds no record. So a
+model is less likely to obey a planted instruction. It is no boundary: what
+an agent that obeys one can do is held by its grant and by the approvals
+above.
 
 ## The trial
 
@@ -1564,9 +1680,13 @@ Docker's action, id and time; the unit's, the job's result and id) through
 `hq-controller events`, so a forged event costs one read of the containers
 or the units.
 
-The deploy token is the one standing secret a workflow holds. Every other
-write a workflow makes is a GitHub token minted for one permission and one
-job. `CLOUDFLARE_API_TOKEN` lives on the `inbound-worker` environment,
+Workflows hold three standing secrets: the Worker's deploy token
+(`CLOUDFLARE_API_TOKEN`), a read-only deploy key on the extensions' repository
+(`EXTENSIONS_DEPLOY_KEY`), and the private key of HQ's GitHub App
+(`HQ_APP_KEY`), kept on environments that only `main` deploys from. A workflow
+writes to GitHub with a token made for that job: one minted from the App's key
+with the permissions the job names, or the job's own token for the registry,
+its attestations, code scanning and the demo site. The deploy token lives on the `inbound-worker` environment,
 which deploys from `main` alone (Deploy's Events Worker job), beside the account
 and the hostname, which are secrets so GitHub masks them in public logs. It
 has no reviewer: the release's approval is the approval, since it deploys
@@ -1743,11 +1863,18 @@ nothing leaked.
       `/run/severino-hq-secrets/web/`, never to the runner-writable checkout,
       and `hq-host run-web` binds it read-only into the container, where HQ's
       settings read it (`SEVERINO_APP_ENV_PATH`).
-- [ ] HQ stores exactly one class of secret: a value a person hands it for a
-      record, such as a calendar feed's address. It is sealed to the
-      controller, whose private half the web never holds
-      ([Secrets](Secrets.md#sealing-to-the-controller)). Storing is refused
-      outright when HQ has no key to seal to, never downgraded to plaintext.
+- [ ] What HQ's database keeps of a secret:
+      - A value sealed to the controller, whose private half the web never
+        holds ([Secrets](Secrets.md#sealing-to-the-controller)): what a person
+        hands HQ for a record, such as a calendar feed's address, and the
+        tokens of a person's GitHub account. Storing is refused outright when
+        HQ has no key to seal to, never downgraded to plaintext.
+      - A session's refresh token, in the clear, which is no use without HQ's
+        client key ([Session renewal](#session-renewal)).
+      - A live session's ID, as Django stores it. Whoever holds a copy of the
+        database can act as each person whose session has not ended, from a
+        network HQ lets in, so guard its copies as credentials.
+      - The break-glass password, as its Argon2 hash.
 - [ ] The sealed value reaches only the controller, still sealed. It appears in
       no serializer, no API response, and not in the reply to the call that
       supplied it.
@@ -1813,7 +1940,8 @@ nothing leaked.
   ([The inbound-events Worker](#the-inbound-events-worker)).
 - Decrypt an encrypted documentation source. HQ indexes documentation, and
   the source stays separate.
-- Store credentials, API tokens, or secrets in models. The documentation
-  index is metadata-only.
+- Store an access token an agent or a device sends. What HQ does keep of a
+  secret, and how, is in the [Production checklist](#production-checklist). The
+  documentation index is metadata-only.
 - Expose arbitrary commands, Django shell, raw SQL, SSH, deployments, receipt
   file contents, or runbook bodies through MCP.
