@@ -331,8 +331,9 @@ func (c *container) lendState(acme string, look func(string) (string, error)) {
 	c.lendOp(look)
 }
 
-// lendOp lends the 1Password CLI for the run rather than have it built into an
-// image the internet-facing web container shares. Absent, the mount is too.
+// lendOp lends the 1Password CLI for the run rather than have it, or a vault
+// client linked into the controller, built into an image the internet-facing web
+// container shares. Absent, the mount is too.
 func (c *container) lendOp(look func(string) (string, error)) {
 	if op, err := look("op"); err == nil {
 		c.lend(readOnly(op, "/usr/bin/op"))

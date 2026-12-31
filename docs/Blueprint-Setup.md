@@ -83,7 +83,7 @@ your own, or any with extensions in them, that repository is your copy.
 address, its [settings](Deployment.md#configuration) and, where the host has them, the vault, Connect, the runner and any
 grants. [`Config`](../controller/host/config.go) says what each field is,
 and the host's setup renders the host's drop-ins from it
-([Secrets](Secrets.md#bootstrap-and-ownership)).
+([Secrets](Secrets.md#setting-up-1password-connect)).
 
 ### The vault
 

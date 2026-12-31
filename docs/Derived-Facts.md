@@ -165,7 +165,7 @@ keeps the last one.
 | --- | --- | --- |
 | `host.firewall` | whether HQ's port must arrive on the tailnet interface | `ReadFirewall`, `controller/host/readings.go` |
 | `host.tailnet_lock` | tailnet lock as the machine's own daemon states it: each key it trusts to sign, and the machines it filters out | `tailnetLock`, the same file |
-| `host.render_status` | what each secret renderer says of its own runs | [Secrets](Secrets.md#how-hq-reads-it) |
+| `host.render_status` | what each secret renderer says of its own runs | [Secrets](Secrets.md#when-a-refresh-fails) |
 | `host.unit` | the state of each systemd unit | [below](#systemd-units) |
 | `host.filesystem` | each ext4, xfs, btrfs or zfs mount: where it is, its free bytes and its size | `controller/internal/hostcore/filesystem.go` |
 | `host.reboot` | whether an update waits on a restart, since when and for which packages, and the shutdown logind has scheduled | `controller/internal/hostcore/reboot.go` |
@@ -840,7 +840,7 @@ screen names the permission, with the API's name beside it (`api`). The minting
 tasks ask for what `credential_reads.credential_permissions` returns: each
 reading's `requires`, the reads that are not readings yet, and, for a
 connection that manages, the kind's writes. How to mint is in
-[Secrets](Secrets.md#minting-observer-credentials).
+[Secrets](Secrets.md#minting-a-credential).
 
 HQ learns what a credential holds in one of two ways:
 

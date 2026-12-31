@@ -259,7 +259,9 @@ var opState = sync.OnceValue(func() string {
 })
 
 // opEnvironment is all the op CLI is given: the publisher's token and where to
-// keep its state. With nowhere to keep it, op says so and the step fails.
+// keep its state. With nowhere to keep it, op says so and the step fails. No
+// Connect variable is among it: op takes Connect's over a service account's
+// token, and Connect's API cannot store a file.
 func opEnvironment(token secret.Value) map[string]string {
 	return map[string]string{"OP_SERVICE_ACCOUNT_TOKEN": token.Reveal(), "OP_CONFIG_DIR": opState()}
 }

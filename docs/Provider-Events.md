@@ -27,7 +27,7 @@ and item names for you to fill in.
 
 2. Mint the Worker's deploy token, Workers Scripts Write alone, into an API
    Credential item of its own. The bootstrap token is one that may create API
-   tokens ([Secrets](Secrets.md#minting-observer-credentials)). The deploy token
+   tokens ([Secrets](Secrets.md#minting-a-credential)). The deploy token
    lasts 90 days, so mint it again and repeat 3's third command before then:
 
    ```sh
