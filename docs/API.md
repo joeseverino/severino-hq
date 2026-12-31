@@ -1158,7 +1158,7 @@ such a stream from a shell, one line per change
 brakes a tool call is under. Its events are held back
 while its agent is paused, blocked or on an unapproved device, and sent once
 the brake lifts. It ends when its token expires, and counts against its agent's
-open streams ([How much an agent may ask](AI.md#how-much-an-agent-may-ask)). A
+open streams ([An agent's limits](#an-agents-limits)). A
 client without a stream keeps its list for up to those ten minutes. What a new
 grant opens appears when it lists again, and what a revoked grant opened stays
 listed until then, while every use of it is refused. The list

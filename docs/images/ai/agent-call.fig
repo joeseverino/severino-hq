@@ -1,4 +1,4 @@
-# One agent's call into HQ: its own token, the pause switch, its grant, the operator's policy, then a run, a hold or a refusal, each recorded under its name.
+# One agent's call into HQ: its own token, the device it calls from, the pause switch, its grant, the rule for it, then a run, a wait or a refusal, each recorded under its name.
 title: An agent's call
 subtitle: /api/mcp/ and /api/v2/
 direction: down
@@ -6,19 +6,20 @@ direction: down
 Agent [icon: bot, note: its own access token]
 
 Doors [dashed] {
-  MCP [icon: terminal, note: /api/mcp/ · capped by settings]
-  Machine API [icon: globe, note: /api/v2/ · Idempotency-Key]
+  MCP [icon: terminal, note: /api/mcp/]
+  Machine API [icon: globe, note: /api/v2/]
 }
 
+Device [icon: laptop, note: approved for this agent]
 Pause [icon: lock, note: every agent · fails closed]
 Grant [icon: key, note: what the token was granted]
-Policy [icon: shield, anchor, note: allow · hold · deny]
+Rule [icon: shield, anchor, note: Allow · Ask · Block]
 Run [icon: database, note: one transaction · audited]
 Person [icon: user, note: approves in the web UI]
 Refused [icon: firewall, note: 403 denied_by_policy · audited]
 
-Agent > Doors > Pause > Grant > Policy
-Policy > Run: allowed
-Policy > Person: held
-Policy > Refused: denied
+Agent > Doors > Device > Pause > Grant > Rule
+Rule > Run: allowed
+Rule > Person: asked
+Rule > Refused: blocked
 Person > Run: runs as the agent
