@@ -621,8 +621,9 @@ page, width and rule (`example-two-402-overflow.png`). It goes in a
 of that task replaces; a test that fails outside its subtests saves `page.png`
 there.
 
-Beside each screenshot is a Playwright trace of the same name (`.zip`): what
-the failed subtest did, each step with the page as it stood.
+A sweep's failure also names the `dev:look` that draws its page again. Beside
+any other test's screenshot is a Playwright trace of the same name (`.zip`):
+what it did, each step with the page as it stood.
 `uv run --group browser playwright show-trace <file>` opens it. CI uploads
 every such folder.
 

@@ -258,7 +258,9 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
     part = (1, 1)
     # A failure says its findings whole: a reader acts on all of them.
     maxDiff = None
-    # Whether a test keeps Playwright's trace of what it did (``start``).
+    # Whether a test keeps Playwright's trace of what it did (``start``), which
+    # reads the whole page around every call: a sweep keeps none, since its
+    # failure's shot and `dev:look` show all it did.
     traced = True
     # Set once a class by setUpClass, and a test's context by start.
     policy: dict[str, str]

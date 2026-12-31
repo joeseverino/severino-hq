@@ -24,6 +24,7 @@ class EntryLayoutTests(LayoutBrowserTests):
 
     # Each walk is one sweep, the longest a leg runs.
     spread = True
+    traced = False
 
     @classmethod
     @override
