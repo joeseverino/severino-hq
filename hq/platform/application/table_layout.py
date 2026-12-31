@@ -262,7 +262,8 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
     for at, cell in (placed for row in records for placed in _placed(row) if placed[0] in needs):
         needs[at] = ACROSS if at in does | pressed else max((needs[at], *cell.wide, *cell.narrow))
     share, snug = (min(SHORT, _share(needs.values(), across)) for across in (ACROSS, SNUG))
-    beside = [needs[at] for at in needs.keys() - {*_left(levels), *lined, *fielded, *wide, *does, *pressed}]
+    # With no headings, what ends a row stands beneath a name it has no room beside.
+    beside = [needs[at] for at in needs.keys() - {*_left(levels), *lined, *fielded, *wide, *does, *pressed}] if heads else []
     tight = min(TIGHT, _share(beside, TIGHT + GAP - GAP * len(beside)))
     for row in records:
         _hold(row, kinds, named, set(lined), share, snug, tight)
