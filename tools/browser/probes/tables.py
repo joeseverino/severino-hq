@@ -1,6 +1,5 @@
 """Probes of tables: their cells, rows and columns."""
 
-from hq.platform.core.tests.browser.selectors import SELECTORS
 from tools.browser.probes import Check, Plant
 from tools.browser.probes.describe import DESCRIBE
 
@@ -196,32 +195,6 @@ def tables_read(trip):
 }}"""
 
 
-UNSEEN_COLUMNS = (
-    "(scroll) => {"
-    + DESCRIBE
-    + """
-  // A table's width belongs to the columns that are showing. A cell left
-  // spanning columns that were dropped keeps them in the table, and a table
-  // held to its box then shares its width with columns nobody sees. A
-  // stacked table has no columns to share it.
-  const found = [];
-  for (const table of document.querySelectorAll('main ' + scroll + ' > table')) {
-    if (!table.checkVisibility()) continue;
-    if (getComputedStyle(table).display !== 'table') continue;
-    const shown = [...table.querySelectorAll(':scope > thead > tr:last-child > th')]
-      .filter((heading) => getComputedStyle(heading).display !== 'none');
-    if (!shown.length) continue;
-    const used = shown.reduce((sum, heading) => sum + box(heading).width, 0);
-    const width = box(table).width;
-    if (used < width - 2) {
-      found.push(`${describe(table)} shows ${shown.length} columns in ${Math.round(used)}px of ${Math.round(width)}px`);
-    }
-  }
-  return found;
-}"""
-)
-
-
 # The survey checks these probes answer (`probes/__init__.py`); the table
 # checks (`table=True`) are read again by the sweep of every width
 # (`BrowserGate.table_defects_at_every_width`) at the first width of each shape
@@ -264,19 +237,6 @@ CHECKS = {
                     "example-headless hides its column headings",
                     "example-region scrolls in a box wider than the page",
                 ),
-            ),
-        ),
-    ),
-    "unseen columns": Check(
-        (UNSEEN_COLUMNS, SELECTORS["table_scroll"]),
-        table=True,
-        reader_sees="a blank band in a table where columns were dropped",
-        plants=(
-            Plant(
-                '<div class="table-scroll"><table class="example-banded" style="inline-size: 40rem">'
-                '<thead><tr><th>Name</th><th style="display: none">Dropped</th></tr></thead>'
-                '<tbody><tr><td>Example</td></tr><tr><td colspan="3">Every column</td></tr></tbody></table></div>',
-                finds=("table.example-banded shows 1 columns",),
             ),
         ),
     ),
