@@ -474,8 +474,16 @@ class RedactionTests(PassTestCase):
                 event["event_data"]["res"] = {"msg": f"{task}, render_secrets : correct-horse-staple"}
                 events.append(event)
             bridge = fakes.Bridge(fakes.pending(parameters={"api_token": "example-learned-secret"}))
-            self.work(bridge, fakes.Runner(events, status="successful"))
+            preview = (
+                "TASK [render_secrets : Run the renderer] ***\n"
+                "RUNNING HANDLER [example.secrets.render_secrets : Restart it] ***\n"
+                "+password: correct-horse-battery\n+render_secrets : correct-horse-staple\n"
+                "TASK [render_secrets : Set password=correct-horse-battery] ***\n"
+            )
+            self.work(bridge, fakes.Runner(events, status="successful", preview={fakes.APP: preview.encode()}))
 
+        for heading in preview.splitlines()[:2]:
+            self.assertIn(heading, json.dumps(bridge.reports))
         said = bridge.progress[-1]["events"]
         self.assertEqual(
             [event["task"] for event in said],
