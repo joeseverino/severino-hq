@@ -2,19 +2,8 @@
 
 `mise run lint:structural` fails a near-duplicate pair of functions outside
 tests that `tools/structural/baseline.txt` does not list.
-
-The code graph fingerprints each function body of at least 30 tokens from its
-syntax, with names and literals left out. A pair is near when two fingerprints
-agree on 85% of their 64 slots, so it is two functions of one shape. The bar
-compares the fingerprints itself, since the graph's own `SIMILAR_TO` edges
-stop at 95%.
-
-No pair is read between:
-
-- two languages;
-- a function and one defined inside it;
-- two functions of the generated files `.gitattributes` marks
-  ([Derived files](Development.md#derived-files)).
+`tools/structural/pairs.py` says what makes two functions near, and
+`tools/structural/bar.py` how the gate reads them.
 
 ## Resolving a pair
 
@@ -23,19 +12,11 @@ with many arguments or a closure, since that holds most of the syntax: sharing
 only the loop or the `try` around it leaves the pair near.
 
 The baseline holds the pairs a review found to be two functions of one shape,
-such as two domains' `resources`. It only shrinks: `--record` rewrites it, and
-is run once a listed pair is gone.
+such as two domains' `resources`. It only shrinks: run the gate with `--record`
+once a listed pair is gone.
 
-A fragment repeated inside larger functions, and an idiom of a line or two,
-are below the bar's reach. An architecture test that names the one home holds
-those. Import direction and import cycles are `lint:imports`' job.
-
-## How it runs
-
-The bar indexes a copy of the tree git would write, under `var/structural`, so
-nothing moves while the graph reads it, and a later run reindexes only what
-changed. The pairs are kept there by a digest of that tree and the graph's
-release: a run on inputs already read answers without the graph.
+A fragment inside larger functions, or an idiom of a line or two, is too small
+for this gate. An architecture test that names the one home holds it.
 
 ## Asking the graph
 
