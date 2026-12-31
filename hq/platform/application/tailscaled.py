@@ -3,6 +3,12 @@
 The one live read of the tailnet, from the daemon's own netmap, so no polled
 reading can go stale between them. Only an agent's admission asks
 (docs/Security.md#agents).
+
+HQ's unprivileged account may ask: ``whois`` needs only ``PermitRead``
+(``ipn/localapi/localapi.go`` at tailscale v1.104.2), which the daemon grants
+every caller on its Unix socket, and a change needs root or its operator
+(``ipn/ipnserver/server.go``). The socket is world-writable where the kernel
+names a peer (``safesocket/unixsocket.go``).
 """
 
 import http.client

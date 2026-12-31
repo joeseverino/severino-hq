@@ -24,11 +24,12 @@
 //   of the fact's pointers into the signed body; never the body. A valid
 //   sender can make HQ re-read with its own credentials, and show a told
 //   state its fact says until that read, never change what HQ read. An
-//   event outside the bridge contract's bounds (a name or delivery id empty
-//   or too long, a fact with too many values or one too long) is answered
-//   400 and never sent. On a route whose sender resends a refused request,
-//   where a refusal holds back every event after it, such an event is sent
-//   by its names alone as one HQ does not take, and answered 202.
+//   event outside the bridge contract's bounds is still sent and answered
+//   202, since a refusal is a failed delivery, and holds back every later
+//   event of a sender that resends: one whose fact is out of bounds without
+//   its fact, one whose names are as an unknown one, which HQ does not
+//   take. Only an event with no delivery id within its bound is refused
+//   (400).
 // - The Hub logs each event it sends, as the socket carries it, for a day at
 //   most, so a listener that reconnects is sent what it missed. Only a
 //   socket of the current token is sent the log.

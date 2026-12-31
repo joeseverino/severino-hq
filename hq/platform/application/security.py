@@ -118,9 +118,10 @@ CONTROLLER_INTERFACE = "controller"
 
 # The interface of a person's own device (a phone app, a Shortcut), on
 # whichever surface it called: a token whose client an administrator marked as
-# one in the identity provider and the person registered as theirs in HQ. It stands as that person, with their browser's
-# authority bounded by the token's grant; what keeps it safe is that every act
-# names the device's client and revoking that client ends it alone
+# one in the identity provider, the one record of which clients are. It stands
+# as that person, with their browser's authority bounded by the token's grant;
+# what keeps it safe is that every act names the device's client and revoking
+# that client ends it alone
 # (docs/Security.md#agents).
 DEVICE_INTERFACE = "device"
 

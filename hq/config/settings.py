@@ -145,12 +145,11 @@ CSRF_COOKIE_NAME = "__Host-csrftoken" if CSRF_COOKIE_SECURE else "csrftoken"
 # tightening it, and so the connection page can report a value HQ chose.
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
-# How long a signed-in session lasts. Django's default is two weeks, and the
-# group allowlist in `core.oidc.verify_claims` runs at sign-in and nowhere
-# else, so disabling an account or revoking a passkey would change nothing for
-# a fortnight. Absolute rather than sliding: a write per request shows up in
-# the flat-query budgets, and HQSessionRenewal below is what asks the
-# provider again.
+# The longest a signed-in session lasts, whatever renews it. HQSessionRenewal
+# below repeats every check of a single sign-on session each time it is due, so
+# a person removed at the provider is out long before this. A password's
+# session is never renewed, and this alone ends it. Absolute rather than
+# sliding: a write per request shows up in the flat-query budgets.
 SESSION_COOKIE_AGE = 12 * 60 * 60
 CSRF_COOKIE_HTTPONLY = False  # Django needs JS access for the token header
 # A stale form is answered on HQ's own refusal page, in the site's frame.
