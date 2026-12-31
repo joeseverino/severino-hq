@@ -2,12 +2,13 @@
 
 Reads the JSON that `scorecard --local <tree> --show-details --format json`
 writes. Every check in CHECKS must score 10 and the STRICT ones must carry no
-warning. The closing line names each check that failed.
+warning but the ones named here. The closing line names each check that failed.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -36,6 +37,13 @@ STRICT = {
     "Token-Permissions",
 }
 
+# Scorecard lets a workflow write packages only where a step says `docker push`
+# or the like. These write them without one: Sign stores each signature beside
+# its image, Deploy calls Sign, and Publish names an image already pushed.
+WRITES_PACKAGES = re.compile(
+    r"Warn: jobLevel 'packages' permission set to 'write': \.github/workflows/(compose|deploy|publish)\.yml:\d+"
+)
+
 # Scorecard's score for a check that could not run.
 ERRORED = -1
 
@@ -43,7 +51,7 @@ ERRORED = -1
 def failures(check: dict) -> list[str]:
     """Why a check fails, one line each; empty when it passes."""
     name, score = check["name"], check["score"]
-    warnings = [d for d in check.get("details") or [] if d.startswith("Warn:")]
+    warnings = [d for d in check.get("details") or [] if d.startswith("Warn:") and not WRITES_PACKAGES.fullmatch(d)]
     if score == 10:
         return warnings if name in STRICT else []
     return [check.get("reason") or "no reason given", *warnings]
