@@ -248,6 +248,10 @@ def _shipped() -> list[dict]:
     return found
 
 
+# How long ago the release production runs was merged, minutes before GitHub recorded its deploy.
+MERGED = rehearsals.ended(rehearsals.RUNNING) + timedelta(minutes=8)
+
+
 def repositories():
     at = timezone.now()
     access = {
@@ -276,7 +280,7 @@ def repositories():
             "url": f"https://github.com/example/{name}",
             "default_branch": "main",
             "pushed_at": pushed[name].isoformat(),
-            "head": {"sha": head},
+            "head": {"sha": head} | ({"date": iso(MERGED)} if name == "hq" else {}),
             "check_runs": check_runs(Lint="success", Test="success", Build="success", Compose="success"),
             "alerts": {"dependabot": {}},
             "private": True,

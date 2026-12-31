@@ -186,7 +186,8 @@ def _merged(deploy: Deploy) -> Read:
 def _sign(deploy: Deploy) -> Read | None:
     stage = deploy.stage
     if stage is None:
-        return None
+        # Its deployment is recorded once its image is signed.
+        return Read(Standing(DONE, word="Done", ended=deploy.release.created_at)) if deploy.release else None
     state, url = deploy.standing, str(stage.get("run_url") or "")
     since = held_since(deploy.record.conditions, DEGRADED)
     if deploy.held is not None or deploy.release is not None or state in (_WAITING, _ENDED):
@@ -201,20 +202,12 @@ def _sign(deploy: Deploy) -> Read | None:
 def _approval(deploy: Deploy) -> Read | None:
     if (release := deploy.approved) is not None:
         by = release.approved_by
-        return Read(Standing(DONE, word=f"Approved by {by}" if by else "Approved", url=release.url))
+        return Read(Standing(DONE, f"By {by}" if by else "", word="Approved", url=release.url))
     if (run := deploy.held) is not None:
         since = moment(run.get("created_at"))
-        environments = run.get("environments") or ()
-        wait = next(
-            (
-                environment.get("wait_minutes") or 0
-                for environment in (deploy.repository.environments if deploy.repository else ())
-                if environment.get("name") in environments
-            ),
-            0,
-        )
-        note = f"To {', '.join(environments)}" if environments else ""
-        standing = Standing(QUEUED, note, since=since, word=ApprovalState.PENDING, url=str(run.get("url") or ""))
+        environment = deploy.repository.production_environment if deploy.repository else None
+        wait = (environment or {}).get("wait_minutes") or 0
+        standing = Standing(QUEUED, since=since, word=ApprovalState.PENDING, url=str(run.get("url") or ""))
         return Read(standing, until=since + timedelta(minutes=wait) if since and wait else None)
     stage = deploy.stage or {}
     url = str(stage.get("run_url") or "")
@@ -254,8 +247,8 @@ def _rehearse(deploy: Deploy) -> Read | None:
     release = deploy.release
     if release is None or (rehearsal := deploy.rehearsal) is None:
         # A deploy that ended without one never rehearsed.
-        ended = release.ended if release else deploy.standing == _ENDED
-        if ended or not deploy.going or not reads_whole((REHEARSAL_KIND,)):
+        over = release.ended if release else deploy.standing == _ENDED
+        if over or not deploy.going or not reads_whole((REHEARSAL_KIND,)):
             return None
         # GitHub asks for the approval once the rehearsal ended, whatever it found.
         if deploy.held or deploy.approved or deploy.standing == _WAITING:
@@ -273,7 +266,7 @@ def _rehearse(deploy: Deploy) -> Read | None:
         if not release.ended or deploy_outcomes.went_live(release):
             return Read(Standing(DONE, refused), parts)
         return Read(Standing(FAILED, refused, word="Failed", url=release.url), parts)
-    return Read(Standing(DONE, word="Passed"), parts)
+    return Read(Standing(DONE, f"{counted(len(parts), 'check', 'checks')} passed", word="Passed"), parts)
 
 
 def _deploy(deploy: Deploy) -> Read | None:

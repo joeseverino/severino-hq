@@ -1,29 +1,17 @@
 """A record's workflows on the record's own page, said once: the same row
 Notifications draws of each instance (``sequence_reads``' `row`), among the
 record's problems as every list of them draws its rows, with its press. Every
-page of a record composes these here, so no page draws a way of it a second time."""
+page of a record composes these here, so no page draws a row of it a second time."""
 
 from collections.abc import Iterable, Mapping, Sequence as Run
-from dataclasses import dataclass
 from typing import Any
 
-from .sequence_steps import Sequence, Step
+from .sequence_steps import Sequence
 from .sequences import named
 lazy from .dashboard import readable_notifications
 lazy from .findings.told import every_row
 lazy from .problems import problems_about
 lazy from .security import Principal
-
-
-@dataclass(frozen=True, slots=True)
-class WayHere:
-    """A record's problems, its ways' rows among them, and the step its way
-    waits at until a set time while none has a row."""
-
-    problems: tuple[Mapping[str, Any], ...]
-    # Whether an instance of its ways has a row in Notifications as the reader reads it.
-    listed: bool = False
-    waits: Step | None = None
 
 
 def instance_of(way: Sequence) -> str:
@@ -41,20 +29,16 @@ def way_here(
     ways: Iterable[Sequence | None] = (),
     problems: Run[Mapping[str, Any]] | None = None,
     moving: Iterable[str] = (),
-) -> WayHere:
+) -> tuple[Mapping[str, Any], ...]:
     """The problems of the record at ``url`` as ``principal`` reads its page
     (``problems``, else those about ``url``), holding the row of each of its
     ``ways`` and of each instance ``moving`` it (``instances.moving``),
     wherever that row is about."""
 
     found = tuple(problems_about(url, principal) if problems is None else problems)
-    drawn = tuple(way for way in ways if way is not None)
-    own = {name for way in drawn if (name := instance_of(way))}
-    names = own | set(moving)
-    waits = next((way.at for way in drawn), None)
-    waits = waits if waits is not None and waits.until else None
+    names = {name for way in ways if way is not None and (name := instance_of(way))} | set(moving)
     if not names:
-        return WayHere(found, waits=waits)
+        return found
     # The page's problems carry a row without its instance, so it is matched by its key.
     held = {item["key"] for item in found}
     notified = readable_notifications(
@@ -63,8 +47,9 @@ def way_here(
     rows = [item for item in notified if item["instance"] in names]
     # In the order Notifications gives them, most urgent first.
     order = {item["key"]: at for at, item in enumerate(notified)}
-    cut = sorted(
-        (*(row for row in rows if row["key"] not in held), *found), key=lambda item: order.get(item["key"], len(order))
+    return tuple(
+        sorted(
+            (*(row for row in rows if row["key"] not in held), *found),
+            key=lambda item: order.get(item["key"], len(order)),
+        )
     )
-    listed = any(row["instance"] in own for row in rows)
-    return WayHere(tuple(cut), listed=listed, waits=None if listed else waits)

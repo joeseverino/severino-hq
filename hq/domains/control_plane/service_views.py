@@ -253,7 +253,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         if faults and all(row["held"] for row in said):
             said = (*said, *fault_rows(self.record["hostname"], faults, principal))
         behind = (Kind.RESOURCE.of(claim.resource_key) for claim in self.service.claims)
-        return way_here(self.request.path, principal, problems=said, moving=moving(*behind)).problems
+        return way_here(self.request.path, principal, problems=said, moving=moving(*behind))
 
     @override
     def body(self):

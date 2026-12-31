@@ -484,7 +484,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             self.principal,
             problems=beside(self.by_part.get("page", ()), cards),
             moving=moving(Kind.MACHINE.of(normalized_hostname(self.record["name"]))),
-        ).problems
+        )
 
     @override
     def status(self):
