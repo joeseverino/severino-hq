@@ -10,7 +10,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Literal, Self, cast
 
-from django.db.models.enums import ChoicesType, TextChoices
+from django.db.models.enums import TextChoices
 
 lazy from .display_words import Code
 lazy from .quoted import Quoted, own_words
@@ -80,9 +80,6 @@ class Toned(StrEnum):
         return self.value
 
 
-# The metaclass Python derives from the bases anyway, written out because
-# CodeQL cannot derive it through two enum bases and reads the class as a
-# plain ``type``, so every loop over a member set would be reported.
 def tone_of(tone: str | Toned) -> Tone | Literal[""]:
     """The tone a state is drawn in: a subject's state (``Toned``: a
     machine's, a declared resource's) its own, else a ``Tone`` by its value,
@@ -145,7 +142,7 @@ def words_and_tone(said: str) -> tuple[str, Tone | Literal[""]]:
     return said, ""
 
 
-class TonedChoices(TextChoices, Toned, metaclass=ChoicesType):  # type: ignore[misc]  # mypy counts a base enum with no members as a second data type, which Python takes
+class TonedChoices(TextChoices, Toned):  # type: ignore[misc]  # mypy counts a base enum with no members as a second data type, which Python takes
     """A model field's stored states, each declared with its tone between its
     value and its label, ``ARCHIVED = "archived", Tone.NEUTRAL, "Archived"``,
     so the column's choices and the color its pill takes are one declaration.

@@ -1,12 +1,11 @@
 # CodeQL's Python extractor parses a file its older parser cannot read, which
 # is any file with a lazy import, through tsg-python, and tsg-python loses a
 # comprehension's for or if clause when a comment line sits right before it.
-# The clause is then missing from the analysis: a name used only there is
-# reported unused, and a check it makes is invisible to the security
-# queries. A comment on a comprehension goes above its first for, or at the
-# end of a clause's line. The comment is a child of the comprehension, right
-# before a later clause; the regex says it has a line of its own, which the
-# tree does not.
+# A check the clause makes is then invisible to the security queries. A
+# comment on a comprehension goes above its first for, or at the end of a
+# clause's line. The comment is a child of the comprehension, right before a
+# later clause; the regex says it has a line of its own, which the tree does
+# not.
 id: comprehension-clauses-scannable
 language: python
 severity: error

@@ -110,12 +110,6 @@
       "extractVersion": "^v?(?<version>\\d.*)$"
     },
     {
-      "description": "The CodeQL bundle's releases are tagged codeql-bundle-v<version> beside the action's own tags; lint:codeql-bundle holds it to the bundle the pinned action runs.",
-      "matchManagers": ["mise"],
-      "matchDepNames": ["github:github/codeql-action"],
-      "extractVersion": "^codeql-bundle-v(?<version>.+)$"
-    },
-    {
       "description": "The vendored API reference bundle is replaced, not edited: the script fetches the new version, checks its integrity and records its digests.",
       "matchManagers": ["custom.regex"],
       "matchDepNames": ["@scalar/api-reference"],
