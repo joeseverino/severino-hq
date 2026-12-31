@@ -96,8 +96,8 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
   [data-lines-narrow="1"] { --lines: 1; --break: break-all; }
 }
 @media (scripting: enabled) {
-  /* Only what is pressed reaches past its lines, so only a box that holds it keeps room for it. */
-  [data-lines]:has(a[href], button, [tabindex], [data-hit]) { --head: round(up, calc((var(--target-min) - 1lh) / 2), 1px); }
+  /* Only what is pressed or a pill reaches past its lines, so only a box that holds one keeps room for it. */
+  [data-lines]:has(a[href], button, [tabindex], [data-hit], .pill) { --head: round(up, calc((var(--target-min) - 1lh) / 2), 1px); }
   :where(.data-table > tbody > tr:not(.row-detail, .is-expanded)) [data-lines] { display: -webkit-box; }
   .data-table > tbody > tr:not(.row-detail, .is-expanded) [data-lines] {
     -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden; word-break: var(--break, normal);

@@ -758,7 +758,7 @@ def _section_switch(switch: section_choice.SectionSwitch, on: bool) -> Row:
     sends = {"section": switch.group, "on": "0" if on else "1"}
     return Row(
         (
-            Cell(switch.group, lines=quiet(get_text_list(list(switch.sections), "and"))),
+            Cell(switch.group).beside(get_text_list(list(switch.sections), "and")),
             Cell.toned("Enabled", Tone.GOOD) if on else Cell("Disabled", muted=True),
         ),
         actions=_offered(PageAction.of(Press(section_choice.SET_SECTION, sends=sends, variant="off" if on else "on"))),

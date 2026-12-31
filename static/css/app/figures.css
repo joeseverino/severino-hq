@@ -294,10 +294,9 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .change > *, .change-to > * { min-width: 0; }
 .change-arrow { flex: none; color: var(--muted-2); font-weight: 400; }
 .change:has(> code) .change-arrow { font-family: var(--font-mono); font-size: .88em; }
-/* Held in a cell's clamp (cuts.css), on its row or its open line, the value before it is laid in the clamp's own lines, whose count a flex box and its blocks would escape; what it changes to stays one box of one line, set apart from the words before it by the part's own gap, which ends the value's last line so a wrapped one starts flush. Opening the row keeps these boxes, so it moves no column. */
+/* Held in a cell's clamp (cuts.css), on its row or its open line, the value before it is laid in the clamp's own lines, whose count a flex box and its blocks would escape; what it changes to stays one box of one line, set apart from the words before it by the part's own gap. Opening the row keeps these boxes, so it moves no column. */
 .cell-clamp :is(.change, .change > :not(.change-to)) { display: inline; }
-.cell-clamp .change > :not(.change-to) { margin-inline-end: var(--change-gap); }
-.cell-clamp .change-to { display: inline-flex; flex-wrap: nowrap; vertical-align: top; max-inline-size: 100%; }
+.cell-clamp .change-to { display: inline-flex; flex-wrap: nowrap; margin-inline-start: var(--change-gap); max-inline-size: 100%; }
 /* A chip in a cell is a box of its own, which would leave a break after it, so its link lays chip and arrow out as one row: the chip gives way, the arrow stays. */
 :is(td, th) .external-link:has(> code:only-child) { display: inline-flex; align-items: baseline; max-width: 100%; }
 :is(td, th) .external-link:has(> code:only-child) > * { min-width: 0; }

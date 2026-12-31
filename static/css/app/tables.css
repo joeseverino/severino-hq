@@ -108,9 +108,9 @@
 .data-table:not(:has(> thead)) :is(a > strong[data-cell="name"], strong[data-cell="name"] > a) { color: var(--ink); }
 .data-table:not(:has(> thead)) :is(a:hover > strong[data-cell="name"], strong[data-cell="name"] > a:hover) { color: var(--accent); }
 .data-table:not(:has(> thead)) > tbody > tr > td[data-kind="status"] { text-align: end; }
-/* One whose rows never open keeps no gutter for a toggle: its words start and end where its frame's do. */
-.data-table:not(:has(> thead), [data-rows-can-open]:not([data-records]), [data-controls-per-row]) { --row-gutter: var(--section-side, var(--space-9)); }
-.data-table:not(:has(> thead), [data-rows-can-open]:not([data-records]), [data-controls-per-row]) > tbody > tr > :last-child { padding-inline-end: var(--row-gutter); }
+/* It keeps no gutter for a toggle: its words start and end where its frame's do, and a toggle stands in the room before them. */
+.data-table:not(:has(> thead), [data-controls-per-row]) { --row-gutter: var(--section-side, var(--space-9)); }
+.data-table:not(:has(> thead), [data-controls-per-row]) > tbody > tr > :last-child { padding-inline-end: var(--row-gutter); }
 /* A row there that holds nothing else to press is one place to go (`data-whole`, drawn_tables): its name's link is stretched over it, so the row is one target and its markup stays a link around a name. One that holds its toggle alone opens from anywhere on it (tables.js). */
 .data-table > tbody > tr[data-whole] { position: relative; }
 .data-table > tbody > tr[data-whole]:has(> * > .row-expand) { cursor: pointer; }
@@ -320,7 +320,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
    scale, since a phone's width is the words'. An open row shows its
    `narrow-more` parts in place, each on a line of its own that asks its
    column for no width and wraps in it, so opening a row moves no column. */
-.data-table .narrow-only { display: none; }
+.data-table .narrow-only:not(li) { display: none; }
+@container table-region (width >= 36rem) { .data-table li.narrow-only { display: none; } }
 /* A table of a column per choice is a narrow box sooner, at the width its region writes for its count of columns (`data-narrow-below`, table_layout), so its choices stand on lines of their own before they run past it. */
 .table-scroll:has(> .data-table[data-narrow-below="40"]) { --narrow-below: 40; }
 .table-scroll:has(> .data-table[data-narrow-below="48"]) { --narrow-below: 48; }
@@ -338,8 +339,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table :is(.wide-only, [data-wide-only]) { display: none; }
   /* With no script no row opens, so nothing waits. */
   @media (scripting: enabled) { .data-table :is([data-kind].narrow-more, [data-kind] .narrow-more) { display: none; } }
-  .data-table .narrow-only { display: inline; }
-  .data-table li.narrow-only { display: block; }
+  .data-table .narrow-only:not(li) { display: inline; }
   /* A field a row fills in (`data-field`, table_layout) stands on a line of its own beneath the row's name, named by its column, so a table of a column per choice stands whole; its heading's track holds nothing. So does a column beside a long identifier (`data-lined`), so the identifier takes the row's width and breaks only past it; its value follows its name. A table of either says so (`data-apart`), for the cells that keep the row's first line. */
   .data-table > thead > tr > :is([data-field], [data-lined]) { display: none; }
   /* A packed table's name takes the room its columns on their own lines leave, as an unpacked one's does. */
@@ -410,8 +410,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* The toggle is centered on its cell's first line, whose middle (`--row-first-line`) is reckoned where the cell sets its words: registered, it computes there, so every length in it (a control's rise, a line) is the cell's, never the toggle's own smaller line. */
 @property --row-first-line { syntax: "<length>"; inherits: true; initial-value: 0px; }
 .data-table .row-gutter > [data-row-toggle] { position: absolute; inset-inline-start: var(--row-edge); inset-block-start: var(--row-first-line); translate: 0 -50%; }
-/* A short list's names start where its section's title does, so its toggle stands in the room before them. */
-.data-table[data-records] .row-gutter > [data-row-toggle] { inset-inline-start: 0; justify-content: start; padding-inline-start: var(--space-3); }
+.data-table:not(:has(> thead), [data-controls-per-row]) .row-gutter > [data-row-toggle] { inset-inline-start: 0; justify-content: start; padding-inline-start: var(--space-3); }
 /* A column of a row's controls (`actions-col`, a public class) holds them on one line. */
 .actions-col { white-space: nowrap; }
 /* The line the server draws under a row (`table_tags._detail_row`), shown while the row is open: what the row moves there, then an entry for each cell that holds something back, under its column's name. Where a cell stands, for a part drawn in it to ask (`@container style(--cell: line)`) without naming the table: on its row's own line, or on the open line (`open`). */

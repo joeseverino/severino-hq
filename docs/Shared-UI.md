@@ -1097,8 +1097,8 @@ it whole; a table with no headings keeps it in its first column. It shows only w
 held to its lines at this width, or a fold.
 
 The toggle stands in a gutter every table keeps before its first column, whether or not a row of
-it opens, so the names of every table in a region share one edge. A short list has none: its names
-start under its section's title, its toggle in the room before them. The gutter follows from the
+it opens, so the names of every table in a region share one edge. A list with no headings has none:
+its names start under its section's title, its toggle in the room before them. The gutter follows from the
 server's markup and the box's width alone.
 
 #### partials/_table_heading.html
