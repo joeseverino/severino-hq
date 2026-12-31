@@ -9,7 +9,7 @@ reference doc: neither says what the code does not.
 """
 
 import shlex
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 lazy from django.conf import settings
@@ -261,16 +261,22 @@ READS = "Only to read:"
 CHANGES = f"To let HQ make changes ({MANAGES_FIELD}=yes). Without that, read access is enough:"
 
 
-REFERENCE_HEADER = """# Connections
+REFERENCE_HEADER = f"""# Connections
 
 What to create for each service HQ connects to, in the order to connect them,
-and how to give HQ its credential. Written by `manage.py connections_reference`
-from what HQ expects of each service; the Connections page shows the same, for
-each one not yet connected. A test fails when this file falls behind.
+and how to give HQ its credential. The Connections page shows the same, for each
+one not yet connected. Written by `mise run fix` from what HQ expects of each.
 
-A host keeps its connections itself, given to it by one command run there, or
-reads them from a 1Password vault where its `host.json` names `connect`. How
-each works is in [Secrets](Secrets.md#connections).
+A host keeps its connections itself, given to it by the command shown for each,
+or reads them from a 1Password vault where its `host.json` names `connect`
+([Secrets](Secrets.md#connections)). Each table names a setting as the command
+takes it and as the vault's item holds it. Every connection also takes these:
+
+| Setting | 1Password field | What it is |
+| --- | --- | --- |
+| `{CONNECTION_REF}` | `{CONNECTION_REF}` | Its name in HQ, unique among connections. The command uses the provider's unless given one, so a second connection needs it. |
+| | `provider` | The name after `connect` in its command. |
+| `{MANAGES_FIELD}=yes` | `{MANAGES_FIELD}`, set to `1` | Lets HQ make changes. Optional, except where a table says it is needed. |
 
 Some permissions serve only one of HQ's optional sections, named beside them.
 HQ asks for each while that section is enabled.
@@ -292,6 +298,25 @@ def _only_for(provider: str, name: Permission) -> str:
     return f" for {group}" + (f"; without it, `{name.reading}`" if name.reading not in (None, name) else "")
 
 
+def _reference_rows(setup: ProviderSetup) -> Iterator[tuple[str, str, str]]:
+    """Each setting by the command's name for it and by its item's field, blank
+    where one of them does not take it, and what it is. What every connection
+    takes is the header's to say, but a ``manages`` one of them needs."""
+
+    kind = connection_kinds()[setup.provider]
+    noted = {each.name: each.note for each in setup.settings}
+    for setting in kind.shape.settings:
+        name, field = setting.name.lower(), _field(setting, kind)
+        if name in noted:
+            yield name, field.name, noted[name]
+            continue
+        if setting.names_key:
+            yield "KEY_FILE", "", noted["KEY_FILE"]
+        yield "", field.name, f"`{field.value}`" if field.value else field.note
+    if kind.shape.manages != "Optional.":
+        yield f"{MANAGES_FIELD}=yes", MANAGES_FIELD, kind.shape.manages
+
+
 def _reference_section(setup: ProviderSetup) -> str:
     lines = ["", f"## {setup.label}", "", setup.gives, "", f"{setup.create} [Setup page]({setup.create_url})", ""]
     if setup.asked:
@@ -303,18 +328,12 @@ def _reference_section(setup: ProviderSetup) -> str:
     if setup.guide:
         label, page, section = setup.guide
         lines += [f"[{label}]({page}#{section})", ""]
-    lines += ["Kept by the host:", "", "```sh", setup.connect, "```", "", "| Setting | What it is |", "| --- | --- |"]
-    lines += [f"| `{setting.name}` | {setting.note} |" for setting in setup.settings]
+    lines += ["```sh", setup.connect, "```", "", f"In the 1Password vault, as {setup.item}:", ""]
+    lines += ["| Setting | 1Password field | What it is |", "| --- | --- | --- |"]
     lines += [
-        "",
-        f"In the 1Password vault, as {setup.item}:",
-        "",
-        "| Field | Value | What it is |",
-        "| --- | --- | --- |",
+        "| " + " | ".join((*(f"`{name}`" if name else "" for name in names), note)) + " |"
+        for *names, note in _reference_rows(setup)
     ]
-    for field in setup.fields:
-        value = f"`{field.value}`" if field.value else ("the secret" if field.secret else "yours")
-        lines.append(f"| `{field.name}` | {value} | {field.note} |")
     if setup.mint:
         lines += [
             "",
