@@ -3,8 +3,7 @@ repository's default branch moves, and storing what it found as a scan result.
 
 Nothing is fetched here: the worker reads the repository with the token only it
 holds and reports over the bridge. A proposal is never adopted and never
-runnable. How the scan reads a repository: docs/Architecture.md, "Scanning
-the playbooks".
+runnable. How the scan reads a repository: docs/Playbooks.md, "Scanning".
 """
 
 from collections.abc import Collection, Iterable

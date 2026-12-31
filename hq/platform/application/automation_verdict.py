@@ -63,7 +63,7 @@ OUTDATED = worded("The playbook changed. Preview it again.")
 def runnable(manifest: AdoptedProcedure, hosts: Iterable[str]) -> None:
     """Refuse a run of ``manifest`` on ``hosts`` that could not run now: the
     one verdict its press, its held request, its Approve and its queueing
-    each ask (docs/Architecture.md, "Running a playbook"). One whose playbook
+    each ask (docs/Playbooks.md, "Running"). One whose playbook
     or machine is busy is queued for its turn (``waits_its_turn``)."""
 
     reached(manifest, resolved_hosts(manifest, tuple(hosts)))

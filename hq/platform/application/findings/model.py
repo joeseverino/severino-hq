@@ -86,8 +86,8 @@ def machine_of(item_key: str) -> str:
 class LookInto:
     """What a read-only playbook that investigates a finding is run with: the
     machine, where its subject is none, and each input HQ fills by its name
-    where the playbook declares one (docs/Architecture.md, "Declaring a
-    playbook"). A value is left empty where the finding names several."""
+    where the playbook declares one (docs/Playbooks.md, "From a
+    finding"). A value is left empty where the finding names several."""
 
     machine: str = ""
     # A systemd service by its exact name, its ``.service`` suffix included.

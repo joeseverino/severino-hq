@@ -3,7 +3,7 @@ catalog is asked through, and the operation it queues for the automation worker.
 
 A run passes HQ's one capability checkpoint like any command, and nothing runs
 here. What it binds to, and what its approval is measured against:
-docs/Architecture.md, "Running a playbook".
+docs/Playbooks.md, "Running".
 """
 
 from collections.abc import Iterable, Mapping
@@ -231,7 +231,7 @@ class RunCommand:
     reason: Reason = ""
     # A preview is the run itself in check mode, as AWX's job type and
     # ansible-playbook's ``--check`` are, so it is granted, approved and logged
-    # in as the run is (docs/Architecture.md, "Previewing a run").
+    # in as the run is (docs/Playbooks.md, "Previewing").
     check: Annotated[Preview, PREVIEW] = False
 
 

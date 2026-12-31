@@ -5,7 +5,7 @@ its revision; your approval, once that preview shows a change; the run that appl
 (``automation_runs.apply_preview``); and, once that succeeds, the adoption of what the head
 changes of HQ's own playbooks and the release of the apps its commit changes
 (``app_release_runs.after_setup``). As Argo CD diffs each commit and waits for a sync, a merge
-reaches its machines, and HQ's playbooks, only through a press. Each step is read from the runs filed under the playbook's record: docs/Architecture.md,
+reaches its machines, and HQ's playbooks, only through a press. Each step is read from the runs filed under the playbook's record: docs/Playbooks.md,
 "Applying each head".
 """
 

@@ -1,6 +1,6 @@
 [Unit]
 Description=Severino HQ automation journal
-Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Architecture.md#the-automation-worker-on-the-host
+Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Playbooks.md#on-the-host
 # No order after systemd-tmpfiles-setup.service: a local mount comes before
 # local-fs.target, which that service follows, so the order is a cycle that
 # fails the unit's start. systemd makes a missing mount point itself, and the

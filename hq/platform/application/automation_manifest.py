@@ -1,6 +1,6 @@
 """What a playbook's sidecar declares of it, and the names no input of one may have.
 
-What each term holds and why: docs/Architecture.md, "Adopted playbooks".
+What each term holds and why: docs/Playbooks.md, "Declaring a playbook".
 """
 
 import glob

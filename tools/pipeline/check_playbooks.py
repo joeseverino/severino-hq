@@ -5,8 +5,8 @@ of that repository's own commit: the automation worker's scan
 would refuse fails the repository's CI before it merges.
 
 `tools/pipeline/check-playbooks.sh <checkout>` runs it in the worker's
-environment, from a repository's CI or a checkout of HQ (docs/Architecture.md,
-"Checking a repository of playbooks").
+environment, from a repository's CI or a checkout of HQ (docs/Playbooks.md,
+"Checking a repository").
 """
 
 import os

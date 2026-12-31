@@ -1,8 +1,8 @@
 """Adopting a proposal: one scanned commit of the automation source becomes the
 catalog HQ runs procedures from, once an operator agrees.
 
-How a commit is judged, what is refused and how an adoption reaches every
-process: docs/Architecture.md, "Adopting the playbooks". Adoption is a person's
+How a commit is judged and what is refused: docs/Playbooks.md, "Adopting". An
+adoption reaches every process through ``generation``. Adoption is a person's
 act: ``adopt_playbooks`` is held only at the operator's own interfaces
 (``security.HELD_ONLY_AT``), so an agent's adoption is refused, never held.
 """

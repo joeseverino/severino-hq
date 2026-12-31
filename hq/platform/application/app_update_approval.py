@@ -5,7 +5,7 @@ The merge is the controller's (``github.pull_request``'s ``merge``); the
 apply is a run of the adopted playbook that fixes an image update and takes
 the commit to apply as its ``revision``. The merge hands the apply on
 (``instance_rows.handed``), queued once it ends (``resource_operations.follow``). What
-binds them and what each may do: docs/Architecture.md, "Approving an app update".
+binds them and what each may do: docs/Playbooks.md, "Approving an app update".
 """
 
 import re

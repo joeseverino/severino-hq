@@ -197,6 +197,7 @@ agents work to [`AGENTS.md`](AGENTS.md), the engineering contract.
 | [Connections](docs/Connections.md) | what to create for each provider, and how to give it to HQ |
 | [Glossary](docs/Glossary.md) | the words these docs use for HQ's own parts |
 | [Architecture](docs/Architecture.md) | one application core, every interface, and the infrastructure control plane |
+| [Playbooks](docs/Playbooks.md) | writing, adopting, running and applying Ansible playbooks |
 | [Derived Facts](docs/Derived-Facts.md) | readings, joins, relationships, adoption |
 | [API](docs/API.md) | the machine API: tokens, routes, errors, safe retries |
 | [Plugins](docs/Plugins.md) | the extension contract, admission and composition |
