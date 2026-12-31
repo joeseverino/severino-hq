@@ -9,12 +9,10 @@ is refused that call, told which to ask for.
 """
 
 import re
-from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 from socket import gaierror
-from typing import Annotated
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from urllib.parse import unquote
 
 import schemathesis
@@ -36,15 +34,12 @@ from hq.domains.control_plane.models import ApprovalRequest, ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.api.tests.tokens import ISSUER, _token
-from hq.platform.application import agent_access, pins
+from hq.platform.application import pins
 from hq.platform.application.answers.reading import record_filter
-from hq.platform.application.capabilities import CapabilitySpec, capability_spec
-from hq.platform.application.command_fields import Describe
+from hq.platform.application.capabilities import capability_spec
 from hq.platform.application.held_answer import HELD
 from hq.platform.application.input_errors import takes
 from hq.platform.application.integration_specs import STALE_WRITE_KEYWORD
-from hq.platform.application.integration_testing import override_integration_graph
-from hq.platform.application.integrations import compile_integration_graph
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.outward_links import offered_links
 from hq.platform.application.plugins import records_of
@@ -52,7 +47,7 @@ from hq.platform.application.refusal_codes import Code
 from hq.platform.application.resources import resource_registry
 from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY
 from hq.platform.application.section_declarations import load
-from hq.platform.application.security import API_INTERFACE, cli_principal, host_capabilities
+from hq.platform.application.security import API_INTERFACE
 from hq.platform.application.stored_columns import ROW_RULES
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import agents
@@ -329,15 +324,14 @@ class APIProperties(InProcessAPITestCase):
         self.assertEqual(answer.status_code, HTTPStatus.OK)
         return answer
 
-    def exercise(self, operation, *, examples=None, after=None):
+    def exercise(self, operation, *, after=None):
         config = operation.schema.config
-        examples = examples or config.generation_for(operation=operation, phase=FUZZING).max_examples
         # What a read leaves is its derived answers, which the next case finds as the next request does.
         reads = operation.method.upper() == "GET"
         kwargs = {"headers": UNCOMPRESSED, "environ_overrides": LOOPBACK}
 
         @settings(
-            max_examples=examples,
+            max_examples=config.generation_for(operation=operation, phase=FUZZING).max_examples,
             derandomize=True,
             database=None,
             deadline=None,
@@ -412,64 +406,6 @@ class APIProperties(InProcessAPITestCase):
             self.assertEqual(challenge.type, "bearer")
             self.assertEqual(challenge.parameters["error"], Code.INSUFFICIENT_SCOPE)
             self.assertEqual(challenge.parameters["scope"], lacked)
-
-
-class APIPropertyTests(APIProperties):
-    def test_generated_authorized_write_and_retry(self):
-        """A retried change answers as it first did and runs once: durable idempotency, which no schema states."""
-
-        @dataclass(frozen=True, slots=True)
-        class ExampleCommand:
-            value: Annotated[str, Describe("Anything to set.")] = ""
-
-        handler = Mock(return_value={"ok": True, "value": "example"})
-        spec = CapabilitySpec(
-            "example.properties.set",
-            "Exercise a generated write.",
-            "remote_write",
-            "example.write",
-            ExampleCommand,
-            handler,
-            # Homed on a page a domain holds, since every operation stands in one's section.
-            home="api_reference:reference",
-        )
-        graph = compile_integration_graph(capabilities=(spec,), resources=(), connections=())
-        with (
-            override_integration_graph(graph),
-            # The injected capability belongs to no extension, so HQ is told it grants it.
-            patch(
-                "hq.platform.application.security.operator_capabilities",
-                return_value=host_capabilities() | {"example.write"},
-            ),
-            patch(
-                "hq.platform.application.roles.operator_capabilities",
-                return_value=host_capabilities() | {"example.write"},
-            ),
-        ):
-            # As the sweep after a release declares the permissions it brings.
-            with agents.signing_in_through_pocket_id():
-                agent_access.declare(principal=cli_principal())
-            operation = self.load()["/api/v2/capabilities/example.properties.set/"]["POST"]
-
-            def retried(case, first):
-                if not case.generation_mode.is_positive:
-                    if first.status_code >= 400:
-                        handler.assert_not_called()
-                    return
-                second = case.call(headers=UNCOMPRESSED, environ_overrides=LOOPBACK)
-                self.assertEqual(second.content, first.content)
-                if first.status_code == HTTPStatus.NOT_FOUND:
-                    # A drawn workflow instance names none, so the call never ran and is refused again.
-                    handler.assert_not_called()
-                    return
-                self.assertEqual(second.headers["idempotency-replayed"], ["true"])
-                handler.assert_called_once()
-
-            def reset(case, response):
-                retried(case, response)
-                handler.reset_mock()
-
-            self.exercise(operation, examples=6, after=reset)
 
 
 @tag("heavy")

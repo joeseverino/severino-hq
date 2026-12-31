@@ -66,6 +66,7 @@ from hq.platform.core.testing import (
 )
 from hq.platform.core.tests import audit_rows
 
+from ..testing import ContractClient
 from .doors import API, MCP, OPERATOR, SDK, SHELL, Api, At, Caller, at_the_door, each_door, posting, rpc
 from .tokens import ISSUER, granted
 
@@ -244,6 +245,15 @@ class OneRetryKeyTests(TestCase):
                         self.assertTrue(answer["ok"], answer)
                         self.assertEqual(answer["project"]["slug"], "once")
                         self.assertEqual(Project.objects.filter(slug="once").count(), 1)
+
+        # The API answers the retry as it did the first call, to the byte, and says it is one.
+        call = {"data": json.dumps({"payload": PROJECT}), "content_type": "application/json"}
+        headers = WRITER.bearer() | {"Idempotency-Key": "example-once"}
+        ran, again = (
+            ContractClient().post("/api/v2/capabilities/project.create/", headers=headers, **call) for _ in range(2)
+        )
+        self.assertEqual((ran.status_code, again.content), (200, ran.content))
+        self.assertEqual([answer.get("Idempotency-Replayed") for answer in (ran, again)], [None, "true"])
 
     def test_a_change_without_a_key_of_its_shape_acts_on_nothing_and_only_the_shell_is_not_asked(self):
         for door in each_door(self, WRITER):

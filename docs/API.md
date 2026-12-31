@@ -951,13 +951,12 @@ answer's schema component, since a `$ref` response takes no other field.
 
 `manage.py test tests.fuzz.api_properties` generates bounded requests through
 Django's real WSGI middleware, using Schemathesis from the `fuzz` dependency
-group. Host cases have read authority. A synthetic capability tests authorized
-writes and durable retry without provider effects. Each case rolls back
-database changes and blocks outbound connections. A text field that holds a
-document of a shape no JSON Schema keyword states (a release report) names it
-as its `format`, which the suite draws from that document's own examples; a
-rule between two fields is listed under `x-hq-rules`, and a valid case leaves
-those fields at their defaults.
+group. Each case is called with the authority its operation declares, rolls
+back its database changes and blocks outbound connections. A text field that
+holds a document of a shape no JSON Schema keyword states (a release report)
+names it as its `format`, which the suite draws from that document's own
+examples; a rule between two fields is listed under `x-hq-rules`, and a valid
+case leaves those fields at their defaults.
 
 `manage.py test tests.fuzz.api_links` runs that walk over the example homelab,
 with read authority and the writes of the records that live in HQ's database,
