@@ -1,7 +1,5 @@
 """The stress estate: every page of the crowded estate and the derived lists."""
 
-from functools import cache
-
 from hq.platform.core.tests.browser.estate_pages import owner_client
 from hq.platform.core.tests.test_browser_derived_fixtures import derived_pages
 from hq.platform.core.tests.test_browser_fixtures import PAGES, asked_on_opening, render_pages
@@ -23,13 +21,3 @@ def stress_pages(asked):
                 # Asked once every page is drawn, so each is drawn before anything was asked.
                 pages |= asked_on_opening(client) if seed == "crowded" else {}
     return pages
-
-
-@cache
-def stress_estate():
-    """Every page of the crowded estate and the derived lists, and the derived
-    lists' names: ``(pages, lists)``. Rendered once a process, so a worker
-    handed a second layout class does not build the estates again."""
-
-    lists = tuple(derived_pages())
-    return frozendict(stress_pages([*PAGES, *lists])), lists

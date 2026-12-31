@@ -9,7 +9,7 @@ from hq.platform.core.tests.shards import share, within
 from tools.browser.gate import RULE_COSTS, BrowserGate
 from tools.browser.probes.settle import FINISH_TRANSITIONS, SETTLE
 from tools.browser.probes.tables import CELLS, TABLES_THAT_DO_NOT_FIT
-from tools.browser.stress import stress_estate
+from tools.browser.stress import stress_pages
 from tools.browser.survey import close_every_fold, open_every_fold
 from tools.browser.widths import viewport
 
@@ -61,13 +61,13 @@ class LayoutBrowserTests(BrowserGate):
     run lasts as long as its longest class.
     """
 
-    lists: tuple[str, ...]
+    # The stress estate's pages the class opens, and so the ones it draws.
+    opens: tuple[str, ...] = ()
 
     @classmethod
     @override
     def render(cls):
-        pages, cls.lists = stress_estate()
-        return pages
+        return stress_pages(cls.opens)
 
     @classmethod
     def pages_to_render(cls, family):

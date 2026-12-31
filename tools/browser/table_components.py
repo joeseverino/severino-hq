@@ -77,6 +77,8 @@ _STUCK_HEADING_TOP = """(region) => {
 class TableComponentTests(LayoutBrowserTests):
     """Rules a table holds with a setup of their own: one table or row each."""
 
+    opens = ("projects", "containers", "services")
+
     @with_script
     def test_a_row_toggle_is_owed_only_to_what_a_reader_cannot_see(self):
         """Every row the server made openable has its toggle in the HTML, in

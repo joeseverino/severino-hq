@@ -16,7 +16,6 @@ from hq.platform.application.ui import line_chart
 from hq.platform.core.stylesheets import DIRECTORY, stylesheet
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
-from hq.platform.core.tests.test_browser_fixtures import PAGES
 from tools import demo_pages
 from tools.browser.gate import tab_key, with_script
 from tools.browser.layout import LayoutBrowserTests
@@ -146,6 +145,8 @@ _FILL_ROWS = """async (png) => {
 # the count takes no second, whether it is a link, and the top of its line.
 class ComponentLayoutTests(LayoutBrowserTests):
     """Rules with a setup of their own: one page, probe or control each."""
+
+    opens = ("dashboard", "notifications", "event-form", "connections")
 
     def test_with_no_script_every_queue_row_shows_its_face(self):
         """No toggle to press: every row of every family, what is wrong, what
@@ -480,7 +481,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
         a page a test put together carries HQ's, and a script written into
         the page is refused, the refusal naming its directive and its page."""
 
-        name = next(iter(PAGES))
+        name = "dashboard"
         response = self.page.goto(f"{ORIGIN}/{name}/", wait_until="load")
         self.assertEqual(
             response.headers["content-security-policy"], self.pages[name].headers["Content-Security-Policy"]
@@ -502,7 +503,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
         and a selector newer than the engine waits behind its guard."""
 
         authored = authored_selectors(stylesheet())
-        self.open(next(iter(PAGES)), WIDTHS[-1])
+        self.open("dashboard", WIDTHS[-1])
         kept = {_plain_selector(selector) for selector in self.page.evaluate(KEPT_SELECTORS, f"/{DIRECTORY}/")}
         lacked = set(self.page.evaluate(UNSUPPORTED, sorted({each for _, guards in authored for each in guards})))
 
@@ -553,7 +554,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
         """A share's fill is as tall as its bar, in every engine (`.meter`
         in figures.css)."""
 
-        self.open(next(iter(PAGES)), WIDE)
+        self.open("dashboard", WIDE)
         self.page.evaluate(_A_SHARE)
         # The page's own shot, which drops the style WebKit adds to take one.
         shot = self.page.screenshot(clip=self.page.locator(self.css(SELECTORS["share_bar"])).first.bounding_box())
