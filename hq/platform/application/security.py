@@ -740,7 +740,7 @@ def opened_from(request: HttpRequest, home: str = "", *, gone: Iterable[str] = (
     elif request.method == "POST":
         return ""
     elif at_home:
-        back = request.get_full_path()
+        back = safe_next(request, given=request.get_full_path())
     else:
         back = _local(request, safe_next(request, given=request.headers.get("Referer", "")))
         if _is_form(urlsplit(back).path):
