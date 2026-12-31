@@ -106,11 +106,16 @@ class Deploy:
         return max(ours, key=lambda run: run.get("created_at") or "", default=None)
 
     @property
-    def unended(self) -> Deployment | None:
-        """Production's newest deployment while its deploy has not ended."""
+    def newest(self) -> Deployment | None:
+        """Production's newest deployment."""
 
-        newest = next(iter(self.repository.releases), None) if self.repository else None
-        return newest if newest is not None and not newest.ended else None
+        return next(iter(self.repository.releases), None) if self.repository else None
+
+    @property
+    def unended(self) -> Deployment | None:
+        """``newest`` while its deploy has not ended."""
+
+        return self.newest if self.newest is not None and not self.newest.ended else None
 
     @property
     def going(self) -> bool:
@@ -120,11 +125,10 @@ class Deploy:
 
     @property
     def turned_down(self) -> Deployment | None:
-        """Production's newest deployment where its reviewer turned it down: a
-        choice, never a failure. Production stays as it was until the next merge."""
+        """``newest`` where its reviewer turned it down: a choice, never a
+        failure. Production stays as it was until the next merge."""
 
-        newest = next(iter(self.repository.releases), None) if self.repository else None
-        return newest if newest is not None and newest.outcome == NOT_APPROVED else None
+        return self.newest if self.newest is not None and self.newest.outcome == NOT_APPROVED else None
 
     @cached_property
     def release(self) -> Deployment | None:
@@ -184,14 +188,15 @@ def _merged(deploy: Deploy) -> Read:
 
 
 def _sign(deploy: Deploy) -> Read | None:
-    stage = deploy.stage
-    if stage is None:
+    stage, state = deploy.stage, deploy.standing
+    if deploy.release is not None:
         # Its deployment is recorded once its image is signed.
-        return Read(Standing(DONE, word="Done", ended=deploy.release.created_at)) if deploy.release else None
-    state, url = deploy.standing, str(stage.get("run_url") or "")
-    since = held_since(deploy.record.conditions, DEGRADED)
-    if deploy.held is not None or deploy.release is not None or state in (_WAITING, _ENDED):
-        return Read(Standing(DONE, word="Done", ended=deploy.release.created_at if deploy.release else None))
+        return Read(Standing(DONE, word="Done", ended=deploy.release.created_at))
+    if stage is None:
+        return None
+    if deploy.held is not None or state in (_WAITING, _ENDED):
+        return Read(Standing(DONE, word="Done"))
+    url, since = str(stage.get("run_url") or ""), held_since(deploy.record.conditions, DEGRADED)
     if state == _STARTING:
         return Read(Standing(IDLE, since=since, word="Not started"))
     if state == _RUNNING:

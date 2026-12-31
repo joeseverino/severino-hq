@@ -44,7 +44,7 @@ func (g *githubRepository) alerts(ctx context.Context) (map[string]map[string]in
 	)
 	var dependabot *[]runtime.DependabotAlert
 	found := map[string]map[string]int{}
-	if len(updates) > 0 {
+	if updatesRead {
 		code = slices.DeleteFunc(code, repeatsDependabot)
 	}
 	if codeRead {

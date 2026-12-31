@@ -411,8 +411,11 @@ class Repository(OpenAlerts):
         if release is None or not release.awaiting:
             return held
         run, asked = self._run(release.run_id), self._asked(release.run_id)
-        if asked is None and run is not None and any(job.status != "completed" for job in run.jobs):
-            return held
+        if asked is None and run is not None:
+            if any(job.status != "completed" for job in run.jobs):
+                return held
+            # Nobody told HQ of the waiting job yet: it was made as the last job before it ended.
+            asked = max((job.completed_at for job in run.jobs if job.completed_at), default=None)
         waits = WaitingRun(
             id=release.run_id,
             name=run.name if run is not None else "",

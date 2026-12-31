@@ -618,13 +618,12 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         config, reading = _json(record["spec"]), _json(record["status"])
         label, steps = kind_label(record["kind"]), (Steps(self.way),) if self.way else ()
         about = (self._certificate_facts(),) if record["certificate"] else self._says()
-        # Its steps stand under what the record is, and alone where the page's title says that.
-        titled = label == self.get_page_title()
+        # The card says what the record is, or what is in it where the page's title says that.
+        heading = "Steps" if steps and label == self.get_page_title() else label
         return (
             Problems(),
-            Section("Steps", steps) if titled else None,
             *(self.container.sections(self.home, self.region("upgrade")) if self.container else ()),
-            Section(label, about if titled else (*steps, *about)),
+            Section(heading, (*steps, *about)),
             self._installed(found.group(installs)) if record["certificate"] else None,
             self._saved_to(),
             *relations(related_here),

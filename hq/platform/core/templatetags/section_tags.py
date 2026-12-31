@@ -461,8 +461,8 @@ def page_sections(
     # What a page opens on: a section after the table or the chart it is opened for keeps its heading.
     opening = next((each for each in held if not isinstance(each, _STANDING_OVER)), None)
     headed = None if under or not isinstance(opening, Section) else opening
-    if headed and not headed.sums_up:
-        headed = next((each for each in held if isinstance(each, Section) and each.heading == title), None)
+    if headed and not (headed.sums_up or headed.heading == title):
+        headed = None
     if Problems() not in held:
         # What sums the thing up stands over what is wrong with it.
         held.insert(headed is held[0] and isinstance(headed.body, Band) if headed else 0, Problems())
