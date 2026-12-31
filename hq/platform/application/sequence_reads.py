@@ -37,7 +37,7 @@ from .sequence_steps import PERSON, Sequence, Step
 from .sequences import SequenceSpec, declared, named
 from .tone import Toned
 from .ui import ended, unended
-from .work_runs import ACTION_NEEDED, NOT_STARTED
+from .work_runs import ACTION_NEEDED, NOT_STARTED, PROBLEM_FOUND
 lazy from .capabilities import command_spec
 lazy from .dashboard import readable_notifications
 
@@ -195,7 +195,8 @@ def state_word(spec: SequenceSpec[Any], way: Sequence, row: WorkflowInstance | N
     if ended_as and ended_as != WorkflowEnd.DONE:
         return WorkflowEnd(ended_as)
     if at is None or ended_as:
-        return ACTION_NEEDED if any(step.standing.mark is ACTION_NEEDED for step in way.steps) else WorkflowEnd.DONE
+        marks = [step.standing.mark for step in way.steps]
+        return next((each for each in (PROBLEM_FOUND, ACTION_NEEDED) if each in marks), WorkflowEnd.DONE)
     if (mark := at.standing.mark) is not None:
         return mark
     if yours is None:

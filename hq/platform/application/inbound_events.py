@@ -41,7 +41,7 @@ from .tables import Cell, Fact
 from .tone import Phrase, Tone
 lazy from . import releases
 lazy from .connections.credential_sight import PARTIAL, standing
-lazy from .connections.setup import docs_url
+lazy from .connections.guides import docs_url
 lazy from .facts import stored_snapshot
 lazy from .freshness import last_read
 lazy from .page_reads import here

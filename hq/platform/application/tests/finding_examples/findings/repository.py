@@ -86,8 +86,8 @@ TOLD_FAILED = ("workflow_run.completed", "abc", {"id": "9", "status": "completed
 SUITE_FAILED = ("check_suite.completed", "abc", {"conclusion": "failure"})
 
 
-def dependabot(fixed: str | None) -> dict:
-    """An open high alert, fixed in ``fixed`` or in nothing released yet."""
+def dependabot(fixed: str | None, **said: str) -> dict:
+    """An open high alert, fixed in ``fixed`` or in nothing released yet, with what else is ``said`` of it."""
 
     return {
         "number": 8,
@@ -95,8 +95,10 @@ def dependabot(fixed: str | None) -> dict:
         "ecosystem": "pip",
         "manifest_path": "uv.lock",
         "severity": "high",
+        "scope": "runtime",
         "first_patched_version": fixed,
         "url": "https://github.com/example/alpha/security/dependabot/8",
+        **said,
     }
 
 
@@ -453,6 +455,44 @@ EXAMPLES = (
                 alerts={"dependabot": {"high": 1}},
                 dependabot_alerts=[dependabot(None)],
                 raises=("alpha: 1 serious alert",),
+            ),
+            # One only development meets is never urgent, however critical its advisory.
+            projected(
+                alpha(
+                    alerts={"dependabot": {"critical": 1}},
+                    dependabot_alerts=[dependabot("4.7.1", severity="critical", scope="development")],
+                    pins=[],
+                    called_workflows=[],
+                    raises=(
+                        Raised(
+                            "alpha: 1 serious alert",
+                            severity=Tone.ATTENTION,
+                            presses=("project.dependency_updates.set",),
+                            evidence=(
+                                ("Dependabot alerts", "1 critical, in a development dependency"),
+                                ("No update open", "1"),
+                            ),
+                        ),
+                    ),
+                )
+            ),
+            # Beside one in what runs, or one GitHub gives no scope, it is as urgent as that one.
+            alpha(
+                alerts={"dependabot": {"critical": 2}},
+                dependabot_alerts=[
+                    dependabot(None, severity="critical", scope="development"),
+                    dependabot(None, severity="critical", scope=""),
+                ],
+                raises=(
+                    Raised(
+                        "alpha: 2 serious alerts",
+                        severity=SERIOUS,
+                        evidence=(
+                            ("Dependabot alerts", "2 critical, 1 in a development dependency"),
+                            ("No update open", "2"),
+                        ),
+                    ),
+                ),
             ),
             # One a release fixes is HQ's to update: by its run, or by turning that on where nothing updates it.
             projected(alerted(presses=("project.dependency_updates.run",), steps=()), dependency_updates=True),

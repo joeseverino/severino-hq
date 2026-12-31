@@ -46,7 +46,6 @@ lazy from .containers.running import containers
 lazy from .domains import there
 lazy from .facts import loaded, stored_snapshot
 lazy from .github_estate import repositories
-lazy from .public_registry import listed_tags
 lazy from .sweep_verdict import reach
 
 if TYPE_CHECKING:
@@ -410,11 +409,10 @@ def ring_pushed(repository: str, commit: str) -> None:
         _ring(repository_key(repository), f"the push of {short_commit(commit)}", pushed=commit)
 
 
-def ring_runs(before: Mapping[str, frozenset[str]]) -> tuple[str, ...]:
+def ring_runs(released: Mapping[str, tuple[str, ...]]) -> tuple[str, ...]:
     """Ask a run of each opted-in repository that manages a container of an
-    image the registry reading lists a tag of it did not list ``before``, so
-    Renovate looks at a release the day it is out; the repositories asked.
-    An image ``before`` holds no reading of asks nothing.
+    image the registry reading lists a tag of anew (``released``, by image),
+    so Renovate looks at a release the day it is out; the repositories asked.
 
     Its security properties: a change of tags asks at most one run of each
     repository, however many of its images changed, and none of one whose run
@@ -426,11 +424,6 @@ def ring_runs(before: Mapping[str, frozenset[str]]) -> tuple[str, ...]:
     cannot ask itself again.
     """
 
-    released = {
-        image: tuple(sorted(tags - before[image]))
-        for image, tags in listed_tags().items()
-        if image in before and tags - before[image]
-    }
     covered = {name for names in owners().values() for name in names}
     found: dict[RepositoryKey, dict[str, tuple[str, ...]]] = {}
     for item in containers():

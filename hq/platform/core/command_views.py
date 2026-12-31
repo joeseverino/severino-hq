@@ -313,7 +313,7 @@ class CommandView(CapabilityCommandMixin, PageMixin, FormView):
         if self.about is None or not self.about.record:
             return ()
         behind = moving(Kind.RESOURCE.of(self.about.record))
-        return way_here(self.request.path, web_principal(self.request.user), moving=behind).problems
+        return way_here(self.request.path, web_principal(self.request.user), moving=behind)
 
     @cached_property
     def submit(self) -> PageAction | None:

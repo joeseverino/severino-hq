@@ -26,6 +26,7 @@ from hq.platform.application.agent_access import AGENTS_PAUSED
 from hq.platform.application.agent_admission import admit
 from hq.platform.application.role_choices import Role
 from hq.platform.core import ahead
+from hq.platform.core.answering import ANSWERING
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.testing import GROUPS_GIVE_ROLES, operator, resolving
 
@@ -354,6 +355,21 @@ class ListenStreamTests(TransactionTestCase):
         with override_settings(SEVERINO_API_LEEWAY_SECONDS=30):
             admitted = admit(_token(exp=2_000_000_000, scope="read"), interface="mcp", source="")
             self.assertEqual(admitted.admitted_until, 2_000_000_030)
+
+    def test_the_streams_end_with_their_closing_frame_as_hq_stops_serving(self):
+        self.addCleanup(setattr, ANSWERING, "ended", False)
+
+        async def steps(application):
+            async with asyncio.timeout(20), listening(application, AGENT, _listen(3)) as reply:
+                await reply.message()
+                ANSWERING.end()
+                async with listening(application, AGENT, _listen(4)) as late:
+                    return await reply.rest(), await late.rest()
+
+        opened, late = _run(steps)
+
+        self.assertEqual((opened[-1]["id"], late[-1]["id"]), (3, 4))
+        self.assertEqual(opened[-1]["result"]["_meta"][SUBSCRIPTION_ID], 3)
 
     def test_an_open_stream_holds_no_thread(self):
         pool = _Pool()

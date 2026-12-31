@@ -9,7 +9,7 @@ from django.views.generic import TemplateView
 from hq.domains.control_plane.models import InboundSource
 from hq.platform.application.asks import FAILED, Standing
 from hq.platform.application.cadence import CONTROLLER_REFRESH, controller_possible
-from hq.platform.application.connections.setup import docs_url
+from hq.platform.application.connections.guides import docs_url
 from hq.platform.application.controller_page import ControllerPage, controller_page, controller_problems
 from hq.platform.application.findings.steps import ByHand, Why
 from hq.platform.application.inbound_events import channel_standing, setup_guide

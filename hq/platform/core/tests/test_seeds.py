@@ -204,7 +204,7 @@ class BuiltTests(TestCase):
                     if spec.record and subject:
                         url = reverse("control_plane:detail", kwargs={"key": example.key})
                         here = way_here(url, web_principal(owner), (sequence,))
-                        held = [item["key"] for item in here.problems if item["key"] in {row["key"] for row in rows}]
+                        held = [item["key"] for item in here if item["key"] in {row["key"] for row in rows}]
                         self.assertEqual(held, [row["key"] for row in rows], f"{name}: the page of {example.key}")
                     # Where its row is its step's (``instances.row``), its latest word is one
                     # unclosed phrase saying nothing its title or mark says.

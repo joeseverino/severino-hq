@@ -49,6 +49,7 @@ from .freshness import Freshness, freshness
 from .github_estate import CommitChecks, PullChecks, check_state, check_step, repository_for
 from .instance_rows import Carried, Move, Place, Said, Weighed, asked_beside, carried, handed, refusal, released_by
 from .labels import capfirst, dotted, lower_first
+from .moments import when_day
 from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
@@ -524,7 +525,7 @@ def _released(update: AppUpdate) -> str:
 
 
 def _weighed(state: UpdateState) -> tuple[Weighed, ...]:
-    """What its reader weighs before they approve it, each once: what it
+    """What its reader weighs before they approve it, each once: how old it is, what it
     fixes and brings, the data it may rewrite and what checks it afterwards."""
 
     scope = _scope(state)
@@ -534,7 +535,9 @@ def _weighed(state: UpdateState) -> tuple[Weighed, ...]:
         if plan is not None and managed is not None:
             plans.setdefault(managed.app, plan)
     fixes = {each.app: each.fixes_said for each in scope.pulls} or {app: plan.fixes_said for app, plan in plans.items()}
+    released = {app: plan.release.published_at for app, plan in plans.items() if plan.release}
     found = (
+        ("Released", {app: Answer(when_day(at)) for app, at in released.items() if at}),
         ("Fixes", fixes if any(item.standing.known_vulnerabilities for item in scope.items) else {}),
         (BRINGS, {each.app: each.brings_said for each in scope.pulls}),
         ("Upgrade", {app: Answer(plan.change_label, (plan.risk_said,)) for app, plan in plans.items()}),

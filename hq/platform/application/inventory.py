@@ -46,7 +46,7 @@ from hq.platform.core.digests import canonical
 from hq.platform.core.models import AuditLog
 
 from .conditions import DEGRADED, DRIFTED, READY, REPORTED, holding, stamped
-from .labels import prose
+from .labels import capfirst, prose
 from .projection import projected
 from .record_errors import PolicyError, Refused, Sentence
 from .tables import Cell, Fact
@@ -365,6 +365,8 @@ def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], 
     policy edited outside HQ changes nothing anyone can point at in time. How
     records compare is docs/Derived-Facts.md#history. Names and counts only,
     never the records: a policy document in the log is a second copy of it.
+    What a thing reports of itself (``ProviderSpec.reported_fields``) is left
+    out, since nobody changed it.
     """
 
     provider = PROVIDERS.get(row.kind)
@@ -378,7 +380,8 @@ def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], 
         for record in admitted(row.kind, records)[0]:
             spec = record_spec(row.kind, record)
             if spec is not None:
-                found[json.dumps(spec, sort_keys=True, default=str)] = record_name(row.kind, spec, leads=False)
+                held = {name: value for name, value in spec.items() if name not in provider.reported_fields}
+                found[json.dumps(held, sort_keys=True, default=str)] = record_name(row.kind, spec, leads=False)
         return found
 
     old, new = canonical(before), canonical(after)
@@ -387,8 +390,10 @@ def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], 
     came, went = ([held[each] for each in held if each not in other] for held, other in ((new, old), (old, new)))
     added, gone = len(came), len(went)
     changed = set(came) & set(went)
+    label = registry_label(row.kind)
     parts = [
-        f"{_few(names)} {did}"
+        # A kind of one record is named as its reading is, which the row's title says.
+        capfirst(did) if names == [label] else f"{_few(names)} {did}"
         for did, names in (
             ("changed", [name for name in came if name in changed]),
             ("added", [name for name in came if name not in changed]),
@@ -400,9 +405,9 @@ def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], 
         action=AuditLog.Action.OBSERVED,
         obj=row,
         type_label=READING_AUDIT_TYPE,
-        message=f"{registry_label(row.kind)}: {'; '.join(parts)}",
+        message="; ".join(parts),
         metadata={"kind": row.kind, "controller_id": controller_id, "new": added, "gone": gone},
-        name=registry_label(row.kind),
+        name=label,
     )
 
 

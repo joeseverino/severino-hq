@@ -41,8 +41,8 @@ class VerdictRecord(TypedDict):
         str,
         Describe(
             "What moved, in a few words: 1 unit failing, No new failures, or Redeploy of 6e4a9b8 before what got"
-            " worse; Production not compared where its units were not read in both; empty where it never went live"
-            " or nothing was kept to compare."
+            " worse; Production not compared where its units were not read in both; empty where it never went live,"
+            " nothing was kept to compare, or its units are still to be read."
         ),
     ]
     sentence: Annotated[str, Describe("The verdict as a sentence, naming the release it was compared with.")]
@@ -142,16 +142,21 @@ def verdict(
     *,
     server_errors: int = 0,
     redeploy: str = "",
+    runs: bool = False,
 ) -> Verdict:
     """The verdict on a release whose readings are ``taken``, beside ``before``,
     the release production ran before it, and its readings ``earlier``;
-    ``redeploy`` is the commit it ran again, when it did."""
+    ``redeploy`` is the commit it ran again, when it did, and ``runs`` whether
+    production still runs it."""
 
     if not went_live:
         return Verdict(False, before)
     # Two releases are compared only where HQ rehearsed both, since one it did
     # not kept no unit.
     if taken is None or earlier is None or not taken.rehearsed or not earlier.rehearsed:
+        return Verdict(True, server_errors=server_errors, redeploy=redeploy)
+    # Its units are read once it has run ``SETTLE``, and compared then.
+    if runs and earlier.read_live and not taken.read_live:
         return Verdict(True, server_errors=server_errors, redeploy=redeploy)
     units = taken.read_live and earlier.read_live
     return Verdict(

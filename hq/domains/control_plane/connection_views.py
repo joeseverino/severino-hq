@@ -14,8 +14,8 @@ from hq.platform.application.asks import Ask, AskMixin, read_ask
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.connections.context import connections_context
 from hq.platform.application.connections.contracts import ConnectionSpec
+from hq.platform.application.connections.guides import GUIDE, docs_url, documentation
 from hq.platform.application.connections.rows import from_vault
-from hq.platform.application.connections.setup import GUIDE, docs_url, documentation
 from hq.platform.application.entity_links import connection_anchor
 from hq.platform.application.findings.pocket_id import pocket_id_reading
 from hq.platform.application.findings.steps import Step, on_unit

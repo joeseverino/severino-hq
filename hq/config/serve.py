@@ -20,18 +20,17 @@ import uvicorn
 lazy from uvicorn.config import STARTUP_FAILURE
 
 from hq.platform.core import unix_server
+from hq.platform.core.answering import ANSWERING
 from hq_bridge.protocol import peer_uid
 
 # Where HQ's image serves, and what HQ knows of its own listener.
 LISTENS_AT = ("127.0.0.1", 8000)
 
 # How long each of HQ's servers lets a request in flight finish once it is
-# asked to stop, before Uvicorn cancels it. Uvicorn otherwise waits for every
-# open connection to close, and a listen stream stays open until its token
-# expires. A page or a read answers well inside it; a stream or a tool call
-# still running is cut, and its client reconnects or retries with its
-# idempotency key. The host's stop (controller/host/layout.go StopGrace) is
-# held above it.
+# asked to stop, before Uvicorn cancels it. A page or a read answers well
+# inside it, and the streams are ended (``Web``); a tool call still running is
+# cut, and its client retries with its idempotency key. The host's stop
+# (controller/host/layout.go StopGrace) is held above it.
 GRACEFUL_SHUTDOWN_SECONDS = 5
 # How long before that it goes on serving, each answer closing its connection:
 # a request sent on a connection the proxy kept open is answered rather than
@@ -141,7 +140,21 @@ async def readable(connection: socket.socket) -> None:
         loop.remove_reader(connection.fileno())
 
 
-class Server(uvicorn.Server):
+class Web(uvicorn.Server):
+    """Uvicorn's server, which ends the streams HQ holds open as it stops.
+
+    Uvicorn tells an open response nothing of its stop: it waits for each to
+    end, then cancels it, which is an error in the log.
+    """
+
+    @override
+    async def _wait_tasks_to_complete(self) -> None:
+        # Here, once the listeners are closed: a client told sooner opens its next stream on this process.
+        ANSWERING.end()
+        await super()._wait_tasks_to_complete()
+
+
+class Server(Web):
     """Uvicorn's server with the probe beside its listener, and a handed listener in place of its own."""
 
     def __init__(self, config: uvicorn.Config, handoff: str = "") -> None:
@@ -149,7 +162,7 @@ class Server(uvicorn.Server):
         self.handoff = handoff
         self.waiting: asyncio.Task[None] | None = None
         if handoff:
-            unix_server.ANSWERING.wait()
+            ANSWERING.wait()
 
     @override
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
@@ -202,7 +215,7 @@ class Server(uvicorn.Server):
                     if listener is None:
                         continue
                     self.servers.append(await self.serving(listener, self.config.http_protocol_class))
-                    unix_server.ANSWERING.begin()
+                    ANSWERING.begin()
                     connection.send(b"1")
                     serves_at(*listener.getsockname())
                     logger.info("serve.handed address=%s:%d", *listener.getsockname())

@@ -379,7 +379,7 @@ def _way_on(part: Confirm, context: Context) -> SafeString:
 
     does = _presses((part.press,), context, " ")
     back = _back(part.cancel, context) or part.cancel
-    return safe(does, button(context, "Cancel", back, look="ghost") if does else button(context, "Back", back))
+    return safe(does, button(context, "Cancel" if does else "Back", back))
 
 
 def _back(home: str, context: Context) -> str:
@@ -466,6 +466,10 @@ def page_sections(
     if Problems() not in held:
         # What sums the thing up stands over what is wrong with it.
         held.insert(headed is held[0] and isinstance(headed.body, Band) if headed else 0, Problems())
+    match headed:
+        case Section(bodies=(Section(folded=True) as fold,)):
+            # With no heading drawn over it, a fold alone is a section of its own.
+            held = [fold if each is headed else each for each in held]
     drawn: list[SafeString] = []
     runs = tuple(arranged(held))
     for run in runs:

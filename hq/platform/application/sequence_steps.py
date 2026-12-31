@@ -102,9 +102,12 @@ class Step:
 
     @property
     def said(self) -> str:
-        """Its title and its word, as a card's line and a finding's claim say them: ``Checks running``."""
+        """Its title and its word, as a card's line and a finding's claim say
+        them: ``Checks running``, or its word alone where that holds its title:
+        "Needs approval" of Approval."""
 
-        return prose(self.title, lower_first(self._word))
+        word = self._word
+        return word if restates(word, self.title, inside=True) else prose(self.title, lower_first(word))
 
     @property
     def _word(self) -> str:

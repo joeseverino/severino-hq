@@ -248,6 +248,10 @@ def _shipped() -> list[dict]:
     return found
 
 
+# How long ago the release production runs was merged, minutes before GitHub recorded its deploy.
+MERGED = rehearsals.ended(rehearsals.RUNNING) + timedelta(minutes=8)
+
+
 def repositories():
     at = timezone.now()
     access = {
@@ -276,7 +280,7 @@ def repositories():
             "url": f"https://github.com/example/{name}",
             "default_branch": "main",
             "pushed_at": pushed[name].isoformat(),
-            "head": {"sha": head},
+            "head": {"sha": head} | ({"date": iso(MERGED)} if name == "hq" else {}),
             "check_runs": check_runs(Lint="success", Test="success", Build="success", Compose="success"),
             "alerts": {"dependabot": {}},
             "private": True,
@@ -338,6 +342,20 @@ def repositories():
         if name == UPDATED:
             record.update(everyday(name))
             record["access"]["allowed_actions"] = "selected"
+            # Its tests alone use what this alert names.
+            record["alerts"] = {"dependabot": {"medium": 1}}
+            record["dependabot_alerts"] = [
+                {
+                    "number": 12,
+                    "package": "example-test-runner",
+                    "ecosystem": "npm",
+                    "manifest_path": "web/package-lock.json",
+                    "severity": "medium",
+                    "scope": "development",
+                    "first_patched_version": "3.2.1",
+                    "url": f"https://github.com/example/{name}/security/dependabot/12",
+                }
+            ]
         if name == APPS:
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_service(BUILT, build=True), DNS_SERVER]
@@ -896,7 +914,7 @@ def awaiting_deploy() -> None:
     rehearsed before it asked."""
 
     rehearsals.passed_next(asked=False)
-    sha = rehearsals.APPROVED.sha
+    sha, asked = rehearsals.APPROVED.sha, iso(timedelta(minutes=17))
     run = {
         "id": 4100,
         "name": "Deploy",
@@ -909,19 +927,24 @@ def awaiting_deploy() -> None:
         REPOSITORY_KIND,
         change=lambda record: {
             **record,
-            "head": {"sha": sha},
+            "head": {"sha": sha, "date": iso(timedelta(minutes=20))},
             "waiting": [run],
             "deployments": [_queued(), *record["deployments"]],
         },
         repository="example/hq",
     )
+    job = {"name": "Approve", "status": "waiting", "started_at": asked, "url": f"{run['url']}/job/41003"}
+    ran = {key: value for key, value in run.items() if key != "environments"}
+    named = {"connection_ref": GITHUB, "repository": "example/hq", "branch": "main", "event": "push"}
+    amend(WORKFLOW_RUN_KIND, {**named, **ran, "status": "waiting", "jobs": [job]})
 
 
 def approved_late() -> None:
     """HQ's next release (``rehearsals.APPROVED``) approved after waiting on
-    its reviewer longer than a deploy may run: the repository's read still
-    holds its run waiting and its release queued, and GitHub's
-    deployment_status event since says its deploy began. Its rehearsal passed."""
+    its reviewer longer than a deploy may run, an extension's pinned commit
+    with it: the repository's read still holds its run waiting and its release
+    queued, and GitHub's deployment_status event since says its deploy began.
+    Its rehearsal passed."""
 
     awaiting_deploy()
     recorded, read = timedelta(minutes=50), timedelta(minutes=4)
@@ -934,6 +957,7 @@ def approved_late() -> None:
 
     amend(REPOSITORY_KIND, change=waited, repository="example/hq")
     rehearsals.passed_next()
+    _behind("Deploy run 4100 is running", "running", _queued()["url"])
     began = {**deploy_outcomes.standings()[deploy_outcomes.DEPLOYING], "url": _queued()["url"]}
     inbound_testing.told(
         "example/hq",
@@ -1091,6 +1115,12 @@ def deploying(state: str) -> None:
     if not state:
         return
     stage = {"running": "Deploy run 4101 is running", "ended": "Deploy run 4101 ended without deploying it"}[state]
+    _behind(stage, state, run)
+
+
+def _behind(stage: str, state: str, run: str) -> None:
+    """An extension's pinned commit on its way at the controller's ``stage``, its ``state``, by ``run``."""
+
     pinned, running = hexed("pinned", "example.alpha", length=40), hexed("running", "example.alpha", length=40)
     extension = {
         "plugin": "example.alpha",

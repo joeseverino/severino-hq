@@ -33,6 +33,7 @@ from ..observations import firewall, github as readings
 from ..observations.firewall import FirewallEntry
 from ..observations.github import PROVIDER
 from ..observations.github_pulls import FAILING_CONCLUSIONS
+from ..observations.host import REHEARSAL_KIND
 from ..permissions import GitHub, Permission
 from ..provider_spec import (
     ConnectionKind,
@@ -737,6 +738,13 @@ def _moves_deploy(event: str, repository: str, said: Mapping[str, str]) -> bool:
     return on_it and deploys_from(repository, under_way=True)
 
 
+def _may_rehearse(_event: str, repository: str, said: Mapping[str, str]) -> bool:
+    """Whether a job may be the rehearsal of HQ's next release: one that ended on the branch HQ deploys from."""
+
+    ended = said.get("status") == "completed" and said.get("branch") == said.get("default_branch", "")
+    return ended and deploys_from(repository)
+
+
 # A pull request as GitHub's webhook payload carries it
 # (docs.github.com, webhook events and payloads, pull_request).
 _PULL_REQUEST = {
@@ -780,7 +788,7 @@ INBOUND = {
                 ("push", "workflow_run", "deployment_review"),
                 (*readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND, KIND),
             ),
-            "workflow_job": readings.REPOSITORY_KINDS,
+            "workflow_job": (*readings.REPOSITORY_KINDS, REHEARSAL_KIND),
             **dict.fromkeys(UNTICKED, (readings.INSTALLATION_KIND, *readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
             AUTHORIZATION: (readings.WEBHOOK_KIND,),
         },
@@ -791,7 +799,7 @@ INBOUND = {
             AUTHORIZATION: "Access to a GitHub account",
         },
         starts={"push": _pushed, AUTHORIZATION: _revoked},
-        where={KIND: _moves_deploy},
+        where={KIND: _moves_deploy, REHEARSAL_KIND: _may_rehearse},
         path="/github",
         # "sha256=<hex>" over the body alone (docs.github.com, validating
         # webhook deliveries).
@@ -949,7 +957,11 @@ INBOUND = {
                     "completed_at": "/workflow_job/completed_at",
                     "url": "/workflow_job/html_url",
                 },
-                beside={"runner": "/workflow_job/runner_name"},
+                beside={
+                    "runner": "/workflow_job/runner_name",
+                    "branch": "/workflow_job/head_branch",
+                    "default_branch": "/repository/default_branch",
+                },
                 about="/workflow_job/head_sha",
                 said_at=("/workflow_job/completed_at", "/workflow_job/started_at", "/workflow_job/created_at"),
                 asks_when=lambda said: said["conclusion"] in FAILING_CONCLUSIONS,
@@ -987,9 +999,9 @@ INBOUND = {
                         "name": "build",
                         "runner_name": "example-runner",
                         "workflow_name": "CI",
-                        "head_branch": "renovate/example",
+                        "head_branch": "main",
                     },
-                    "repository": {"full_name": "example/app"},
+                    "repository": {"full_name": "example/app", "default_branch": "main"},
                 },
             ),
             # A run's start, progress and end, as GitHub's webhook payload

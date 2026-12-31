@@ -32,6 +32,7 @@ from hq.platform.application.record_errors import HostRefusal, Refused
 from hq.platform.application.refusal_codes import LATER_CODES, Code
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.security import Principal
+from hq.platform.core.answering import ANSWERING
 from hq.platform.core.digests import digest
 from hq.platform.core.outside_requests import connections_of_its_own
 
@@ -280,6 +281,7 @@ class ToolServer:
             on_completion=self._complete,
         )
         self._listener = ListenHandler(listen.STREAMS)
+        ANSWERING.at_end(self._listener.close)
         # Registered by method, as the SDK registers a tools/call an extension
         # wraps: a task is a result outside what on_call_tool is typed to return.
         self.server.add_request_handler("tools/call", types.CallToolRequestParams, self._call)

@@ -16,7 +16,7 @@ from .routes import reverse
 from .security import Capability, Principal
 lazy from . import cadence
 lazy from .connections.catalog import connection_added
-lazy from .connections.setup import docs_url
+lazy from .connections.guides import docs_url
 lazy from .findings.pocket_id import pocket_id_reading
 lazy from .glance import dashboard_machines
 lazy from .machines import machine_catalog

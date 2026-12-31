@@ -62,6 +62,7 @@ from hq.platform.application.moments import Age, Reworded
 from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.security import Principal
 from hq.platform.core import live
+from hq.platform.core.answering import ANSWERING
 from hq.platform.core.outside_requests import connections_of_its_own
 
 from . import resources
@@ -104,9 +105,10 @@ def ending_at(moment: float | None) -> Iterator[None]:
 
 
 def ends_at() -> float | None:
-    """When this request's listen stream ends, on the loop's clock; None outside the door."""
+    """When this request's listen stream ends, on the loop's clock: at once
+    where this process answers no more; None outside the door."""
 
-    return _ends_at.get()
+    return 0 if ANSWERING.ended else _ends_at.get()
 
 
 _ANSWER = TypeAdapter(Any)

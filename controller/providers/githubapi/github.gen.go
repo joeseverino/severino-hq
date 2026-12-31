@@ -2697,10 +2697,14 @@ type CheckRunStatus string
 // CodeScanningAlertItems defines model for code-scanning-alert-items.
 type CodeScanningAlertItems struct {
 	Rule CodeScanningAlertRuleSummary `json:"rule"`
+	Tool CodeScanningAnalysisTool     `json:"tool"`
 }
 
 // CodeScanningAlertRuleSummary defines model for code-scanning-alert-rule-summary.
 type CodeScanningAlertRuleSummary struct {
+	// ID A unique identifier for the rule used to detect the alert.
+	ID string `json:"id,omitempty"`
+
 	// SecuritySeverityLevel The security severity of the alert.
 	SecuritySeverityLevel CodeScanningAlertRuleSummarySecuritySeverityLevel `json:"security_severity_level,omitempty"`
 
@@ -2713,6 +2717,15 @@ type CodeScanningAlertRuleSummarySecuritySeverityLevel string
 
 // CodeScanningAlertRuleSummarySeverity The severity of the alert.
 type CodeScanningAlertRuleSummarySeverity string
+
+// CodeScanningAnalysisTool defines model for code-scanning-analysis-tool.
+type CodeScanningAnalysisTool struct {
+	// Name The name of the tool used to generate the code scanning analysis.
+	Name CodeScanningAnalysisToolName `json:"name,omitempty"`
+}
+
+// CodeScanningAnalysisToolName The name of the tool used to generate the code scanning analysis.
+type CodeScanningAnalysisToolName = string
 
 // Collaborator Collaborator
 type Collaborator struct {
@@ -2769,6 +2782,9 @@ type DependabotAlert struct {
 
 		// Package Details for the vulnerable package.
 		Package DependabotAlertPackage `json:"package,omitempty"`
+
+		// Scope The execution scope of the vulnerable dependency.
+		Scope string `json:"scope,omitempty"`
 	} `json:"dependency"`
 
 	// HTMLURL The GitHub URL of the alert resource.

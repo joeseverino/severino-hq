@@ -329,13 +329,14 @@ class ReleaseTests(TestCase):
         kept = release_snapshots.readings_of(*ReleaseSnapshot.objects.values_list("commit", flat=True)).values()
         read = next(each for each in kept if each.rehearsed and each.read_live)
         unread = replace(read, read_live=False)
-        for case, taken, earlier, said in (
-            ("all of it", read, read, "No new failures"),
-            ("this release's production unread", unread, read, "Production not compared"),
-            ("the one before's", read, unread, "Production not compared"),
+        for case, taken, earlier, runs, said in (
+            ("all of it", read, read, True, "No new failures"),
+            ("this release's production still to be read", unread, read, True, ""),
+            ("this release's production never read", unread, read, False, "Production not compared"),
+            ("the one before's", read, unread, True, "Production not compared"),
         ):
             with self.subTest(case):
-                self.assertEqual(release_verdicts.verdict(True, taken, "b" * 40, earlier).said, said)
+                self.assertEqual(release_verdicts.verdict(True, taken, "b" * 40, earlier, runs=runs).said, said)
 
     def test_a_change_is_the_difference_of_the_figures_as_written(self):
         mb = 1_048_576

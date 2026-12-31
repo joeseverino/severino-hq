@@ -52,8 +52,8 @@ from .contracts import (
     ConnectionLink,
     ConnectionSpec,
 )
+from .guides import GUIDE, documentation
 from .lifecycle import WORKING, connection_standing, connection_uses, last_seen, probed
-from .setup import GUIDE, documentation
 lazy from .. import derived_reads
 lazy from ..answers.path import HopRow
 lazy from ..answers.reading import ReadingItem, ReadingRow, RecordItem, RecordQuery

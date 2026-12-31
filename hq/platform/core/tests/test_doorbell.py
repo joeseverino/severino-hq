@@ -18,9 +18,9 @@ from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.inventory_testing import whole_sweep
 from hq.platform.application.security import cli_principal
 from hq.platform.core import ahead
+from hq.platform.core.answering import ANSWERING
 from hq.platform.core.duties import Duty
 from hq.platform.core.testing import declare
-from hq.platform.core.unix_server import ANSWERING
 
 # A bound on a wait for the other thread, never a pause: a ring that is coming
 # arrives long before it.

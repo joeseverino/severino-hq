@@ -937,7 +937,7 @@ def _recorded(since: datetime, until: datetime) -> list[Moment]:
     docs = Q(object_type=audited_labels()[DocumentationRecord])
     events = changes(since, until).exclude(docs).select_related("user").order_by("-created_at")[:500]
     return [
-        Moment(event.created_at, "Reading", message_of(event))
+        Moment(event.created_at, "Reading", f"{called(event)}: {message_of(event)}")
         if event.source == OUTSIDE_HQ
         else Moment(
             event.created_at,

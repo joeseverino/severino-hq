@@ -50,8 +50,8 @@ from .web_addresses import web_url
 lazy from .automation_heads import setup_of
 lazy from .automation_verdict import changes_its_machines
 lazy from .change_flow import takes_back
+lazy from .connections.guides import docs_url
 lazy from .connections.rows import connection_rows
-lazy from .connections.setup import docs_url
 lazy from .dependency_updates import owners
 lazy from .derived_inputs import sites_answered
 lazy from .facts import last_held, records_of, snapshots_of

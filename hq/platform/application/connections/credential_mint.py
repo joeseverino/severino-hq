@@ -32,8 +32,8 @@ from ..switched_on import EVERY
 from ..ui import ended
 lazy from ..facts import records_for_connection, snapshots_of
 lazy from .credential_sight import sight_by_connection
+lazy from .guides import CONNECTION_REF, MANAGES_FIELD, connect_command
 lazy from .rows import BOOTSTRAP, ITEM_ID, connection_rows, from_vault, store_references
-lazy from .setup import CONNECTION_REF, MANAGES_FIELD, connect_command
 
 # How far ahead of expiry a credential is replaced.
 RENEWAL_WINDOW = timedelta(days=30)

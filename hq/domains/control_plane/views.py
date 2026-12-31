@@ -28,13 +28,13 @@ from hq.platform.application.labels import Listed, field_label
 from hq.platform.application.machines import Serving, served_by, supervision
 from hq.platform.application.moments import moment
 from hq.platform.application.outward_links import site_press
-from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select
+from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select, Steps
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import Refused
 from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
-from hq.platform.application.record_ways import WayHere, way_here
+from hq.platform.application.record_ways import way_here
 from hq.platform.application.references import Kind
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import refusal_response
@@ -90,6 +90,7 @@ if TYPE_CHECKING:
     from hq.platform.application.answers.managed import ManagedResourceListed
     from hq.platform.application.command_routes import Runs
     from hq.platform.application.page_body import Body
+    from hq.platform.application.sequence_steps import Sequence as Way
     from hq.platform.application.topology_model import RelationGroup
 
 
@@ -451,12 +452,6 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
     )
 
 
-def _waits(way: WayHere) -> tuple[Fact, ...]:
-    """When the step a record's way waits at settles by itself, as a fact of the record."""
-
-    return (Fact(way.waits.title, way.waits.words or way.waits.standing.label),) if way.waits else ()
-
-
 class InfrastructureDetailView(RecordPageMixin, TemplateView):
     resource = RECORDS
     visits = "resource"
@@ -527,24 +522,33 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             else None,
         )
 
-    def _certificate_facts(self, way) -> tuple[Fact, ...]:
-        """When it expires is its way's row while that is listed; when HQ
-        renews it, the day its renewal's window opens, is said while that is to come."""
+    def _certificate_facts(self) -> tuple[Fact, ...]:
+        """What it is. Its steps say who issued it, when, and when it renews; one HQ does not manage has none."""
 
-        name, held = self.record["certificate"]["certificate_name"], served(self.row)
-        expires = certificate_expires(self.row)
+        name = self.record["certificate"]["certificate_name"]
         return (
             Fact("Name", Quoted(name) if name != self.get_page_title() else None),
-            Fact("Issuer", Quoted(held.issuer) if held else "Not read yet"),
-            Fact("Issued", Cell(moment=moment(held.not_before), form="day") if held and held.not_before else None),
-            Fact("Expiry", None if way.listed else expiry_phrase(expires) if expires else "Not read yet"),
-            Fact("Renews", Cell(moment=way.waits.until, form="day") if way.waits else None),
+            *(() if self.way else self._issued()),
             Fact("Names", codes(self.record["certificate"]["domains"])),
             Fact("Not served", codes(self.record["unused_names"])),
         )
 
+    def _issued(self) -> tuple[Fact, ...]:
+        held, expires = served(self.row), certificate_expires(self.row)
+        return (
+            Fact("Issuer", Quoted(held.issuer) if held else "Not read yet"),
+            Fact("Issued", Cell(moment=moment(held.not_before), form="day") if held and held.not_before else None),
+            Fact("Expiry", expiry_phrase(expires) if expires else "Not read yet"),
+        )
+
     @cached_property
-    def way(self) -> WayHere:
+    def way(self) -> Way | None:
+        """The record's own way, whose steps its page draws."""
+
+        return of_record(self.record["kind"], self.record["key"])
+
+    @override
+    def problems(self):
         """Its ways (the record's own, a running container's update) and what
         moves it or asks to, said once, as their rows."""
 
@@ -553,14 +557,10 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         return way_here(
             self.request.path,
             web_principal(self.request.user),
-            (of_record(self.record["kind"], key), state.flow if state is not None else None),
+            (self.way, state.flow if state is not None else None),
             problems=container.problems["page"] if container and container.problems else None,
             moving=(*(container.moving if container else ()), *moving(Kind.RESOURCE.of(key))),
         )
-
-    @override
-    def problems(self):
-        return self.way.problems
 
     @override
     def status(self):
@@ -605,7 +605,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
 
     @override
     def body(self):
-        """What stands in its way, what it is, then what uses it, where it is
+        """What stands in its way and the way itself, what it is, then what uses it, where it is
         saved and how it relates, then its raw data and its history."""
 
         record = self.record
@@ -616,10 +616,15 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # The readings joined to it are raw data beside its own, in one fold.
         related_here = replace(found.without(installs, said=own), readouts=())
         config, reading = _json(record["spec"]), _json(record["status"])
+        label, steps = kind_label(record["kind"]), (Steps(self.way),) if self.way else ()
+        about = (self._certificate_facts(),) if record["certificate"] else self._says()
+        # The card says what the record is, or what is in it where the page's title says that.
+        heading = "Steps" if steps and label == self.get_page_title() else label
         return (
             Problems(),
             *(self.container.sections(self.home, self.region("upgrade")) if self.container else ()),
-            *(self._certificate(found.group(installs)) if record["certificate"] else (self._says(),)),
+            Section(heading, (*steps, *about)),
+            self._installed(found.group(installs)) if record["certificate"] else None,
             self._saved_to(),
             *relations(related_here),
             *related(*referenced_by(record["kind"], record["key"], principal=web_principal(self.request.user))),
@@ -631,17 +636,18 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             self.region("history"),
         )
 
-    def _says(self) -> Section | None:
-        """What a record says of itself, from its provider, under its kind
-        unless the page is titled by it. A running container's Upgrade and Runtime say all of it."""
+    def _says(self) -> tuple[Body, ...]:
+        """What a record says of itself, from its provider. A running container's Upgrade and Runtime say all of it."""
 
         record, container, kind = self.record, self.container, self.record["kind"]
         if container and container.item:
-            return None
+            return ()
         # A DNS record answers with an address; a proxy sends requests on.
         phrase = "Points to" if PROVIDERS[kind].answers else "Forwards to"
         # A container declares identity and nothing else, so its facts are the sweep's.
-        readout = () if container else readout_rows(self.row)
+        steps = self.way.steps if self.way else ()
+        drawn = {each.title for step in steps for each in (step, *step.parts)}
+        readout = () if container else tuple(row for row in readout_rows(self.row) if row.label not in drawn)
         origin, provider = record.get("origin_machine"), record.get("provider_machine")
         on = {phrase: entity_link("machine", origin["name"])} if origin else {}
         # The readout row that says where it sends traffic names the machine there.
@@ -649,8 +655,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # Relationships names the service it is for where it holds that relation.
         served_there = self.relationships.group(RELATIONS["served_through"].inverse) is not None
         services = () if served_there else (entity_link("service", each["hostname"]) for each in record["services"])
-        said: tuple[Body, ...] = (
-            _waits(self.way),
+        return (
             # The machine its provider runs on, never the one it is on.
             _line("Managed on", entity_link("machine", provider["name"]) if provider else None),
             *(_line(where, machine) for where, machine in apart.items()),
@@ -658,12 +663,10 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             declared_facts(container) if container else (),
             *record_says(self.row, self.get_page_title(), readout, self.relationships, on),
         )
-        return Section(kind_label(kind), said)
 
-    def _certificate(self, places: RelationGroup | None) -> tuple[Section, ...]:
-        """What the certificate is, then where it is installed: each place and the names
-        checked there, why it is nowhere, the places whose Caddy is not running and those the
-        last check could not read."""
+    def _installed(self, places: RelationGroup | None) -> Section:
+        """Where the certificate is installed: each place and the names checked there, why it is
+        nowhere, the places whose Caddy is not running and those the last check could not read."""
 
         checked = {
             entity_link("connection", ref).url: names for ref, names in (self.record.get("checked") or {}).items()
@@ -683,16 +686,12 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             if error
             else Cell("" if missed or waiting else "Not installed anywhere yet.")
         )
-        return (
-            # Its heading tells it from the places beside it, so it is no page's title said again.
-            Section("Certificate", (self._certificate_facts(self.way),)),
-            Section(
-                "Installed on",
-                (
-                    installed if installed.things else said,
-                    Section("Not serving yet", tuple(Fact(name, "Caddy is not running") for name in waiting)),
-                    Section("Not checked", missed),
-                ),
+        return Section(
+            "Installed on",
+            (
+                installed if installed.things else said,
+                Section("Not serving yet", tuple(Fact(name, "Caddy is not running") for name in waiting)),
+                Section("Not checked", missed),
             ),
         )
 

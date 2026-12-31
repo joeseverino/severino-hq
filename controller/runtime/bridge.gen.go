@@ -3148,6 +3148,7 @@ type DependabotAlert struct {
 	ManifestPath        string  `json:"manifest_path"`
 	Number              int     `json:"number"`
 	Package             string  `json:"package"`
+	Scope               string  `json:"scope"`
 	Severity            string  `json:"severity"`
 	URL                 string  `json:"url"`
 }

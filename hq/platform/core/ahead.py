@@ -44,8 +44,8 @@ from hq.platform.core import live, page_costs, revisions
 from hq.platform.core.duties import Duty
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.wal_watch import Watch
+lazy from hq.platform.core.answering import ANSWERING
 lazy from hq.platform.core.models import Revision
-lazy from hq.platform.core.unix_server import ANSWERING
 
 logger = logging.getLogger("severino.ahead")
 

@@ -14,13 +14,14 @@ import os
 import socket
 import stat
 import threading
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, override
 
 import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
+from hq.platform.core.answering import ANSWERING
 from hq_bridge.protocol import peer_uid
 
 logger = logging.getLogger("severino.unix_server")
@@ -34,31 +35,6 @@ CONCURRENT_CALLS = 32
 
 class SocketRefused(RuntimeError):
     """The socket's path cannot be served safely."""
-
-
-class Answering:
-    """The one moment this process begins to answer for HQ: at once, or, handed HQ's port by its
-    host, once it holds it, so one that fails before then has taken no work. What ``serving`` serves is at its path from then on."""
-
-    def __init__(self) -> None:
-        self._waiting: list[Callable[[], None]] | None = None
-
-    def wait(self) -> None:
-        self._waiting = []
-
-    def then(self, publish: Callable[[], None]) -> None:
-        if self._waiting is None:
-            publish()
-        else:
-            self._waiting.append(publish)
-
-    def begin(self) -> None:
-        waiting, self._waiting = self._waiting or [], None
-        for publish in waiting:
-            publish()
-
-
-ANSWERING = Answering()
 
 
 def private_listener(path: str, *, backlog: int = 64, mode: int = SOCKET_MODE) -> tuple[socket.socket, tuple[int, int]]:

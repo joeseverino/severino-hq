@@ -57,11 +57,11 @@ from .credential_sight import (
     read_through,
     sight_by_connection,
 )
+from .guides import ProviderSetup, setups
 from .lifecycle import Lifecycle
 from .reach import ConnectionReach, connection_reach
 from .rows import offered_rows
 from .security import CredentialChecks, credential_checks
-from .setup import ProviderSetup, setups
 lazy from .. import domains
 lazy from ..relationships import links_held
 lazy from .answers import (

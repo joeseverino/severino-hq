@@ -30,8 +30,8 @@ from .derived_inputs import removals_pending
 from .inventory import record_identity
 from .projection import projected
 from .security import Principal, is_interactive
+lazy from .connections.guides import docs_url
 lazy from .connections.rows import offered_rows
-lazy from .connections.setup import docs_url
 lazy from .hq_self import hq_hostnames, sign_in_hostname
 lazy from .infrastructure import AUTHORED_KINDS
 lazy from .machines import supervision

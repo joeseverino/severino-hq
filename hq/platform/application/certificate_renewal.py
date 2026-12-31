@@ -118,8 +118,12 @@ def _renewal(certificate: Certificate) -> Read | None:
     # well, which moves the window on, or until too little time is left.
     newest = certificate.asked
     asked = newest[1] if newest and newest[0].created_at >= certificate.opens else None
+    if asked is not None and asked.state == FAILED and not serious:
+        # How long is left matters most once a renewal failed.
+        left = capfirst(expiry_words(certificate.expires))
+        return Read(replace(asked, note=str(dotted(left, asked.note))), yours=True)
     if asked is not None and asked.state != DONE and not serious:
-        return Read(asked, yours=asked.state == FAILED)
+        return Read(asked)
     stands = asked if asked is not None and asked.state != DONE else Standing()
     # Until its window opens it waits for it, and the person cannot ask for it.
     word = "Not run" if serious else "Due"
