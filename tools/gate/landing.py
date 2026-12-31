@@ -1,13 +1,20 @@
 """The branch a host tree lands on, the one answer fast's base and the
-composed extension set both read. Stdlib only: a pick of the extension set,
-which every composing step asks first, loads none of HQ."""
+composed extension set both read, and where HEAD left it and the one a release
+is cut from: the commits a gate reads a change against. Stdlib only: a pick of
+the extension set, which every composing step asks first, loads none of HQ."""
 
 from __future__ import annotations
 
 import subprocess
+import sys
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# The branches a release is cut from, the first that exists read.
+RELEASED = ("origin/main", "main")
 
 
 @dataclass(frozen=True)
@@ -59,3 +66,39 @@ def landing(root: Path, among: Collection[str] = ()) -> Landing | None:
         return None
     ((name, upstream),) = nearest
     return Landing(_pushed_as(upstream), f"refs/heads/{name}")
+
+
+def merge_base(base: str | None) -> str:
+    """The merge base with the named base, or else with the branch HEAD lands
+    on, or else with the first default that exists.
+
+    A base that was asked for and does not resolve fails: falling back would
+    quietly test a different change.
+    """
+
+    lands = landing(ROOT)
+    for candidate in (base,) if base else (*([lands.ref] if lands else []), *RELEASED):
+        if found := git(ROOT, "merge-base", "HEAD", candidate):
+            return found
+    sys.exit(f"{base} has no merge base with HEAD; pass a ref that exists" if base else "no base found; pass one")
+
+
+def answered(*args: str, root: Path = ROOT) -> list[str]:
+    """What a git command prints, or nothing where git refuses (no upstream, no history in common)."""
+
+    return (git(root, *args) or "").splitlines()
+
+
+def released_fork(root: Path = ROOT) -> tuple[str, str] | None:
+    """The default branch and the commit of it HEAD left, or None where no default branch exists.
+    A pull request squashes to one commit there, so what a release adds is read against this one."""
+
+    for ref in RELEASED:
+        if fork := git(root, "merge-base", "HEAD", ref):
+            return ref, fork
+    return None
+
+
+if __name__ == "__main__":
+    # Where HEAD left the released branch, for a task's own default base.
+    print((released_fork() or sys.exit(f"no {' or '.join(RELEASED)} here"))[1])

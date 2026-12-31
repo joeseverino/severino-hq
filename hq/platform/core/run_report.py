@@ -40,11 +40,13 @@ PROFILE_FRAMES = 25
 
 @dataclass(frozen=True)
 class FailedTest:
-    """A test that failed or errored: its id, the exception's first line, and the traceback the run printed."""
+    """A test that failed or errored: its id, the exception's first line, the traceback the run printed, and
+    the mise task that ran it."""
 
     test: str
     exception: str
     traceback: str
+    task: str
 
 
 class FailureRecord(unittest.TestResult):
@@ -67,19 +69,20 @@ class FailureRecord(unittest.TestResult):
 
     def addUnexpectedSuccess(self, test):
         super().addUnexpectedSuccess(test)
-        _failed(self, FailedTest(test.id(), "unexpected success", ""))
+        _failed(self, test, "unexpected success", "")
 
     def _record(self, test, err, printed) -> None:
         # A worker's exception sent as text reads as the exception it stands in for.
         said = str(err[1]) if isinstance(err[1], SentException) else traceback.format_exception_only(err[0], err[1])
         exception = "".join(said).partition("\n")[0]
         # unittest has just added the traceback it prints, as this test's last entry.
-        _failed(self, FailedTest(test.id(), exception, printed[-1][1]))
+        _failed(self, test, exception, printed[-1][1])
 
 
-def _failed(result: unittest.TestResult, failed: FailedTest) -> None:
+def _failed(result: unittest.TestResult, test: unittest.TestCase, exception: str, printed: str) -> None:
     """Keep a failed test for ``write_failures``, by its first failure."""
 
+    failed = FailedTest(test.id(), exception, printed, os.environ.get("MISE_TASK_NAME", ""))
     vars(result).setdefault("failed", {}).setdefault(failed.test, failed)
 
 
@@ -195,7 +198,7 @@ class Findings(unittest.TextTestResult):
             # test's exception and reads the output buffered while it ran.
             defect = Defect(verdict)
             self.failures.append((defect, str(verdict)))
-            _failed(self, FailedTest(defect.id(), verdict.head(), str(verdict)))
+            _failed(self, defect, verdict.head(), str(verdict))
 
 
 class CompositionTextResult(

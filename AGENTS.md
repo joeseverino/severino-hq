@@ -304,12 +304,11 @@ differently from the base, with both shots: a change to what a page shows is
 done once each one listed is read and none got worse
 ([Looking at a page](docs/Development.md#looking-at-a-page)).
 
-That branch is ready when `mise run check --release` exits 0, or
-`mise run check --release --remote` for a pushed commit: every CI gate (the
-pull request's composition among them, read with `--remote`) and read-only
-checks of the deploy host (`hq-host check`, [Deployment](docs/Deployment.md)). `--skip-host`
-exits 2, never 0, and so does a host whose release nothing verified; the check
-says how to verify it.
+That branch is ready when `mise run check:release` exits 0 on its pushed
+commit: every check GitHub ran on the pull request (its composition among
+them), the day's advisories, and read-only checks of the deploy host
+(`hq-host check`, [Deployment](docs/Deployment.md)). It exits 3, never 0, for a
+host whose release nothing verified; the check says how to verify it.
 
 - Each promise the change makes is held where [Tests](#tests) says: what it
   accepts, what it refuses, and the class of the defect it fixes.

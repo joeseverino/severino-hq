@@ -11,7 +11,7 @@ from unittest import mock
 from django.test import SimpleTestCase, tag
 
 from tests.mise_tasks import mise_tasks, runs
-from tools.gate import fast, forks, verdict
+from tools.gate import fast, landing, verdict
 from tools.gate.tests.base import fixture_git
 from tools.gate.tree import working_tree
 from tools.gate.verdict import TREE_LINE, Step
@@ -37,7 +37,7 @@ class FastTests(SimpleTestCase):
         self.git("init", "--quiet")
         self.git("add", "--all")
         self.git("commit", "--quiet", "-m", "base")
-        self.enterContext(mock.patch.object(forks, "ROOT", root))
+        self.enterContext(mock.patch.object(landing, "ROOT", root))
         return root
 
     def test_a_change_runs_the_tests_it_edits_and_the_one_named_for_each_module(self):
@@ -71,9 +71,9 @@ class FastTests(SimpleTestCase):
             mock.patch.object(verdict, "VERDICTS", verdicts),
             mock.patch.object(fast, "quick_tasks", return_value=listed),
             mock.patch.object(fast, "selected_tasks", return_value=tuple(listed)),
-            mock.patch.object(forks, "merge_base", return_value=base),
+            mock.patch.object(landing, "merge_base", return_value=base),
             mock.patch.object(fast.subprocess, "run", side_effect=mise),
-            mock.patch.object(fast, "run", side_effect=lambda label, _command: Step(label)),
+            mock.patch.object(verdict.Gate, "run", side_effect=lambda label, _command: Step(label)),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             status = fast.main(mock.Mock(text=mock.Mock(return_value="")))

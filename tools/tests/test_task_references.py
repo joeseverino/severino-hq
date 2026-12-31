@@ -4,12 +4,12 @@ word and gets the gate CI ran."""
 
 import fnmatch
 import re
+from pathlib import Path
 
 from django.test import SimpleTestCase, tag
 
 from hq.platform.application.tests.test_pipeline import jobs, load, step_tasks, steps, workflow, workflows
 from tests.mise_tasks import mise_tasks
-from tools.gate.check import GATES
 from tools.source_scans import tracked_texts
 
 # `mise run`, or `mise -C <dir> run`, then its own options and a task, to the
@@ -94,7 +94,7 @@ SECOND_JOBS = {
     "orders": "test",
 }
 # The tasks CI's gate jobs are named for: the gates `mise run check` runs.
-GATE_JOBS = set(tasks_named(GATES[2:]))
+GATE_JOBS = set(named_tasks(Path("mise-tasks/check/_default").read_text(encoding="utf-8")))
 
 
 @tag("source")

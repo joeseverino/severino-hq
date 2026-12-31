@@ -46,16 +46,9 @@ the code before the fix, so a fix's test is proven with `--at <fix>^`.
 shell suite's path is run.
 
 The closing line names each support file laid over that replaced the ref's
-own copy. A run that replaced the code its test holds has tested this tree's
-code, so a Python or Go pass with such a file runs once more with each one
-kept at the ref. That second run's outcome is the verdict.
-
-A kept file the tests import a name from that its copy at the ref lacks is a
-fixture the new test needs, never the fix, so it is laid over again for a
-further run, and the line names it. When a run still does not import or
-build, the kept files hold a fixture nothing names, which proves nothing:
-`--keep` only what holds the fix. A shell suite's support is the fakes it
-reads, so its pass runs once.
+own copy. A pass with one may have tested this tree's code: run it again with
+`--keep <path>`, which keeps the ref's. `--keep` only what holds the fix, since
+a fixture the new test needs fails there for a reason the fix never touched.
 
 ### Audits
 
@@ -284,7 +277,7 @@ python3 -m tools.pipeline.legs origin/main HEAD
 ```
 
 Open a pull request as a draft at the branch's first push, and read its runs
-with `mise run check --remote`. A draft runs everything a ready one does, so it
+with `gh pr checks --watch --fail-fast`. A draft runs everything a ready one does, so it
 finds what only the composed image or the host playbook shows, and once the
 work is done its last run is the proof the merge promotes
 ([Checked once](Deployment.md#checked-once)). No push but `main`'s runs CI
@@ -306,27 +299,19 @@ failure to name every gate that failed.
 `fast`, `check`, `lint`, `test`, `browser`, the composed suite and an
 extension's check (`tools/pipeline/check-plugin.sh`) end on a verdict line
 (`tools/gate/verdict.py`). It names each failed task and test and the one
-command that reruns just those. The tasks, their times and each failed task's
-last lines are mise's own: the report of each run of mise a step starts
-(`mise run --report-file`) and the output mise logs of each task
-(`mise tasks log`), so a task is named as the run a step started names it.
+command that reruns just those. How long each task took is
+`mise tasks history`, and what one that passed printed `mise tasks log <task>`.
 
-The whole verdict is kept in `var/gate/<name>.txt` beside the run before it,
-with each failed test's exception and traceback, each failed task's last
-lines, and under the step times what each run said it spent (the test
-runner's slowest classes), so where a gate's
-time went is read from the file. All the run printed is in
-`var/gate/<name>.log` (`HQ_GATE_VERDICTS` names another folder, as a gate
-tool's test does for every process it starts). A gate's first line names both files, since the head of a long
-output is the part a reader shown only an excerpt of it always sees.
+The whole verdict is kept in `var/gate/<name>.txt`, with each failed test's
+exception and traceback and each failed task's last lines, and all the run
+printed in `var/gate/<name>.log` (`HQ_GATE_VERDICTS` names another folder). A
+gate's first line names both files.
 
-What a gate prints is short enough to read whole. Its commands' output goes
-to the log; the screen gets the gate's own lines and, on a failure, each
-failed task's last lines and each failed test's traceback from its last frame
-in the test's own code, then the verdict line, which names the rerun. A
-terminal and a CI job (`CI` set), whose job log is the only one kept there,
-are shown all of it as it runs too; `HQ_GATE_OUTPUT=all` or `short` says
-which anywhere. Follow a run in progress with `tail -f` on its log.
+What a gate prints is short enough to read whole: on a failure, each failed
+task's last lines and each failed test's traceback from its last frame in the
+test's own code, then the verdict line, which names the rerun. A terminal and
+a CI job (`CI` set) are shown all of the run too. Follow one in progress with
+`tail -f` on its log.
 
 The file opens on `tree <hash>`, the tree a commit of the checkout's files
 would hold (staged or not, tracked or not, as both the repository's and the
@@ -428,10 +413,9 @@ settings both ways. The suite inside an image runs once, in the pull
 request's Composition job, on the composed image production runs: its release
 promotes that image ([Deployment](Deployment.md#checked-once)).
 
-`mise run check --release` then checks the deploy host, read-only, on the
-committed `HEAD`. Its
-verdict is kept apart, in `var/gate/check-release.txt`.
-`mise tasks info check` says what `--remote` and `--skip-host` do
+`mise run check:release` says whether the pushed `HEAD` may be released:
+GitHub's checks on its pull request, the day's advisories, and the deploy
+host, read-only. Its verdict is `var/gate/check-release.txt`
 ([Deployment](Deployment.md)).
 
 A test tagged `source` runs once, on the checkout, in `lint:source`
@@ -584,7 +568,7 @@ The same file holds this machine's other values, each written with
 
 | Value | What it is |
 | --- | --- |
-| `SEVERINO_HQ_DEPLOY_HOST` | the SSH destination `mise run check --release` checks read-only before a release |
+| `SEVERINO_HQ_DEPLOY_HOST` | the SSH destination `mise run check:release` checks read-only before a release |
 | `SEVERINO_FAILURE_LOG_IDENTITY` | the age identity that opens a failed run's sealed logs (`mise run failure-logs`): a password-manager reference read at use, or a file path |
 
 CI composes the commit the tree pins, whatever this machine composes. So an

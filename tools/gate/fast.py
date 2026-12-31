@@ -19,8 +19,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from tools.gate import forks
-from tools.gate.verdict import Gate, Step, run
+from tools.gate import landing
+from tools.gate.verdict import Gate, Step
 from tools.task import FAST_BASE, Usage, changed_paths, usage
 
 # The tag of the quick gates: each declares the files it reads as its sources,
@@ -53,7 +53,7 @@ FILE_USAGE = re.compile(r"^#USAGE (.*)$", re.MULTILINE)
 def declares(task: str, option: re.Pattern[str]) -> bool:
     """Whether the quick gate ``task`` declares ``option`` in its usage."""
 
-    listed = quick_tasks(forks.ROOT)[task]
+    listed = quick_tasks(landing.ROOT)[task]
     if listed.get("file"):
         said = "\n".join(FILE_USAGE.findall(Path(listed["file"]).read_text(encoding="utf-8")))
     else:
@@ -82,7 +82,7 @@ def fix(tasks: tuple[str, ...], paths: list[str]) -> list[str]:
         return []
     before = dirty()
     asked = ["mise", "run", "--continue-on-error", *words(fixing, paths, "--fix")[1:]]
-    subprocess.run(asked, cwd=forks.ROOT, check=False, capture_output=True)
+    subprocess.run(asked, cwd=landing.ROOT, check=False, capture_output=True)
     after = dirty()
     # A path in one alone was rewritten too: one the fix left as HEAD has it is no longer dirty.
     return sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
@@ -91,11 +91,11 @@ def fix(tasks: tuple[str, ...], paths: list[str]) -> list[str]:
 def dirty() -> dict[str, str]:
     """Each path where the checkout differs from HEAD, untracked ones included, by a digest of its bytes."""
 
-    present, _ = changed_paths("HEAD", forks.ROOT)
+    present, _ = changed_paths("HEAD", landing.ROOT)
     return {
-        path: hashlib.sha256((forks.ROOT / path).read_bytes()).hexdigest()
+        path: hashlib.sha256((landing.ROOT / path).read_bytes()).hexdigest()
         for path in present
-        if (forks.ROOT / path).is_file()
+        if (landing.ROOT / path).is_file()
     }
 
 
@@ -110,7 +110,7 @@ def selected_tasks(base: str) -> tuple[str, ...]:
 def mise_json(*args: str, root: Path | None = None) -> Any:
     """What a mise command prints as JSON, run in ``root`` or this checkout; its errors print as they come."""
 
-    run = subprocess.run(["mise", *args], cwd=root or forks.ROOT, check=True, stdout=subprocess.PIPE, text=True)
+    run = subprocess.run(["mise", *args], cwd=root or landing.ROOT, check=True, stdout=subprocess.PIPE, text=True)
     return json.loads(run.stdout)
 
 
@@ -122,7 +122,7 @@ def tests_of(changed: list[str]) -> list[str]:
         edited = path.name.startswith("test_") and "tests" in path.parent.parts
         test = path if edited else path.parent / "tests" / f"test_{path.name}"
         # A test outside a package (a fixture tree's) is no module Django loads.
-        if (forks.ROOT / test).is_file() and (forks.ROOT / test.parent / "__init__.py").is_file():
+        if (landing.ROOT / test).is_file() and (landing.ROOT / test.parent / "__init__.py").is_file():
             found.add(".".join(test.with_suffix("").parts))
     return sorted(found)
 
@@ -144,24 +144,24 @@ def judge(gate: Gate, steps: list[Step], fixed: list[str]) -> int:
 
 
 def main(asked: Usage) -> int:
-    gate = Gate("fast", forks.ROOT)
+    gate = Gate("fast", landing.ROOT)
     # The task's usage reads CHECK_BASE behind its own argument.
-    base = forks.merge_base(asked.text("base") or None)
-    changed, deleted = changed_paths(base, forks.ROOT)
+    base = landing.merge_base(asked.text("base") or None)
+    changed, deleted = changed_paths(base, landing.ROOT)
     tasks = selected_tasks(base)
     if fixed := fix(tasks, [*changed, *deleted]):
         print(f"[fast] the quick gates' fixes rewrote: {' '.join(fixed)}", flush=True)
         # The gate judges the tree they left, the one a commit of those files gives.
         gate.restart()
-        changed, deleted = changed_paths(base, forks.ROOT)
+        changed, deleted = changed_paths(base, landing.ROOT)
     labels = tests_of(changed)
     print(f"[fast] base {base[:9]}: {len(changed)} changed, {len(deleted)} deleted", flush=True)
     print(f"[fast] gates: {' '.join(tasks) or 'none'}", flush=True)
     print(f"[fast] tests: {' '.join(labels) or 'none is named for what changed'}", flush=True)
     steps = []
     if tasks or labels:
-        steps.append(run("gates and tests", command(tasks, [*changed, *deleted], labels, base)))
-    steps.append(run("patch integrity", ["git", "diff", "--check", base]))
+        steps.append(gate.run("gates and tests", command(tasks, [*changed, *deleted], labels, base)))
+    steps.append(gate.run("patch integrity", ["git", "diff", "--check", base]))
     return judge(gate, steps, fixed)
 
 

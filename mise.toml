@@ -6,7 +6,7 @@
 #                       since gates run at once and one's first install
 #                       rebuilds the shims another would start from
 #   mise run fast       the inner loop: only what the change touches
-#   mise run check      every gate CI runs; --release before a release
+#   mise run check      every gate CI runs; check:release before a release
 #   mise run <job>      one of CI's jobs: lint, test, browser, build, scan
 #   mise run <gate>     one gate a verdict names, e.g. `mise run lint:ruff`
 #   mise tasks          what an agent starts from; --hidden for every task
@@ -337,9 +337,9 @@ run = ". ./tools/lib/extension-set.sh && compose_extensions && exec uv run pytho
 
 # ------------------------------------------------------------- aggregates
 # A task that runs gates runs them under tools.gate.verdict, which ends its
-# output on the tasks and tests that failed and keeps that line, and how long
-# each task took, in var/gate/<name>.txt. Those with a body of more than one
-# line are files under mise-tasks/: check, test, browser and build.
+# output on the tasks and tests that failed and keeps that line in
+# var/gate/<name>.txt. Those with a body of more than one line are files under
+# mise-tasks/: check, test, browser and build.
 
 [tasks.fast]
 description = "Check what you changed, in about a minute"

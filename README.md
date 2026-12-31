@@ -185,8 +185,8 @@ mise run dev
 It ends on an `Open:` link, and each start opens the data the last one left;
 `--fresh` deletes it and begins anew.
 
-`mise tasks` lists every verb, each with when to reach for it. People and agents
-alike work to [`AGENTS.md`](AGENTS.md), the engineering contract.
+`mise tasks` lists every verb; a verb's `--help` says when to use it. People and
+agents work to [`AGENTS.md`](AGENTS.md), the engineering contract.
 
 ## Documentation
 

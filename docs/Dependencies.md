@@ -97,8 +97,8 @@ An advisory is published on its own day, so CI reads them daily on `main`
 one is found, and on a pull request only where its change moves a lock, a pin
 or what the audit is set by (`lint:audit`'s `sources`). GitHub's dependency
 review reads every pull request. `mise run lint` and `mise run check` run the
-audit, and `mise run check --release` does with `--remote` too, so a release
-reads the day's advisories.
+audit, and so does `mise run check:release`, so a release reads the day's
+advisories.
 
 Each queries its advisory service, so the gate fails offline.
 The image gates scan the built image with
