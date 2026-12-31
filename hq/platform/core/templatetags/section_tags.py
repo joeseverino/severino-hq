@@ -379,7 +379,7 @@ def _way_on(part: Confirm, context: Context) -> SafeString:
 
     does = _presses((part.press,), context, " ")
     back = _back(part.cancel, context) or part.cancel
-    return safe(does, button(context, "Cancel", back, look="ghost") if does else button(context, "Back", back))
+    return safe(does, button(context, "Cancel" if does else "Back", back))
 
 
 def _back(home: str, context: Context) -> str:
