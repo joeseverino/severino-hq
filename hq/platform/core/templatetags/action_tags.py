@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from urllib.parse import parse_qsl, urlsplit
 
 from django import template
+from django.http import HttpRequest
 from django.template import Context
 from django.template.loader import render_to_string
 from django.utils.safestring import SafeString, mark_safe
@@ -36,7 +37,7 @@ lazy from hq.platform.application.findings.told import Told
 lazy from hq.platform.application.page_parts import html_attributes
 lazy from hq.platform.application.pages import PageAction, offered_now, refused_once
 lazy from hq.platform.application.request.identity import signed_in
-lazy from hq.platform.application.security import web_principal
+lazy from hq.platform.application.security import as_opened, web_principal
 lazy from hq.platform.application.tables import DataTable
 lazy from hq.platform.application.ui import button_classes
 lazy from hq.platform.application.url_query import with_query
@@ -52,6 +53,13 @@ lazy from hq.platform.core.templatetags.write_tags import write_token
 register = template.Library()
 
 POST_FORM_ID = "hq-post"
+
+
+@register.filter
+def comes_back_to(request: HttpRequest) -> str:
+    """The address a press on the page returns to (``security.as_opened``)."""
+
+    return as_opened(request)
 
 
 @answers(register)
@@ -222,7 +230,7 @@ def _posting(
     request = _request(context)
     if request is None:
         raise ValueError(f"{offer.label} sends fields of its own, so it is drawn for a request.")
-    sent = {"next": request.get_full_path(), **dict(rest)}
+    sent = {"next": as_opened(request), **dict(rest)}
     return (
         format_html('<form method="post" action="{}" class="post-form">', offer.url)
         + write_token(context)
@@ -415,6 +423,8 @@ def button(
         if not offered_now(url):
             # A way to a page its reader may not open is no words to leave behind.
             return SafeString()
+        if (request := _request(context)) is not None:
+            url = as_opened(request, str(url))
         return format_html(
             "<a{}>{}</a>",
             html_attributes({"href": url, "data-modal-open": modal, "aria-expanded": _way(expanded)} | named),

@@ -1,10 +1,11 @@
 """A record's form writes through its capability, once per drawing of the form.
 
-Each form mixin in ``writes``, and each command's own page, keeps five promises, held here once over a site
+Each form mixin in ``writes``, and each command's own page, keeps six promises, held here once over a site
 of every mixin: the same post again acts once and is answered as the first
 was, the same key on another request is refused and the form drawn again with
 a fresh key, a refused write leaves its key free, a person without the grant
-is refused on the form, and a post without a key is refused.
+is refused on the form, a post without a key is refused, and the form goes
+back to the page that opened it.
 """
 
 from collections.abc import Callable, Iterator
@@ -31,7 +32,7 @@ from hq.domains.calendars.views import EntryCreateView
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application import capabilities
-from hq.platform.application.markup_testing import with_class
+from hq.platform.application.markup_testing import links, with_class, within
 from hq.platform.core import writes
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator, thrown_away
@@ -349,9 +350,31 @@ class FormWriteOnceTests(SignedIn):
                 self.assertRedrawnRefusing(site, refused, 400)
                 self.assertEqual(site.rows(), before)
 
+    def test_a_form_goes_back_to_the_page_that_opened_it(self):
+        """On Cancel, after a refusal too, and once saved."""
+
+        opener = f"{reverse('search')}?q=cable"
+        for kind in SITES:
+            with self.at(kind) as site:
+                if not isinstance(site.at, str):
+                    continue
+
+                def drawn(page, form=site.form) -> tuple[list[str], list[str]]:
+                    sent = [each.attrs["value"] for each in within(page, *form) if each.attrs.get("name") == "next"]
+                    return [href for words, href in links(page) if words == "Cancel"], sent
+
+                cancel, (sent,) = drawn(self.client.get(site.at, headers={"referer": f"http://testserver{opener}"}))
+                data = {**site.data, "next": sent}
+                refused = self.post(site.at, data)
+                saved = self.post(site.at, form_keyed(data))
+
+                self.assertEqual(cancel, [opener])
+                self.assertEqual(drawn(refused), (cancel, [sent]))
+                self.assertRedirects(saved, opener, fetch_redirect_response=False)
+
 
 class FormWriteTests(SignedIn):
-    """What one mixin does beyond the five promises."""
+    """What one mixin does beyond the six promises."""
 
     def test_reload_is_handed_the_answer_and_its_own_call_replays_on_a_resend(self):
         """A view's ``reload`` reads past the identity, and may run a capability

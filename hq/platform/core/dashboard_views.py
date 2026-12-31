@@ -94,7 +94,7 @@ class DashboardLinkChoiceView(PageMixin, CapabilityCommandMixin, FormView):
         return {**super().payload(form), "kind": DASHBOARD_LINK}
 
     @override
-    def get_success_url(self) -> str:
+    def home(self) -> str:
         return reverse("dashboard") + "#links"
 
     @override

@@ -58,7 +58,7 @@ from hq.platform.application.resource_operations import (
 )
 from hq.platform.application.resource_refusals import RECORDS
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.security import opened_from, web_principal
 from hq.platform.application.service_context import change_table, operation_history
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, codes, links, quiet
 from hq.platform.application.tone import Tone
@@ -148,8 +148,8 @@ def _spec_rows(
     return {"primary": tuple(primary), "advanced": tuple(advanced)}
 
 
-def record_verbs(row: ManagedResource, here: str) -> Iterator[PageAction | None]:
-    """Each verb of a record its page offers, coming back to ``here``."""
+def record_verbs(row: ManagedResource) -> Iterator[PageAction | None]:
+    """Each verb of a record its page offers."""
 
     # A press a step of the record's way takes is that way's, drawn in its card alone.
     way = record_way(row.kind)
@@ -158,7 +158,6 @@ def record_verbs(row: ManagedResource, here: str) -> Iterator[PageAction | None]
             yield verb_action(
                 verb,
                 row.key,
-                origin=here,
                 # What a stopped one is waiting for leads its page.
                 primary=verb in ("renew", "start"),
                 # Applying a record that only reports on itself reads it again.
@@ -209,8 +208,6 @@ def records_section(
     name it is for: how it stands, what may be done to it, what it is and what
     was done to it. The choice one changed outside HQ leaves is its finding's."""
 
-    here = request.get_full_path()
-
     def drawn(row: ManagedResource, alias: str) -> Section:
         found = record_status(row)
         drifted, settled = found.state == "drifted", found.state in ("drifted", "working")
@@ -224,8 +221,8 @@ def records_section(
                 others,
                 raw_data(_json(shown_spec(row.kind, row.spec)), _json(row.status)),
             ),
-            presses=(offered.edit(row.key, next=here), offered.remove(row.key)),
-            menu=(*(() if settled else filter(None, record_verbs(row, here))), *record_copies(row.key)),
+            presses=(offered.edit(row.key), offered.remove(row.key)),
+            menu=(*(() if settled else filter(None, record_verbs(row))), *record_copies(row.key)),
         )
 
     # What is under way is the page's own row.
@@ -359,12 +356,16 @@ class ResourceRemoveView(_ResourcePress, CommandPress):
         return (Confirm(said, press, back, asks=_removal_reason(variant)),)
 
     def went_to(self, answer):
-        # Its confirmation is where it was pressed: it goes to the record, or
-        # to the list once the record is forgotten.
-        return reverse("control_plane:list") if "forgotten" in answer else self.refused_to()
+        if "forgotten" not in answer:
+            return self.get_success_url()
+        # Read before the removal; a resend finds no record, so its pages are not known.
+        held, listed = vars(self).get("resource"), reverse("control_plane:list")
+        if held is None:
+            return listed
+        return opened_from(self.request, listed, gone=(self.home(), held.get_absolute_url())) or listed
 
-    def refused_to(self):
-        return page_url(Kind.RESOURCE, self.kwargs["key"])
+    def target(self):
+        return self.resource.key
 
 
 class InfrastructureListView(RecordListMixin, TemplateView):
@@ -516,9 +517,9 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             PageAction(label, console, primary=not drifted) if console else None,
             # Keeping a change made outside HQ loses nothing, so it leads.
             PageAction.of(keep, primary=True) if drifted else None,
-            *record_verbs(row, here),
+            *record_verbs(row),
             *(map(PageAction.of, app_presses(container.running)) if container else ()),
-            offered.edit(row.key, next=here),
+            offered.edit(row.key),
             offered.remove(row.key),
             *record_copies(row.key),
             PageAction("Download PEM", reverse("control_plane:certificate_download", args=[row.key]), keeps=True)
@@ -769,14 +770,12 @@ def is_destructive(verb: OperationRequest.Action) -> bool:
 
 
 def verb_action(
-    verb: OperationRequest.Action, key: str, *, origin: str, primary: bool = False, variant: str = ""
+    verb: OperationRequest.Action, key: str, *, primary: bool = False, variant: str = ""
 ) -> PageAction | None:
     """One of a resource's verbs as a head control. A destructive one opens
-    its confirmation, named, which comes back to ``origin``; the rest post at
-    once."""
+    its confirmation, named; the rest post at once."""
 
-    back = {"next": origin} if is_destructive(verb) else {}
-    return PageAction.of(Press(ACTION_CAPABILITY[verb], key, back, variant=variant), primary=primary)
+    return PageAction.of(Press(ACTION_CAPABILITY[verb], key, variant=variant), primary=primary)
 
 
 class OperationView(AskMixin, _ResourcePress, TemplateView):
@@ -828,8 +827,7 @@ class OperationView(AskMixin, _ResourcePress, TemplateView):
         """A destructive verb's confirmation, naming what stops."""
 
         press = PageAction.of(Press(self.capability, self.resource.key, self.request.GET.dict(), confirms=True))
-        back = safe_next(self.request, fallback=self.resource.get_absolute_url())
-        return (Confirm(tuple(_stopped(self.resource)), press, back),)
+        return (Confirm(tuple(_stopped(self.resource)), press, self.resource.get_absolute_url()),)
 
 
 def _stopped(resource: ManagedResource) -> Iterator[Body]:

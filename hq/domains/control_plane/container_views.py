@@ -111,7 +111,7 @@ class WatchedContainer:
         """Where the operator names what its image is built from, when the image does not say."""
 
         key = self.resource.key
-        return offered_changes([self.resource])[key].edit(key, next=self.request.get_full_path())
+        return offered_changes([self.resource])[key].edit(key)
 
     @cached_property
     def moving(self) -> tuple[str, ...]:

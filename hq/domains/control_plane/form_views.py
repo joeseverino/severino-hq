@@ -64,4 +64,4 @@ class RepositoryFormView(ChangeForm):
         if self.of.undrawn:
             return (Notice("Not possible", self.of.undrawn),)
         note = "HQ opens a pull request and merges it once its checks pass. No server changes before Apply."
-        return (Form(self.form, self.of.name, cancel=self.cancel, note=note),)
+        return (Form(self.form, self.of.name, cancel=self.home(), note=note),)

@@ -56,7 +56,7 @@ from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.resource_operations import OperationAsked
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.security import as_opened, opened_from, web_principal
 from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.web_writes import posted_answer, said, scripted
 from hq.platform.core.writes import CapabilityCommandMixin
@@ -347,8 +347,7 @@ class CommandView(CapabilityCommandMixin, PageMixin, FormView):
             Form(
                 form,
                 form.verb,
-                # Cancel goes back where it was opened from, else to the trail's end.
-                cancel=safe_next(self.request, fallback=self.get_page_trail()[-1][1]),
+                cancel=self.get_page_trail()[-1][1],
                 fields="core/_command_fields.html",
                 hook="data-command-form" + (" data-command-hydrate-target" if self.spec.target_initial_fields else ""),
                 submit=self.submit,
@@ -401,7 +400,7 @@ class CommandView(CapabilityCommandMixin, PageMixin, FormView):
         it, folded unless there is nothing else to show."""
 
         facts, table = _result_projection(result["payload"], *_answer_said(self.spec))
-        back = safe_next(self.request)
+        back = opened_from(self.request)
         raw = Readout(json.dumps(result["payload"], indent=2, sort_keys=True))
         return Section(
             "Result",
@@ -486,14 +485,16 @@ class CommandView(CapabilityCommandMixin, PageMixin, FormView):
         # Still the same control, so it posts as it would shown: only out of sight.
         field.widget.attrs["hidden"] = True
         # A workflow's press is for the one instance its link names.
-        change = None if taken_by(self.spec.name) else Linked("Change", command_url(self.spec.name))
+        change = (
+            None if taken_by(self.spec.name) else Linked("Change", as_opened(self.request, command_url(self.spec.name)))
+        )
         return Fact(field.label, Quoted(chosen.label), change)
 
     def _drawn(self):
         """The form as a link opens it."""
 
         start, request = self.opened[0], self.request
-        initial = {"next": safe_next(request), **self._held(request.GET.get("target", "") if self.spec.target else "")}
+        initial = self._held(request.GET.get("target", "") if self.spec.target else "")
         named = start or _named_records(self.form_class(initial=initial), request.GET)
         # A read's form holds what it was just asked, so the next question
         # starts from the last.
@@ -540,7 +541,7 @@ class CommandView(CapabilityCommandMixin, PageMixin, FormView):
         and so does one sent from this page alone, with nowhere else to go.
         """
 
-        back = safe_next(self.request)
+        back = opened_from(self.request)
         if self.spec.effect.changes and target:
             return back or target_page(self.spec, target) or self.get_page_trail()[-1][1]
         if started := _started(result):
@@ -565,7 +566,7 @@ class CommandView(CapabilityCommandMixin, PageMixin, FormView):
             unseen = self.spec.effect is Effect.DESTRUCTIVE and chosen != request.GET.get("target", "")
             if unseen and self._warned(chosen):
                 # Chosen on this page, so what goes with it is not said yet.
-                return redirect(command_url(self.spec.name, chosen, next=safe_next(request)))
+                return redirect(command_url(self.spec.name, chosen, next=opened_from(request)))
             return super().post(request, *args, **kwargs)
         # The first post may have moved the workflow past the step it was pressed from.
         if (answer := posted_answer(request)) is not None:
@@ -605,4 +606,4 @@ class CommandView(CapabilityCommandMixin, PageMixin, FormView):
             # Only a read's: a change asked again would be made again.
             "asked": {} if self.spec.effect.changes else _asked(form, request.POST),
         }
-        return redirect(command_url(self.spec.name, target, result=token, next=safe_next(request)))
+        return redirect(command_url(self.spec.name, target, result=token, next=opened_from(request)))

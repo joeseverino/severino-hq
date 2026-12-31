@@ -23,7 +23,6 @@ from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.printable import format_html
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
-from hq.platform.application.routes import reverse
 from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.web_addresses import web_url
@@ -208,9 +207,8 @@ class ManifestImportView(DocsPage, CapabilityCommandMixin, FormView):
 
     @override
     def body(self):
-        cancel = reverse("docs_index:list")
         return (
-            Form(self.form, "Import", cancel=cancel),
+            Form(self.form, "Import", cancel=self.home()),
             Section("Example manifest entry", Readout(_EXAMPLE_ENTRY)),
         )
 

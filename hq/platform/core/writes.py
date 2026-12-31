@@ -47,7 +47,7 @@ lazy from hq.platform.application.record_errors import Refused
 lazy from hq.platform.application.records.declaration import Records
 lazy from hq.platform.application.references import ReferenceField
 lazy from hq.platform.application.refusal_status import refusal_response
-lazy from hq.platform.application.security import safe_next, web_principal
+lazy from hq.platform.application.security import opened_from, safe_next, web_principal
 lazy from hq.platform.core.demo_mode import showing_demo
 
 if TYPE_CHECKING:
@@ -187,10 +187,16 @@ class RecordWrite(PostedOnce, _ModelView):
         key = self.identity_result_key or self.identity_attr
         return self.model._default_manager.get(**{self.identity_attr: answer[self.result_key][key]})
 
-    def _went_to(self, answer: dict[str, Any]) -> HttpResponse:
-        self.object = self.reload(answer)
+    def _went_back(self, answer: dict[str, Any], home: str) -> HttpResponse:
+        """Back to the page the form was opened from, else ``home``; never to
+        the record's own page as it stood, where that is no longer its page."""
+
         said(self.request, answer)
-        return redirect(self.object.get_absolute_url())
+        if not hasattr(self, "object"):
+            # Sent again once its record had gone, so which page was its own is not known.
+            return redirect(home)
+        stood = page_of(self.object)
+        return redirect(opened_from(self.request, home, gone=(stood,) if stood != home else ()) or home)
 
 
 class CapabilityFormMixin(RecordWrite, _ModelFormView):
@@ -283,7 +289,7 @@ class CapabilityFormMixin(RecordWrite, _ModelFormView):
         return self._answered(form, run_posted(self.request, name, payload, target=target))
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
-        return self._went_to(answer)
+        return self._went_back(answer, self.reload(answer).get_absolute_url())
 
 
 def deletes(name: str, rest: str) -> tuple[Cell]:
@@ -331,8 +337,7 @@ class CapabilityDeleteMixin(RecordWrite, PageMixin):
         return self._answered(form, ran)
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
-        said(self.request, answer)
-        return redirect(self.success_url)
+        return self._went_back(answer, str(self.success_url))
 
     @override
     def _drawn_refused(self, form: BaseForm, refused: Refused) -> HttpResponse:
@@ -372,12 +377,12 @@ class CommandForm(CapabilityFormMixin, PageMixin):
     @override
     def body(self) -> tuple[Form]:
         # The record as stored, which a refused edit's form does not hold.
-        verb, back = (
+        verb, home = (
             (self.get_form_verb(), self.listed)
             if self.object is None
             else (SAVE_CHANGES, self.object.get_absolute_url())
         )
-        return (Form(self.form, verb, cancel=back, note=self.form_note),)
+        return (Form(self.form, verb, cancel=home, note=self.form_note),)
 
     def get_form_class(self) -> Any:
         return _command_form(self.request, self.creates, self.field_order)
@@ -469,9 +474,8 @@ class CapabilityCommandMixin(PostedOnce):
     record ``target`` names; a view that names no form gets its command's. A
     form running several commands names the one a post runs (``capability``)
     and declares them all as ``runs``. ``target_argument`` names the route's
-    argument that is the record it runs on. It goes back where it was sent
-    from (``next``), else to ``success_url_name``, given the route's own
-    arguments where it takes them.
+    argument that is the record it runs on. It goes back where it was opened
+    from (``opened_from``), else ``home``.
     """
 
     # The route's arguments, which the view it is mixed into sets as it dispatches.
@@ -511,12 +515,18 @@ class CapabilityCommandMixin(PostedOnce):
     def get_form_class(self) -> Any:
         return self.form_class or _command_form(self.request, self.submits)
 
-    def get_success_url(self) -> str:
+    def home(self) -> str:
+        """Where it goes when it was opened from nowhere: ``success_url_name``,
+        given the route's own arguments where it takes them."""
+
         try:
-            back = reverse(self.success_url_name, kwargs=self.kwargs)
+            return reverse(self.success_url_name, kwargs=self.kwargs)
         except NoReverseMatch:
-            back = reverse(self.success_url_name)
-        return safe_next(self.request, fallback=back)
+            return reverse(self.success_url_name)
+
+    def get_success_url(self) -> str:
+        home = self.home()
+        return opened_from(self.request, home) or home
 
     def went_to(self, answer: dict[str, Any]) -> str:
         """Where a post whose command ran goes: ``get_success_url``, or where

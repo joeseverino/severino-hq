@@ -325,7 +325,6 @@ class ZoneMailView(PageMixin, CapabilityCommandMixin, FormView):
     def _records(self, heading: str, records: tuple[ZoneRecord, ...], *, typed: bool = False) -> DataTable:
         """The records themselves, each its name and what it says, edited from its row."""
 
-        here = self.request.get_full_path()
         return short_list(
             heading,
             (
@@ -340,7 +339,7 @@ class ZoneMailView(PageMixin, CapabilityCommandMixin, FormView):
                         Cell("" if record.priority is None or is_null_mx(records) else f"Priority {record.priority}"),
                         Cell() if record.managed else Cell.toned("Not managed", Tone.ATTENTION),
                     ),
-                    actions=(edit,) if record.managed and (edit := record.edit(here)) else (),
+                    actions=(edit,) if record.managed and (edit := record.edit()) else (),
                 )
                 for record in records
             ),
@@ -429,10 +428,10 @@ class ZoneDetailView(RecordPageMixin, TemplateView):
     def body(self):
         """What stands in its way, what is known of it, its records, then what it relates to."""
 
-        domain, reader, here = self.record, web_principal(self.request.user), self.request.get_full_path()
+        domain, reader = self.record, web_principal(self.request.user)
         name, declared = domain["name"], domain["declaration"]
         found, read_with = _page_relationships(domain, relationships_for(Kind.ZONE.of(name), principal=reader))
-        rows = [(record, _record_actions(record, here)) for record in domain["records"]]
+        rows = [(record, _record_actions(record)) for record in domain["records"]]
         return (
             self._domains(),
             Problems(),
@@ -617,10 +616,9 @@ def _record_state(record: Mapping) -> Cell:
     return Cell.toned(health["label"], health["state"]) if health["state"] != "healthy" else Cell()
 
 
-def _record_actions(record, here: str) -> tuple[PageAction, ...]:
-    """What a record's declaration offers from its row: Edit, which comes back
-    to this page, and Remove."""
+def _record_actions(record) -> tuple[PageAction, ...]:
+    """What a record's declaration offers from its row: Edit and Remove."""
 
     key = record["declaration"]
     offered = Offered(record["edits"], record["removes"])
-    return tuple(filter(None, (offered.edit_in_row(key, here), offered.remove(key))))
+    return tuple(filter(None, (offered.edit_in_row(key), offered.remove(key))))

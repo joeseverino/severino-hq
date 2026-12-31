@@ -35,7 +35,7 @@ from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import Capability
+from hq.platform.application.security import Capability, opened_from
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row
 from hq.platform.application.ui import counted, ended
 from hq.platform.application.url_query import with_query
@@ -336,11 +336,17 @@ class ContactDeleteView(PageMixin, CommandPress):
     success_url_name = "contacts:list"
     page_trail = (("Messages", reverse_lazy("contacts:list")),)
 
+    @property
+    def message(self) -> str:
+        """The message's own page."""
+
+        return page_url(Kind.MESSAGE, str(self.kwargs["pk"]))
+
     def went_to(self, answer):
-        return reverse("contacts:list")
+        return opened_from(self.request, self.home(), gone=(self.message,)) or self.home()
 
     def refused_to(self):
-        return page_url(Kind.MESSAGE, str(self.kwargs["pk"]))
+        return opened_from(self.request) or self.message
 
     @cached_property
     def submission(self):
@@ -364,13 +370,13 @@ class ContactDeleteView(PageMixin, CommandPress):
 
     @override
     def get_page_trail(self):
-        return (*self.page_trail, (f"Message #{self.kwargs['pk']}", self.refused_to()))
+        return (*self.page_trail, (f"Message #{self.kwargs['pk']}", self.message))
 
     @override
     def body(self):
         said = Cell(quoted=Truncator(self.submission.get("message", "")).chars(200), muted=True)
         press = PageAction.of(Press(DELETE, str(self.kwargs["pk"]), confirms=True))
-        return (Confirm((said,), press, self.refused_to()),)
+        return (Confirm((said,), press, self.message),)
 
 
 def _sent(submission) -> str:

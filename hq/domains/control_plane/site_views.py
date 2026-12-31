@@ -163,9 +163,8 @@ class SitePublishView(ChangeForm):
 
         return self.named if server_of(self.named) is not None else ""
 
-    @property
     @override
-    def cancel(self):
+    def home(self):
         return reverse("control_plane:service", args=[self.edits]) if self.edits else reverse("control_plane:services")
 
     @override

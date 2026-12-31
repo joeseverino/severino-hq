@@ -24,7 +24,6 @@ from hq.platform.application.page_body import Body, Change, Confirm, Form, Notic
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.record_errors import HostRefusal, RecordNotFound
 from hq.platform.application.records.commands import EDIT
-from hq.platform.application.security import safe_next
 from hq.platform.application.tables import Cell
 from hq.platform.application.ui import ended
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
@@ -75,10 +74,6 @@ class ChangeForm(_Queued, PageMixin, FormView):
 
         raise NotImplementedError
 
-    @property
-    def cancel(self) -> str:
-        return self.get_success_url()
-
     @override
     def get_page_title(self) -> str:
         return f"{EDIT} {self.edits}"
@@ -113,7 +108,7 @@ class ChangeForm(_Queued, PageMixin, FormView):
 
     @override
     def body(self) -> tuple[Form, Section]:
-        return Form(self.form, SAVE_CHANGES if self.edits else self.adds, cancel=self.cancel), self._change()
+        return Form(self.form, SAVE_CHANGES if self.edits else self.adds, cancel=self.home()), self._change()
 
 
 class AskedPress(PageMixin, QueuedPress):
@@ -144,7 +139,7 @@ class AskedPress(PageMixin, QueuedPress):
         fields = command_schema(spec.command_type)["properties"]
         named = {name: value for name, value in given.items() if name in fields}
         filed = {name: value for name, value in given.items() if name not in named}
-        read, press, back = {**named, **self.kwargs}, None, self.get_success_url()
+        read, press, back = {**named, **self.kwargs}, None, self.home()
         try:
             change = self._change(read)
             back, read = page_url(change.kind, change.key), {**read, **change.read}
@@ -161,7 +156,7 @@ class AskedPress(PageMixin, QueuedPress):
             said = (Notice("Not possible", str(refused)),)
         of = read.get(self.of, "")
         title = f"Undo the change of {of}?" if named.get("undoes") else self.asks.format(of) if of else spec.title
-        return title, Confirm(said, press, safe_next(self.request, fallback=back))
+        return title, Confirm(said, press, back)
 
     @override
     def get_page_title(self) -> str:

@@ -852,6 +852,9 @@ const hqFragment = (() => {
     };
   };
 
+  const here = () => window.location.pathname + window.location.search;
+  const opened = here();
+
   // A form answered in place. A question (GET) that cannot be answered here
   // is asked the ordinary way. A post is never sent twice: what went wrong is
   // said beside the form, in its `[data-fragment-status]` or in the region,
@@ -873,8 +876,8 @@ const hqFragment = (() => {
     // region answered in place since may have moved it (a month paged), and
     // the press comes back to where the reader is now, or to the page a region
     // of another's is read from (the connection, in the header's dialog).
-    if (pressed && body.has("next")) {
-      body.set("next", region.dataset.fragment || window.location.pathname + window.location.search);
+    if (pressed && body.has("next") && (region.dataset.fragment || here() !== opened)) {
+      body.set("next", region.dataset.fragment || here());
     }
     // A press's region is the page's, whose status lines are other forms'.
     const status =

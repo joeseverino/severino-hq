@@ -41,6 +41,7 @@ from hq.platform.application.page_body import (
 from hq.platform.application.page_parts import href
 from hq.platform.application.pages import DENIED, PageAction, PageDialog, runs_here
 from hq.platform.application.printable import format_html
+from hq.platform.application.security import opened_from
 from hq.platform.application.tables import Cell, DataTable, Piece, Region, Said
 from hq.platform.application.url_query import with_query
 from hq.platform.application.where_it_runs import named_links
@@ -181,11 +182,14 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
                 **{"message" if isinstance(body.said, str) else "absent": body.said},
             )
         case Form():
+            back = _back(body.cancel, context)
             return Drawing(context).included(
                 "partials/_form.html",
                 form=body.of,
                 verb=_verb(body),
-                cancel_url=body.cancel,
+                cancel_url=back or body.cancel,
+                # A press kept to be sent again (``KeptForm``) holds its own.
+                next="" if body.method == "get" or "next" in body.of.fields else back,
                 note=body.note,
                 method=body.method,
                 fields=body.fields,
@@ -374,8 +378,15 @@ def _way_on(part: Confirm, context: Context) -> SafeString:
     """The press that does it, then the way back."""
 
     does = _presses((part.press,), context, " ")
-    back = button(context, "Cancel", part.cancel, look="ghost") if does else button(context, "Back", part.cancel)
-    return safe(does, back)
+    back = _back(part.cancel, context) or part.cancel
+    return safe(does, button(context, "Cancel", back, look="ghost") if does else button(context, "Back", back))
+
+
+def _back(home: str, context: Context) -> str:
+    """The page the form being drawn was opened from, "" for none or for a form with no way back."""
+
+    request = context.get("request")
+    return opened_from(request, home) if home and request is not None else ""
 
 
 def _part(part: PagePart, context: Context, problems: Iterable[Told], headed: Section | None) -> SafeString:

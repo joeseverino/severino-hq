@@ -1470,7 +1470,8 @@ and `method="get"` makes it a query with no write token. `bar=True` pins the clo
 screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
 A field's help is its command's meaning (`records.described`), so the form and the command page
 say the same; a form writes its own only for what it alone asks. The view supplies the verb and
-the way back, never a template (`form_note` from the view). A form whose command would be refused
+where the form goes when nothing opened it, never a template (`form_note` from the view): Cancel
+and the save go back to the page that opened it (`security.opened_from`). A form whose command would be refused
 whatever it holds, or whose reader may run none of the commands its page `runs`, draws its verb
 refused, as any such press is, and leaves out its `note`, with nothing for the view to say. A form
 a script or test finds names its `data-` attributes as `hooks`.
