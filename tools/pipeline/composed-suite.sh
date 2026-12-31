@@ -23,7 +23,7 @@ status=0
 docker run --rm --entrypoint python --env CI \
   --env DJANGO_SECRET_KEY=ci-only-composition-key-0123456789abcdef0123456789abcdef \
   --env SEVERINO_LOG_LEVEL=CRITICAL \
-  "$image" manage.py test --verbosity 1 --parallel auto >"$output" 2>&1 || status=$?
+  "$image" manage.py test --verbosity 1 --parallel auto --reverse >"$output" 2>&1 || status=$?
 
 grep -E '^(Composed with extensions:|Ran [0-9]+ tests? in|OK|FAILED)' "$output" | sed 's/^/composed suite: /' || true
 [ "$status" -eq 0 ] && exit 0

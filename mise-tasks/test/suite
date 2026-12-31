@@ -9,6 +9,8 @@
 # cookies, cached templates, no live static). The development defaults are
 # held by tests that load the settings with it on. Parallel across the cores;
 # hq/platform/core/test_runner.py makes workers safe on the WAL database.
+# Reversed, since the longest classes sort last by name, where they would run
+# alone while every other worker waits.
 # Coverage follows the workers, and its report combines their data and judges
 # it against the floor (pyproject.toml), printing its verdict after the total
 # and exiting 2 under it.
@@ -18,6 +20,6 @@ set -eu
 # stopped would otherwise be combined into this one's total.
 mkdir -p var/coverage
 uv run coverage erase
-uv run coverage run manage.py test --noinput --parallel auto --durations 10 "$@"
+uv run coverage run manage.py test --noinput --parallel auto --reverse --durations 10 "$@"
 printf 'coverage: '
 uv run coverage report --format=total --precision=2
