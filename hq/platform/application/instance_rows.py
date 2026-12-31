@@ -36,7 +36,7 @@ from .card_items import Answer
 from .display_words import Code
 from .entity_links import EntityLink, declared_link
 from .labels import Listed, as_opening, dotted, say
-from .projection import projected, projection_scope
+from .projection import projected, projection_scope, shares
 from .quoted import Quoted
 from .sequence_steps import PERSON, Flow, Sequence, Step
 from .sequences import SequenceSpec, declared, named
@@ -405,10 +405,19 @@ def asked_beside(*works: OperationRequest) -> dict[str, Attribution]:
 _STANDING = (F("ended_at").desc(nulls_first=True), "-opened_at")
 
 
+def _among_recent(matches: Callable[[WorkflowInstance], bool]) -> WorkflowInstance | None:
+    """The open instance that ``matches``, else the last such that ended, of
+    those the answer in progress has read; None where it read none."""
+
+    found = [row for row in recent_rows() if matches(row)] if shares(recent_rows) else ()
+    return max(found, key=lambda row: (row.ended_at is None, row.ended_at or row.opened_at), default=None)
+
+
 def newest(workflow: str, key: str) -> WorkflowInstance | None:
     """The instance under ``key`` that is open, else the last that ended; None for none."""
 
-    return rows().filter(workflow=workflow, key=key).order_by(*_STANDING).first()
+    held = _among_recent(lambda row: row.key == key and row.workflow == workflow)
+    return held or rows().filter(workflow=workflow, key=key).order_by(*_STANDING).first()
 
 
 def newest_named(names: Set[str]) -> Mapping[str, WorkflowInstance]:
@@ -424,8 +433,10 @@ def newest_named(names: Set[str]) -> Mapping[str, WorkflowInstance]:
 
 
 def open_row(workflow: str, key: str) -> WorkflowInstance | None:
-    """The open instance under ``key``, read alone and as it is stored now; None for none."""
+    """The open instance under ``key``, read alone unless every open one is read; None for none."""
 
+    if shares(recent_rows):
+        return open_rows().get(workflow, {}).get(key)
     return rows().filter(workflow=workflow, key=key, ended_at=None).first()
 
 
@@ -433,9 +444,10 @@ def by_id(key: str) -> WorkflowInstance | None:
     """The instance whose id is ``key``; None for none, or for text that is no id."""
 
     try:
-        return rows().filter(pk=UUID(key)).first()
+        named = UUID(key)
     except ValueError:
         return None
+    return _among_recent(lambda row: row.pk == named) or rows().filter(pk=named).first()
 
 
 def opened(flow: Flow, work: OperationRequest | ApprovalRequest, asker: str) -> WorkflowInstance:

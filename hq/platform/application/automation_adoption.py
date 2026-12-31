@@ -513,6 +513,7 @@ def judged(proposal_id: int) -> AdoptionPlan:
         return _judged(proposal_id)
 
 
+@projected
 def _judged(proposal_id: int) -> AdoptionPlan:
     proposal = scan_result(proposal_id)
     if proposal is None:
