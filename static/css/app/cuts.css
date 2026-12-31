@@ -97,8 +97,8 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 [data-held="2"] { --lines: 2; }
 [data-held="1"] { --lines: 1; }
 @media (scripting: enabled) {
-  .data-table > tbody > tr[data-clamped]:not([data-clamped="snug"]) { --held: lines; }
-  @container table-region (width < 56rem) { .data-table > tbody > tr[data-clamped] { --held: lines; } }
+  .data-table > tbody > tr:where([data-clamped]:not([data-clamped="snug"])) { --held: lines; }
+  @container table-region (width < 56rem) { .data-table > tbody > tr:where([data-clamped]) { --held: lines; } }
   @container table-region (width < 36rem) {
     .data-table > tbody > tr:not(.row-detail) { --held: lines; }
     [data-held-narrow="3"] { --lines: 3; }

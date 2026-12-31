@@ -93,9 +93,7 @@ CUT_WHEN_OPEN = (
     + CUTS
     + """
   const found = [];
-  // An open row keeps its cells as they were, a clamp included; the line
-  // beneath it is where its values stand whole.
-  const rows = 'main table > tbody > tr.is-expanded + tr.row-detail';
+  const rows = 'main table > tbody > :is(tr.is-expanded, tr.is-expanded + tr.row-detail)';
   for (const row of document.querySelectorAll(rows)) {
     if (!row.checkVisibility() || row.closest('details:not([open])')) continue;
     for (const cell of row.querySelectorAll(':scope > :is(td, th)')) {
