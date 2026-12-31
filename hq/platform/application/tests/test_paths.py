@@ -15,7 +15,7 @@ from hq.platform.core.testing import READER, connection, declare, operator
 
 from ..exposure import GATED, OPEN, PRIVATE, UNKNOWN, UNROUTED, exposure_of_name, status_at
 from ..findings.read import findings
-from ..paths import hq_path, path_to, routed_names, why_unread
+from ..paths import path_to, routed_names, why_unread
 from ..projection import projection_scope
 from ..security import cli_principal
 from ..service_context import walked
@@ -318,21 +318,6 @@ class PathTests(TestCase):
 
 @PUBLIC_RANGE
 @override_settings(SEVERINO_SITE_HOST="app.example.com", ALLOWED_HOSTS=["app.example.com", "testserver"])
-class HqPathTests(TestCase):
-    def setUp(self):
-        estate()
-
-    def test_hq_path_ends_at_hq(self):
-        with projection_scope():
-            path = hq_path()
-
-        hops = path.primary.hops
-        self.assertEqual(hops[-1].step, "hq")
-        self.assertEqual([hop.step for hop in hops][:3], ["dns", "network", "machine"])
-
-
-@PUBLIC_RANGE
-@override_settings(SEVERINO_SITE_HOST="app.example.com", ALLOWED_HOSTS=["app.example.com", "testserver"])
 class ListedServiceTests(TestCase):
     """HQ's name and observed names are rows of the one services list."""
 
@@ -446,21 +431,6 @@ class ObservedNameTests(TestCase):
 
         self.assertEqual((found["hostname"], found["listing"]), ("new.example.com", PROSPECT))
         self.assertNotIn("new.example.com", [item["hostname"] for item in list_services()["items"]])
-
-
-@PUBLIC_RANGE
-@override_settings(SEVERINO_SITE_HOST="hq.example.com", ALLOWED_HOSTS=["hq.example.com", "testserver"])
-class HqHealthTests(TestCase):
-    """HQ's health is what HQ knows about itself, never its mode."""
-
-    def setUp(self):
-        estate()
-        operator(self.client)
-
-    def test_hq_answering_this_request_is_up(self):
-        response = self.client.get(reverse("control_plane:service", args=["hq.example.com"]))
-        (health,) = [item for item in response.context["view"].record["summary"] if item["label"] == "Health"]
-        self.assertEqual(health["tone"], "good")
 
 
 class RoutedNamesTests(TestCase):

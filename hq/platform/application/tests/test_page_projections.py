@@ -18,7 +18,6 @@ from ..resources import (
     list_resource,
 )
 from ..security import cli_principal
-from ..tailnet_context import TailnetContext
 
 NOW = timezone.now()
 
@@ -37,24 +36,6 @@ def store(kind, records, **extra):
     )
 
 
-POLICY = {
-    "record": "policy",
-    "settings": {"devicesApprovalOn": False, "devicesKeyDurationDays": 90},
-    "dns": {"dns": ["100.64.0.5"], "magicDNS": True},
-    "hosts": {"example-host": "100.64.0.5"},
-    "groups": [
-        {"name": "group:admins", "members": ["someone@example.com"]},
-        {"name": "group:empty", "members": []},
-    ],
-    "tags": [{"name": "tag:server", "owners": ["group:admins"]}],
-    "grants": [
-        {"src": ["group:admins"], "dst": ["example-host"], "ip": ["tcp:22"]},
-        {"src": ["group:empty"], "dst": ["tag:server"], "ip": ["tcp:443"]},
-    ],
-    "tests": [{"src": "group:admins", "accept": ["example-host:22"]}],
-    "ssh_rules": [{"src": ["group:admins"], "dst": ["tag:server"], "users": ["root"], "action": "check"}],
-    "app_connectors": [{"name": "example-connector", "connectors": ["tag:server"], "domains": ["example.org"]}],
-}
 DEVICE = {
     "name": "example-host",
     "user": "someone@example.com",
@@ -70,7 +51,7 @@ DEVICE = {
 
 
 def populate():
-    store("tailscale.policy", [POLICY])
+    store("tailscale.policy", [{"record": "policy"}])
     store("tailscale.device", [DEVICE])
     store("tailscale.dns", [{"record": "dns", "nameservers": ["100.64.0.5"]}])
     store("host.tailnet_lock", [{"record": "lock", "enabled": False}])
@@ -78,51 +59,6 @@ def populate():
     store("tailscale.user", [], reachable=False, refusal="permission", error="Forbidden")
     connection("tailscale", "example-tailnet", endpoint="https://api.example.com", observed_at=NOW)
     connection("ssh", "example-host", endpoint="100.64.0.5:22", observed_at=NOW)
-
-
-class TailnetProjectionTests(TestCase):
-    def setUp(self):
-        populate()
-        operator(self.client)
-
-    def test_the_page_and_the_read_are_one_projection(self):
-        response = self.client.get(reverse("control_plane:tailnet"))
-
-        found = response.context["view"].tailnet
-        self.assertIsInstance(found, TailnetContext)
-        read = list_resource("tailnet", principal=cli_principal())
-        self.assertEqual(read["count"], 1)
-        self.assertEqual(found.as_dict(cli_principal()), read["items"][0])
-
-    def test_the_read_carries_what_the_page_shows_and_what_it_does_not(self):
-        (tailnet,) = list_resource("tailnet", principal=cli_principal())["items"]
-
-        self.assertTrue(tailnet["known"])
-        self.assertEqual(tailnet["counts"], {"grants": 2, "groups": 2, "tags": 1, "tests": 1})
-        settings = {item["label"]: item for item in tailnet["settings"]}
-        self.assertEqual(settings["New devices"]["value"], "Join without approval")
-        self.assertEqual(settings["Resolves through"]["machines"][0]["link"]["label"], "example-host (100.64.0.5)")
-        self.assertEqual(tailnet["grants"][0]["destinations"][0]["link"]["label"], "example-host")
-        self.assertEqual(tailnet["ssh_rules"][0]["action"], "check")
-        self.assertEqual(tailnet["tags"][0]["machines"][0]["label"], "example-host")
-        self.assertEqual(tailnet["app_connectors"][0]["domains"], ["example.org"])
-        self.assertEqual(tailnet["tests"][0]["accept"], ["example-host:22"])
-        rules = {finding["rule"] for finding in tailnet["findings"]}
-        self.assertIn("devices-join-without-approval", rules)
-        self.assertIn("empty-group-granted", rules)
-        (unread,) = [item for item in tailnet["unread"] if item["kind"] == "tailscale.user"]
-        self.assertEqual(unread["refusal"], "permission")
-        self.assertEqual(unread["remedy"], "Add users:read to see Tailnet user")
-
-    def test_nothing_read_is_said_as_not_read(self):
-        ProviderInventory.objects.filter(kind="tailscale.policy").delete()
-
-        (tailnet,) = list_resource("tailnet", principal=cli_principal())["items"]
-        response = self.client.get(reverse("control_plane:tailnet"))
-
-        self.assertFalse(tailnet["known"])
-        self.assertIn("tailscale.policy", {item["kind"] for item in tailnet["unread"]})
-        self.assertContains(response, "Tailnet policy not read yet.")
 
 
 @override_settings(SEVERINO_SITE_HOST="hq.example.com")

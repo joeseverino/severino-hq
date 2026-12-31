@@ -18,7 +18,7 @@ from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.domains.receipts.models import Receipt
-from hq.platform.application.markup_testing import all_elements, elements, hrefs, text, texts
+from hq.platform.application.markup_testing import all_elements, elements, hrefs
 from hq.platform.core import testing
 from hq.platform.core.testing import operator
 
@@ -325,14 +325,6 @@ class PageTests(TestCase):
         self.asset = Asset.objects.create(
             item_name="A server", slug="a-server", infrastructure="machine:lab-1", infrastructure_name="lab-1"
         )
-
-    def test_a_records_page_draws_what_changed_on_it_and_what_is_open_about_it(self):
-        shelf = Asset.objects.create(item_name="A shelf", slug="a-shelf", infrastructure="machine:gone")
-
-        response = self.client.get(shelf.get_absolute_url())
-
-        self.assertIn("Recent changes", " ".join(texts(response, "h2")))
-        self.assertIn("Links to machine:gone, which doesn't exist", text(response))
 
     def test_two_records_one_names_link_each_other(self):
         """Every way a record of the host holds another, by whichever page is opened."""

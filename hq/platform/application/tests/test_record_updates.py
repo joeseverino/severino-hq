@@ -64,8 +64,9 @@ class ABlankClearsOnlyWhatItsReaderSawTests(SignedInTestCase):
         return lambda: self.client.post(url, form_keyed({**drawn, **held, **sent}))
 
     def test_a_blank_clears_what_its_page_drew_and_keeps_what_it_did_not(self):
-        project = Project.objects.create(name="Example", slug="example")
-        stored = Project.objects.filter(pk=project.pk)
+        # A slug sent empty is derived from the name by the save, though its column takes none.
+        _run("project.create", {"name": "Example", "slug": ""})
+        stored = Project.objects.filter(slug="example")
         edit, command = reverse("projects:edit", args=["example"]), command_url("project.update", "example")
         for url, drawn, since, kept in (
             (edit, "Old.", "Old.", ""),

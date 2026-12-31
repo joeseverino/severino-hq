@@ -10,7 +10,12 @@ from pydantic import ValidationError
 from hq.domains.content.models import ContentItem
 from hq.domains.docs_index.importer import ManifestImportError, import_manifest_data, validate_manifest_data
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.domains.docs_index.services import MAX_MANIFEST_ITEMS, SYNC
+from hq.domains.docs_index.services import (
+    MAX_MANIFEST_ITEMS,
+    SYNC,
+    DocumentationSyncCommand,
+    sync_documentation,
+)
 from hq.domains.projects.models import Project
 from hq.platform.application.capabilities import command_spec, validate_command
 from hq.platform.application.plugin_testing import form_keyed
@@ -78,11 +83,14 @@ class ManifestImportTests(TestCase):
 
     def test_an_article_becomes_the_content_its_slug_names_and_goes_with_its_doc(self):
         import_manifest_data([ENTRY, ARTICLE])
+        self.assertEqual(import_manifest_data([ENTRY, ARTICLE])["skipped"], 2)
 
         record = DocumentationRecord.objects.get(doc_id="writeup-example")
         item = ContentItem.objects.get()
         self.assertEqual((item.slug, list(item.related_documentation.all())), ("writing-an-example", [record]))
 
+        with self.assertRaises(ValueError):
+            sync_documentation(DocumentationSyncCommand([ENTRY], prune_orphans=True))
         stats = import_manifest_data([ENTRY], report_orphans=True, prune_orphans=True)
 
         self.assertEqual((stats["orphans_pruned"], stats["content_items_pruned"]), (1, 1))

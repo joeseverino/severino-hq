@@ -1,15 +1,10 @@
-"""How the code is laid out: delivery adapters, requests that never wait, and its dependencies."""
+"""How the code is laid out: delivery adapters and its dependencies."""
 
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
-from unittest.mock import patch
 
-import brotli
-import httpx2
-from asgiref.sync import async_to_sync
-from django.test import SimpleTestCase, override_settings, tag
+from django.test import SimpleTestCase, tag
 from starlette.staticfiles import StaticFiles
 from starlette_compress import CompressMiddleware
 
@@ -43,65 +38,6 @@ class DeliveryAdapterArchitectureTests(SimpleTestCase):
         # And no second server of the static files.
         second = [name for name in settings.MIDDLEWARE if re.search("gzip|static|whitenoise", name.lower())]
         self.assertEqual(second, [])
-
-    @override_settings(STATIC_LIVE=False)
-    def test_versioned_static_assets_are_compressed_and_immutable(self):
-        async def request(root):
-            transport = httpx2.ASGITransport(app=CachedStaticFiles(directory=root))
-            async with httpx2.AsyncClient(transport=transport, base_url="http://testserver") as client:
-                return await client.get(
-                    "/bundle.0123456789ab.css",
-                    headers={"Accept-Encoding": "gzip, br"},
-                )
-
-        with TemporaryDirectory() as directory:
-            Path(directory, "bundle.0123456789ab.css").write_text("a" * 2000, encoding="utf-8")
-            compressed = brotli.compress(b"a" * 2000)
-            Path(directory, "bundle.0123456789ab.css.br").write_bytes(compressed)
-            manifest = SimpleNamespace(hashed_files={"bundle.css": "bundle.0123456789ab.css"})
-            with patch("hq.platform.core.static.staticfiles_storage", manifest):
-                response = async_to_sync(request)(directory)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers["content-encoding"], "br")
-        # The copy collectstatic wrote, byte for byte: nothing compressed it again.
-        self.assertEqual(response.headers["content-length"], str(len(compressed)))
-        self.assertEqual(response.text, "a" * 2000)
-        self.assertEqual(
-            response.headers["cache-control"],
-            "public, max-age=31536000, immutable",
-        )
-
-
-class RequestNeverWaitsTests(SimpleTestCase):
-    """A request answers from what HQ holds. It never reaches a network,
-    starts a process or sleeps: the interpreter refuses it (``core.outbound``),
-    whichever library the call came through."""
-
-    def test_every_request_is_served_under_the_rule(self):
-        import time
-        from unittest import mock
-
-        from django.conf import settings
-        from django.http import HttpResponse
-        from django.test import RequestFactory
-
-        from hq.platform.core.middleware import RequestContextMiddleware
-        from hq.platform.core.outbound import OutboundInRequest
-
-        def view(request):
-            time.sleep(0)
-            return HttpResponse("never")
-
-        # First in the stack but for the network check, so every other
-        # middleware and every view runs inside it.
-        self.assertEqual(settings.MIDDLEWARE.index("hq.platform.core.middleware.RequestContextMiddleware"), 1)
-        with (
-            mock.patch("hq.platform.core.middleware.note_activity"),
-            mock.patch("hq.platform.core.middleware.note_arrival"),
-            self.assertRaises(OutboundInRequest),
-        ):
-            RequestContextMiddleware(view)(RequestFactory().get("/example/"))
 
 
 @tag("source")

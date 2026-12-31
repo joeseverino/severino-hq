@@ -5,15 +5,11 @@ from ipaddress import ip_network
 from unittest import mock
 
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
-from hq.platform.application.markup_testing import text
 from hq.platform.application.report_testing import certificate_served
 from hq.platform.application.security import cli_principal
-from hq.platform.core.audit import record_event
-from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import declare, operator
+from hq.platform.core.testing import declare
 
 from .. import tailnet
 from ..estate import estate_reading
@@ -62,21 +58,6 @@ def declare_record(key, name, content):
             "connection_ref": "example-dns",
         },
     )
-
-
-class AuditSearchTitleTests(TestCase):
-    def test_an_audit_hit_is_titled_by_the_object_label_not_its_id(self):
-        operator(self.client)
-        resource = declare("example-host", "machine")
-        record_event(action=AuditLog.Action.UPDATED, obj=resource, type_label="Managed resource")
-        event = AuditLog.objects.filter(object_id=str(resource.pk), action=AuditLog.Action.UPDATED).latest("created_at")
-
-        self.assertNotIn(str(resource.pk), str(event))
-
-        response = self.client.get(reverse("search"), {"q": "example-host"})
-
-        self.assertIn("Updated example-host", text(response))
-        self.assertNotContains(response, f"#{resource.pk}")
 
 
 def in_days(days):

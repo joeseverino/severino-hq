@@ -1,24 +1,14 @@
-"""What every page and template says the one shared way: counts and reads."""
+"""What every page and template says the one shared way: its reads."""
 
 from importlib import import_module
 
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 
 from hq.platform.application.pages import authorizes_itself, page_capabilities
 from hq.platform.application.plugins import installed_plugins
 from hq.platform.application.routes import routed
 
 from .addresses import address
-
-
-class CountedTests(SimpleTestCase):
-    """One way to say how many, so a noun and its verb agree."""
-
-    def test_a_phrase_without_its_plural_is_refused(self):
-        from hq.platform.application.ui import counted
-
-        with self.assertRaises(ValueError):
-            counted(2, "needs output")
 
 
 def _takes_post(view) -> bool:

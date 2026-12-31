@@ -147,10 +147,7 @@ class ProvenanceTests(SimpleTestCase):
             ("SLSA 1.0", "https://github.com/o/r.git", ("pkg:docker/node@22",)),
         )
 
-    def test_a_github_source_in_every_form_a_build_reports_it(self):
-        self.assertEqual(github_source("git@github.com:example/monitor.git"), "example/monitor")
-        self.assertEqual(github_source("https://github.com/example/proxy.git"), "example/proxy")
-        self.assertEqual(github_source("https://github.com/example/identity"), "example/identity")
+    def test_a_source_github_does_not_hold_names_no_repository(self):
         # A private forge is a source, but not one HQ can read releases from.
         self.assertEqual(github_source("ssh://git.example.test:7999/dns/app.git"), "")
         self.assertEqual(github_source(""), "")

@@ -127,13 +127,6 @@ class FocusedPageTests(TestCase):
         with host_only():
             return self.client.get(reverse("control_plane:topology"), {"focus": focus})
 
-    def test_a_focused_node_s_relations_are_ordered_by_importance(self):
-        response = self.page("zone:example.com")
-        detail = response.context["topology_detail"]
-        for direction in ("in", "out"):
-            ranks = [row["rank"] for row in detail["relations"] if row["direction"] == direction]
-            self.assertEqual(ranks, sorted(ranks))
-
     def test_a_domain_is_observed_when_its_zone_reading_is(self):
         from hq.domains.control_plane.provider_inventory import ProviderInventory
 

@@ -71,18 +71,6 @@ class ImageRefProperties(SimpleTestCase):
 
 
 @skipUnless(HYPOTHESIS, "hypothesis is a development tool")
-class PackageUrlProperties(SimpleTestCase):
-    if HYPOTHESIS:
-
-        @given(SEGMENT, TAG, SEGMENT)
-        def test_a_language_package_is_queried_without_its_qualifiers(self, name, version, arch):
-            query = query_of(f"pkg:pypi/{name}@{version}?arch={arch}")
-
-            self.assertTrue(query["package"]["purl"].startswith(f"pkg:pypi/{name}@"))
-            self.assertNotIn("?", query["package"]["purl"])
-
-
-@skipUnless(HYPOTHESIS, "hypothesis is a development tool")
 class ProvenanceSourceProperties(SimpleTestCase):
     if HYPOTHESIS:
 

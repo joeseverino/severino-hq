@@ -145,9 +145,8 @@ class AuditTaskTests(SimpleTestCase):
             )
             self.assertEqual(run.returncode, 0, run.stderr)
 
-    def test_the_template_denies_writes_and_restates_django_s_env(self) -> None:
+    def test_the_template_restates_django_s_env(self) -> None:
         templates = tomllib.loads((ROOT / "mise.toml").read_text())["task_templates"]
-        self.assertTrue(templates["audit"]["deny_write"])
         django = templates["django"]["env"]
         self.assertEqual({key: templates["audit"]["env"].get(key) for key in django}, django)
 

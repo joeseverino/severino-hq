@@ -52,9 +52,9 @@ def highlights_of(*domains):
 
 
 class DashboardHighlightTests(TestCase):
-    def test_a_section_is_drawn_under_its_own_name_where_it_asks_to_be(self):
+    def test_a_section_is_drawn_under_its_own_name_where_it_asks_to_be_in_the_menus_order(self):
         first = contributor(1)
-        cards, drawn = highlights_of(first, contributor(2, dashboard_place=DashboardPlace.BOTTOM), contributor(3))
+        cards, drawn = highlights_of(contributor(3), contributor(2, dashboard_place=DashboardPlace.BOTTOM), first)
 
         self.assertEqual([section["label"] for section in drawn["highlights"]], ["Example 1", "Example 3"])
         self.assertEqual([section["label"] for section in drawn["below"]], ["Example 2"])
