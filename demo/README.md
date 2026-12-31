@@ -9,7 +9,7 @@ as HQ; no page is made for the demo alone.
 | Command | What it does |
 | --- | --- |
 | `mise run demo:build [seed]` | Seeds a throwaway database, signs in, follows every link from the dashboard and saves each page to `var/demo` (another seed: `var/demo-<seed>`). |
-| `mise run browser:demo` | Builds, then serves `var/demo` over plain HTTP and checks it in WebKit (below), or in the engine `HQ_BROWSER_ENGINE` names. A leg of the `browser` gate and of CI's Browser job. |
+| `mise run browser:demo` | Builds, then serves `var/demo` over plain HTTP and checks it in WebKit, or in the engine `HQ_BROWSER_ENGINE` names. A leg of the `browser` gate and of CI's Browser job. |
 | `mise run dev --demo [--seed <seed>]` | Builds that seed and serves it on loopback, on a port the system picks; the log names the address. |
 | `mise run dev:look --rule survey demo/all` | Builds the showcase if its sources changed, then judges each page `browser:demo` loads with every layout check the browser gates hold, at their widths, served as its static host serves it; `demo/<path>` names one page, `--seed` another set. |
 | `mise run dev:look --docs` | Builds the showcase and redraws every screenshot in the docs from it in WebKit, each framed as `SHOTS` in `tools/demo_shots.py` declares, so none shows a real HQ. Run it after a change to a page one shows. |
@@ -22,31 +22,24 @@ as HQ; no page is made for the demo alone.
 | Standard | `standard` | The same homelab with its app updates open, merged and held, and advanced security checks off. |
 | Empty | `empty` | A fresh install: one signed-in user and nothing else. What someone sees the first time. |
 
-## The example homelab and its crowding
+## The example homelab
 
-| Homelab | Where | What it is for |
-| --- | --- | --- |
-| The example homelab | `hq/platform/core/example_estate/` | The one homelab HQ is shown with: this demo, a dev database (`manage.py seed showcase`, every set named in `hq/platform/core/seeds.py`), the rendered-page and export tests, and the layout gate's realistic pass, which reads every page the navigation reaches. The checks and the demo read the same data. |
-| The crowded homelab | `crowd()` in `hq/platform/core/tests/crowding.py`, laid on top of the example homelab | Long names, many rows, held requests, long histories and each state a healthy homelab never stands in, added to the example homelab so the layout gate tests layouts at their worst. It lives in the test tree, so the demo never loads it. |
+The demo shows `hq/platform/core/example_estate/`, the one homelab HQ is shown
+with and checked on. The
+[crowded homelab](../docs/Development.md#the-two-homelabs) is laid on top of it in
+the test tree, so the demo never loads it. `seed` refuses a database that already
+holds records.
 
-The example homelab lives in `hq/`, not here, because `seed` and the suite
-run inside the image, which `demo/` is not copied into. `seed` refuses a
-database that already holds records rather than merging into it.
+It is healthy and at rest. What it leaves to do is declared, as
+`LEFT_ON_PURPOSE` in `hq/platform/core/example_estate/__init__.py`, beside the
+agent's held DNS change, the one request the demo's dashboard opens with. A state
+worth testing and not worth showing belongs in the crowded homelab, a part's
+`example`, or the seed whose workflow draws it.
 
-The example homelab is healthy and at rest, and what it leaves to do is
-declared: `LEFT_ON_PURPOSE` in `hq/platform/core/example_estate/__init__.py`,
-which the demo settles, and the agent's held DNS change, the one request the
-demo's dashboard opens with. A
-state worth testing and not worth showing belongs in the crowded homelab, a
-part's `example`, or the seed whose workflow draws it, never here.
-
-For the showcase, `first_glance.py` adds three changes carried to their end a
-few days ago, through the capabilities and controller reports HQ's own pages
-use: two app updates, each approved, applied and live as a GitHub deployment,
-and the thumbnailer's Fix merged and applied. The site's Worker is off
-workers.dev. It then has the controller read what
-each read still asked for forces, so no read stands under way. It dismisses
-nothing, and a build whose notifications hold anything but what is left on purpose stops.
+For the showcase, `first_glance.py` carries three changes to their end, through
+the capabilities and controller reports HQ's own pages use, and has every read
+still asked for made. It dismisses nothing, and a build whose notifications hold
+anything but what is left on purpose stops.
 
 Everything in the seeds is `example.*` and private address ranges; tailnet
 addresses are derived from the range HQ declares, never written out.
@@ -64,22 +57,12 @@ cannot do some things HQ relies on, and each is handled here, never in HQ:
   response under `__fragments__/`, what a press
   places among them (a Map card's details, a notification's panel), and
   `demo.js` serves it from there.
-- **Addresses with a query** (a filter, a calendar day, Show all, a search,
-  a page of a list, a Map node's details) are answered by HQ's server. The
-  build saves each one a page links, each choice a filter offers (a checkbox,
-  a select's options), the first six pages of a list, and a search for each
-  word of the name of everything the command center offers, each word its box
-  suggests and each word of the pages' names, under `__q/` and
-  `__fragments__/`. It saves once more what those copies link (the months
-  either side of today, a command a search found), up to `_COPY_DEPTH`; a
-  trace of the Map is saved where a page links it. A static host answers an
-  address with a query with the page at the address without it, so each page
-  holds the copies of its own address, and `demo-theme.js` opens the copy
-  before the page draws or asks for anything. A word with no saved search is
-  answered with the nearest saved word. A list's filter sends the order the
-  list is drawn in with it, which the build records for each list, so a
-  filter keyed with that order opens the same copy. Each page carries the
-  policy HQ sends for its own route, so the API reference loads.
+- **Addresses with a query** (a filter, a calendar day, a search, a page of a
+  list) are answered by HQ's server. The build saves a copy of each one a page
+  links or a filter offers, the first six pages of a list, and a search for each
+  word the command center offers, under `__q/` and `__fragments__/`. Each page
+  holds the copies of its own address, and `demo-theme.js` opens the copy before
+  the page draws.
 - **Forms** have nowhere to post. `demo.js` answers every press itself. The
   theme is the one thing it keeps, in localStorage, which Reset demo in the
   user menu clears.
@@ -93,99 +76,27 @@ served. Anything else gets one of three sentences, in HQ's own message:
 | An address with a query has no saved copy (a sort, a page past the sixth, a search within a list, a further day) | The demo has no saved answer for that, so it shows what it has. |
 | A link leads to an address the example data made up | That address is an example, so there is nothing to open. |
 
-The page stays as it was in each case. A form whose change the demo cannot
-preview shows no preview and can be sent.
-
 A static host also cannot do these:
 
-- **Downloads** are sent by HQ as attachments, a header a static host can't
-  send. Each is saved as a file, one with a query (a year's export) under
-  `__downloads/`, and every link to it carries `download` with the name HQ
-  sends it under.
+- **Downloads** as attachments. Each is saved as a file, one with a query under
+  `__downloads/`, and every link to it carries `download` with HQ's name for it.
 - **An address with no file** is answered by GitHub Pages with `404.html`,
   which is HQ's own not-found page.
-- **Response headers** cannot be set on GitHub Pages. Each page carries HQ's CSP
-  as a meta tag, so the browser enforces it, and the headers HQ sent are saved
-  for the connection panel, which says they were recorded at build time.
+- **Response headers.** Each page carries HQ's CSP as a meta tag, so the browser
+  enforces it, and the headers HQ sent are saved for the connection panel, which
+  says they were recorded at build time.
 
-What HQ says about the reader's own connection (the connection panel, the
-dashboard's connection reading, the user menu's Connection line) describes the
-laptop the demo was rendered for. `as_production()` sets HQ's
-`SEVERINO_RENDERED_COPY`, a setting only code can turn on, and HQ's own
-`partials/_example_connection.html` then marks each of those places as an
-example connection. The wording lives in HQ; the demo only says it is a copy.
+What HQ says about the reader's own connection describes the laptop the demo was
+rendered for, so `as_production()` sets `SEVERINO_RENDERED_COPY`, and HQ marks
+each of those places as an example connection. The same setting puts About the
+demo in the corner of every page.
 
-The same setting puts About the demo in the bottom left corner of every
-page, a control that opens a dialog drawn by `partials/_demo_about.html`:
-what the demo is, links to the pages worth trying, links into this
-repository, who made it and the day the pages were saved. Without script the control is
-a link to this README. The API reference names the example HQ as its server,
-so Scalar does not offer GitHub Pages as one.
+## What the checks hold
 
-## What the checks hold (`tools/demo_check.py`)
-
-- Every address a page links, a script reads or a filter asks is a file in
-  the demo, the examples the Design page draws in shadow roots included.
-- Every address with a query a page links, each choice of its filters, and
-  each one the copies of those and the command center's answers link opens a
-  saved copy, `#` or not. Next and Prev under a list do on every saved page,
-  filtered or sorted, up to the sixth. A trace of the Map linked from a copy
-  is left out, and says so. A Map card pressed shows its details.
-- Every form that posts, on every page it loads, is answered with the one
-  sentence and is not left sending. Every outside address the pages name
-  either leads somewhere or says it is an example.
-- A site's form can be sent once edited, the policy test stays open with its
-  answer, a filter asked with nothing chosen says nothing, and no page
-  outside the Design page draws work under way.
-- A filter ticked in a list's toolbar opens its saved copy, ticked, and
-  typing in the list's own search says there is no saved answer, leaving the
-  page and what was typed in place.
-- Every page that draws a class or script hook no earlier page drew (so
-  each template is loaded at least once), and the main pages, load with no
-  console error and nothing from another site. On the main pages
-  Reset demo is in the user menu and the Demo data switch is on.
-- Every page is drawn in the reader's color scheme.
-- Every script on every page is a same-origin file its policy runs: a static
-  page carries HQ's policy without the nonce and `'strict-dynamic'`, since a
-  nonce saved into HTML is the same on every visit, and no tag carries one.
-- The first glance is healthy: no alarm on the dashboard, every control on
-  the connection panel passing, and only the agent's held change to do,
-  offering a way to do it, and nothing else waiting in Notifications or
-  dismissed there. No page draws anything else HQ raises. The
-  dashboard's Notifications holds one row, the agent's change to
-  photos.example.com: anything else HQ raises there is settled in
-  `first_glance.py`.
-- Playbooks and Jobs show no warning, error or failed scan, and a playbook
-  Playbooks links has a run a person approved that finished, each task's
-  outcome beside it.
-- Every expense has its receipt.
-- Every place that describes the reader's connection says it is an example.
-- No line ends in a separator with nothing after it.
-- The agents page shows an agent seen recently and a refusal counted, and
-  Notifications holds the change it asked for.
-- The dashboard keeps its readings once it settles, and no reading's caption
-  runs past it at 402 and 1360px.
-- A machine's addresses read as one list that fits.
-- About the demo stays in the bottom left corner at 390, 402, 820 and
-  1360px, the dashboard, a list and Notifications end with room for it so no
-  control is left under it, and it opens the dialog by keyboard, which
-  Escape closes. The dialog is read whole without scrolling on a 1360 by
-  800 window and a 402px phone. Each thing to try in it is a page of the
-  demo and each other link a file in this repository or its author, and it
-  says the day the pages were saved, as HQ writes a day.
-- The command center opens from About the demo and from ⌘K with what it
-  offers, finds each thing it offers by the first word of its name and
-  each word its box suggests as it is typed, and answers a word with no
-  saved search by saying so, in the palette and on the search page, whose
-  own box answers as it is typed into.
-- The page at an address with a query opens its copy before it asks for
-  anything.
-- Each export on Reports downloads under HQ's name for it.
-- `404.html` is HQ's not-found page, and the API document names a server.
-
-HQ's own suite holds the other side: a running HQ with demo data on draws
-the plain mark and no About control or dialog
-(`hq/platform/application/tests/test_demo.py`).
+Each test in `tools/demo_check.py` is named for what it holds: every address a
+page names opens a saved copy, every press is answered, no page loads anything
+from another site or draws a console error, and the first glance is a healthy
+homelab with one thing waiting.
 
 ## Publishing
 
@@ -207,5 +118,5 @@ repository's Pages settings. `demo/` is not copied into the Docker image.
 | `../tools/demo_shots.py` | The docs' screenshots, each declared in `SHOTS` and drawn from the built showcase (`dev:look --docs`). |
 | `examples.py` | A page's own markup apart from the examples it draws in shadow roots, which the build never follows or saves. |
 | `tests/` | Each data set the demo is built from settles; fast and `lint:source` run it on a checkout. |
-| `../tools/demo_check.py` | The checks above; plain unittest, no Django. |
+| `../tools/demo_check.py` | The checks; plain unittest, no Django. |
 | `../tools/demo_pages.py` | What a reader sees on a saved page, as the checks read it. |

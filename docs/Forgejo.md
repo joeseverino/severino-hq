@@ -40,7 +40,7 @@ it stops, run it again: it goes on from there.
 | `hq`, HQ's account | reads and writes the one repository, with a token for each |
 | `operator/servers`, a private repository | its `main` changes only by a pull request, squashed, which you or HQ merge |
 | `reverse-proxy/box` in it | the server's `Caddyfile`, with those sites, and the list of sites HQ changes, `sites.caddy`, empty at first |
-| `/etc/severino-hq-edge.json` and `.allowed_signers` | what tells the [receiver](Deployment.md#installing-the-receiver) on this server to take its files from there, and whose signature to ask for |
+| `/etc/severino-hq-edge.json` and `/etc/severino-hq-edge.allowed_signers` | what tells the [receiver](Deployment.md#installing-the-receiver) on this server to take its files from there, and whose signature to ask for |
 
 Forgejo signs each commit it makes with a key it alone holds. The passwords and
 tokens are files in `/opt/forgejo/secrets`, which only root may read. Move your

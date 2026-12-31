@@ -30,53 +30,44 @@ for HQ: type Public, a custom client ID, here `example-sign-in`, the callback UR
 `admins`. Once it is made, set its type to Confidential and save. A client made
 Confidential at once is given a secret, which HQ has no use for.
 
-HQ's client proves itself at the identity provider's token endpoint with a key
-of its own (`private_key_jwt`, [Security](Security.md#sign-in-key)), so it has
-no client secret. On a host with a TPM, the TPM holds it: add `signer` to
-`host.json` (`deploy/host.example.json` shows it: HQ's address, the
-provider's issuer, and the sign-in and manager client IDs), install it
-(`hq-host install --config`), then make each key and print what to register:
+HQ's client proves itself at Pocket ID with a key of its own, so it has no
+client secret ([Security](Security.md#sign-in-key)). Make the key on the server,
+one of two ways:
 
-```sh
-sudo hq-host sign --provision web
-```
+- **Without a TPM,** this makes the key file and prints what to register:
 
-```sh
-sudo hq-host sign --provision controller
-```
+  ```sh
+  sudo docker exec severino-hq python manage.py sign_in_key
+  ```
 
-Each says what holds its key. Register each as below.
+- **With a TPM,** which then holds the key, take a copy of `host.json`:
 
-On a host already running HQ, the order is: add `signer` to a copy of
-`host.json`, `hq-host install --config` it, provision each key and register it, then restart the web,
-which reads what holds its key only as it starts, and check:
+  ```sh
+  sudo cat /etc/severino-hq/host.json > host.json
+  ```
 
-```sh
-sudo systemctl restart severino-hq-web
-```
+  Add `signer` to it, as `deploy/host.example.json` shows: Pocket ID's address,
+  and the client IDs of sign-in and of the manager. The manager's client is for
+  [agents](API.md#setting-up-a-client): give its ID now, and make its key with
+  `sudo hq-host sign --provision controller` when you register it. Install the
+  file, then make the sign-in key and print what to register:
 
-```sh
-sudo hq-host check
-```
+  ```sh
+  sudo hq-host install --config host.json
+  ```
 
-`hq-host check` fails while the running web holds its key otherwise than
-`host.json` names, with that restart.
-
-On a host without a TPM, leave `signer` out and
-print what to register, which makes the key file the first time:
-
-```sh
-sudo docker exec severino-hq python manage.py sign_in_key
-```
+  ```sh
+  sudo hq-host sign --provision web
+  ```
 
 It prints an Issuer, HQ's own address, and a public key. The Subject and the
-Audience it prints are blank until the settings below name them, and Pocket ID
+Audience it prints may be blank until the settings below name them, and Pocket ID
 fills them in by itself. On the client's Credentials tab, open Advanced, press Add
 credential, and give it that Issuer. Leave Subject and Audience empty. Choose
 Public keys, paste the key, press Add public key, and save with Replay
 protection on.
 
-Then take a copy of `host.json`:
+Then take a copy of `host.json`, unless you have one from above:
 
 ```sh
 sudo cat /etc/severino-hq/host.json > host.json
@@ -105,6 +96,10 @@ cannot reach Pocket ID or does not trust its certificate. It says which.
 on the sign-in page saying so. `sudo hq-host check` says whether HQ still
 reaches Pocket ID. To sign in with a password while it does not, add
 `"SEVERINO_PASSWORD_LOGIN_ENABLED": "1"` to those settings and install them again.
+
+If you add `signer` later, register its key, then run
+`sudo systemctl restart severino-hq-web`, which reads what holds the key only as
+it starts.
 
 The account you installed HQ with holds no email address, so your first sign-in
 makes a new one, `ana-2` beside `ana`. Keep the first for a day when Pocket ID is

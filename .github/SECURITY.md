@@ -1,9 +1,7 @@
 # Security policy
 
-Severino HQ is a self-hosted operations application. Each person who signs
-in holds a role of their own. It runs **only over a private
-Tailscale network**, behind sign-in. The security model is in
-[`docs/Security.md`](../docs/Security.md).
+Severino HQ is self-hosted. It answers only your tailnet or a private network
+you name. The security model is in [`docs/Security.md`](../docs/Security.md).
 
 ## Reporting a vulnerability
 
@@ -29,9 +27,7 @@ reproduce and, where applicable, a suggested mitigation.
 
 ## What's out of scope
 
-- Volumetric public-internet denial of service; HQ is reachable only through
-  the private tailnet.
-- Reports about DEBUG mode behavior (production requires `DEBUG=0` at
-  startup).
+- Volumetric denial of service from the internet, which has no route to HQ.
+- Reports about debug mode, which is off by default.
 - Reports that assume root access to the host or control of the private
-  tailnet without demonstrating an additional boundary failure.
+  network without demonstrating an additional boundary failure.

@@ -7,7 +7,11 @@ A measure is named as OpenTelemetry's semantic conventions name it where they
 have one (``container.memory.usage``) and under ``hq.`` where they do not, with
 its unit in UCUM, so an exporter is a mapping later. A testbed is where and how
 a figure was taken: two testbeds never meet on one axis, so a series is one
-measure on one testbed across releases. Each is reported, never judged: two
+measure on one testbed across releases. The rehearsal's are read from its
+container's own cgroup (``controller/host/rehearse.go``), since Docker's stats
+carry no peak on cgroup v2; its peak holds the page cache the container touched
+and the walk's own process. Production's come from the readings HQ holds
+(``release_snapshots``). Each is reported, never judged: two
 releases are rehearsed on two copies of production's data, so a page's cost is
 judged on fixed data before its change merges (`mise run perf`, the page
 budgets).

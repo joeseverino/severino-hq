@@ -1,10 +1,10 @@
 # Deployment
 
-HQ runs on one Linux host, reachable only over a tailnet. systemd runs it: the
-web container under `severino-hq-web.service`, the controller and the scheduled
-work as oneshot units beside it. A merge to `main` reaches that host through
-two workflow runs and one approval. Nothing on the host is built there or read
-from a checkout.
+HQ runs on one Linux host, reachable over your tailnet or a private network you
+name. systemd runs it: the web container under `severino-hq-web.service`, the
+controller and the scheduled work as oneshot units beside it. A merge to `main`
+reaches that host through two workflow runs and one approval. Nothing on the
+host is built there or read from a checkout.
 
 ```mermaid
 flowchart LR
@@ -115,15 +115,14 @@ never a failure. Once composed, a release that waits for approval is not
 cancelled by a merge but by the newer release's own wait
 ([Releasing a deploy](#releasing-a-deploy)).
 
-Migrations run in a release phase, as Heroku's release phase and an init
-container run them. Every start of the web unit (a deploy's restart, a boot,
-the first start on an empty volume) runs `manage.py release` in a one-shot
-container of the release's image on the web's own mounts, with no network,
-within three minutes (`ReleaseBound`), its output in the unit's journal. Only
-once it exits 0 does the web container start, so the web serves only a schema
-its release phase migrated, and never loads a migration itself. A release phase still
-running at its bound prints every process's stacks (`PYTHONFAULTHANDLER`)
-before it is removed, and fails the start.
+Migrations run in a release phase. Every start of the web unit (a deploy's
+restart, a boot, the first start on an empty volume) runs `manage.py release` in
+a one-shot container of the release's image on the web's own mounts, with no
+network, within three minutes (`ReleaseBound`), its output in the unit's
+journal. Only once it exits 0 does the web container start, so the web serves
+only a schema its release phase migrated, and never loads a migration itself. A
+release phase still running at its bound prints every process's stacks
+(`PYTHONFAULTHANDLER`) before it is removed, and fails the start.
 
 An app's older migrations are squashed into one that makes its tables, which
 names them in Django's `replaces` while their files are deleted. A new
@@ -163,19 +162,17 @@ way forward again removes that copy by itself.
 `tools/pipeline/host-boot-drill.sh` switches to a release that serves and to one
 that cannot, and proves the previous one serves again on its own schema.
 
-A release's migrations meet data before it merges, as GitLab's migration
-pipeline runs them on a production-like clone. `image:verify:upgrade`, one of
-the checks `mise run build` runs (CI's Install check), pulls the
-host image of the commit production runs (`tools/pipeline/production.py
-running`). That release migrates a new volume and seeds it with the bench's
-synthetic records at the bench tests' small scale (`manage.py seed scale
---scale`, `hq/platform/core/bench.py`). The candidate's release phase then
-migrates it, its web must come up healthy, and every stored value must load
-through its shapes (`manage.py stored_json`). How long a migration takes is
-the rehearsal's to say, on a copy of production's own data
-([A rehearsal before approval](#a-rehearsal-before-approval)). `UPGRADE_FROM`
-names another image to upgrade from. With no release live, there is nothing to
-drill.
+A release's migrations meet data before it merges. `image:verify:upgrade`, one
+of the checks `mise run build` runs (CI's Install check), pulls the host image
+of the commit production runs (`tools/pipeline/production.py running`). That
+release migrates a new volume and seeds it with the bench's synthetic records at
+the bench tests' small scale (`manage.py seed scale --scale`,
+`hq/platform/core/bench.py`). The candidate's release phase then migrates it,
+its web must come up healthy, and every stored value must load through its
+shapes (`manage.py stored_json`). How long a migration takes is the rehearsal's
+to say, on a copy of production's own data ([A rehearsal before
+approval](#a-rehearsal-before-approval)). `UPGRADE_FROM` names another image to
+upgrade from. With no release live, there is nothing to drill.
 
 ### Checked once
 
@@ -202,9 +199,7 @@ check of theirs had passed, as the pull request's
 (`compose.yml@refs/pull/<number>/merge`, which `hq-host deploy`
 refuses). On `main`, Sign signs and attests those manifests as main's, and puts
 the public image and the composition, byte for byte, under `<commit>`: no build,
-suite, boot or scan. This follows promotion by digest as SLSA frames it: the
-artifact verified is the one released, its provenance checked before it is
-promoted, as GitHub's merge queue holds a merge to the tree it tested.
+suite, boot or scan.
 
 The promoted image names the pull request's head as its
 `org.opencontainers.image.revision`. Deploy records the commit on main it
@@ -461,6 +456,8 @@ The security properties:
 | `/usr/local/lib/severino-hq-verifier/cosign` | root's pinned cosign, outside the tree a deploy replaces | `hq-host install` |
 | `/usr/local/lib/severino-hq-workerd/workerd` | the runtime of the events Worker on this host, the runner image's copy, outside the tree since every check reads that whole | the host's setup |
 | `/etc/severino-hq/host.json` | the host's own values ([`deploy/host.example.json`](../deploy/host.example.json)) | the operator |
+| `/etc/severino-hq/secrets/` | the connections this machine keeps, encrypted, where `host.json` names no `connect` ([Secrets](Secrets.md#kept-on-this-machine)) | `hq-host connect` |
+| `/etc/severino-hq/backup.env` | who the backups are encrypted to, and how long they are kept ([Backup](Backup.md#enabling-it)) | `hq-host backup --key` |
 | `/etc/systemd/system/` | every unit and drop-in under `deploy/systemd`, plus the drop-ins rendered from `host.json` | the host's setup ([Host setup](#host-setup)) |
 | `/etc/sudoers.d/severino-hq-deploy` | the runner's one rule: `hq-host deploy *` and `hq-host rehearse *`. sudo-rs matches no pattern inside an argument, so root checks the image: exactly one argument, a digest-pinned composition of this repository, signed by its compose workflow | the host's setup |
 | `/etc/credstore.encrypted/` | the Connect token, as an encrypted systemd credential | the operator ([Secrets](Secrets.md)) |
@@ -482,7 +479,7 @@ The security properties:
 | `/opt/apps/severino-hq/secrets/` | made by `deploy/tmpfiles/severino-hq.conf`: the controller's ACME state, and in `seal/` the controller's sealing seed, its account's, mode 0400, lent to a pass read-only ([Secrets](Secrets.md#sealing-to-the-controller)) | the controller, `hq-host controller` and `hq-host release` |
 | `/srv/severino-hq/backups/` | the encrypted archives, root's, mode 0700; each archive mode 0640 with the web group, the newest lent read-only to an applying pass for its off-site copy ([Backup](Backup.md#the-off-site-copy)) | `deploy/tmpfiles/severino-hq.conf`, `hq-host backup` |
 | `/var/lib/severino-hq/seal/public.key` | root's copy of the sealing key's public half, bound read-only into the web container | `hq-host controller` and `hq-host release` |
-| docker volumes `severino-hq_severino_{data,media,exports,bridge}` | the database, uploads, exports and the bridge socket | HQ |
+| docker volumes `severino-hq_severino_{data,media,exports,bridge,automation_bridge,events_bridge}` | the database, uploads, exports and the bridges' sockets | HQ |
 | `/var/log/severino-hq/` | output a deploy keeps off the public log, `setup.log` and `put-back.log`: the last setup, and the last one that put a host back after it failed, `extensions.log`: which extensions a refused deploy would have dropped, and `renovate.log`: every dependency run's own output | `hq-host` |
 
 ### hq-host
@@ -864,82 +861,11 @@ cores, and a busy live app keeps nearly all of them.
 
 ### After a release
 
-HQ keeps each release itself. `/hq/releases/` opens with DORA's delivery
-measures over the last thirty days (`releases.delivery`), derived on read from
-production's deployments: the releases that went live, the change fail rate
-(the share of approved deploys whose check failed) and the median time from a
-failed deploy to the next clean one. Change lead time waits on a commit time in
-the deployment's payload. A strip of charts per testbed follows, then each
-release by its commit's subject, with what moved since the release production
-ran before it (units failing or recovered, server errors while it was live),
-and whether it redeployed or retried a commit, and how its deploy ended: Live
-for the one production runs, Replaced once a later deploy settled production.
-
-A release's page opens with how it ended, when it deployed and what moved since
-the release before; then its findings, its measures beside the previous
-release's with the change between them, grouped by testbed, and the charts of
-each testbed it was measured on, this release marked; then what each page cost
-in its rehearsal, folded, or why its pages were not read; each server error
-raised while it was live, once, with how often and since when and the release
-that went live after it was last raised; and its commit, pull request, Deploy
-run and extensions. Each error's page and row name the release production ran
-when it failed. The server errors since a release went live are a finding. The rehearsal's verdict line in the
-Deploy job's log says whether each check passed.
-
-#### What a release keeps
-
-Each of its deployments that ended, as GitHub's reading last held it: its
-outcome, Deploy run, approver, image and pull request, one that never went
-live included. The sweep that reads GitHub keeps it, and writes only what
-changed, so a release's page and the delivery measures say the same once
-GitHub's reading no longer holds the deployment.
-
-Beside them, a snapshot of what HQ read of itself: a header (when its release
-went live, its failed units, the extensions composed,
-why no page was read) and a flat list of measurements, each `{measure,
-subject, value, unit, testbed}`, the shape continuous-benchmarking stores keep
-(Bencher's, github-action-benchmark's), so the history outlives the releases
-GitHub's reading holds. Every measure is declared once in
-`release_measures.MEASURES`, named as OpenTelemetry's semantic conventions
-name it where they have one (`container.memory.usage`) and under `hq.` where
-they do not, with its unit in UCUM. A testbed is where a figure was taken, and
-two testbeds never meet on one axis or in one verdict:
-
-| Testbed | Its measures, read from |
-| --- | --- |
-| `rehearsal` | each page's queries, repeated queries, rows, HTML and row HTML, from the walk (`page_costs`); the pages walked; the container's anonymous memory and file cache once its first visits end, and its peak after the walk, from its cgroup's `memory.stat` and `memory.peak` by `docker exec`; its time to ready, from `State.StartedAt` to its first ready answer, asked every quarter second, and the CPU it had used by then, from `cpu.stat`, which tells a start that does more from a busy host |
-| `production` | its container's memory and CPU since it started, from the runtime reading; the CPU of each background pass and how many ran in the last hour, as HQ counted them (`passes`); its peak, from HQ's own cgroup's `memory.peak`; each timed unit's last run, from the `host.unit` reading; for a release before HQ measured its own that went live, what the Mac's report read of production |
-| `mac-showcase` | the Mac's report of a release before HQ measured its own, on the showcase seed |
-
-A release's rehearsal is that of the image production runs, kept by the first
-sweep that holds its ended record, whether or not HQ's container can be read,
-so a commit deployed again keeps its newest deployment's. Its production
-figures are taken by the first sweep after its container has run an hour
-(`release_measures.SETTLE`): a peak and CPU since start grow with uptime, so
-every release's are taken at the same one.
-
-The cgroup files are the kernel's (Documentation/admin-guide/cgroup-v2.rst):
-the daemon runs each container in its own cgroup namespace
-(`default-cgroupns-mode` is `private`), so `/sys/fs/cgroup` inside it is
-the container's cgroup, and Docker's stats carry no peak on cgroup v2. The
-peak includes the page cache the container touched and the
-walk's own process, which draws every page; the migrations ran in the release
-phase's container before it.
-
-Only a `judged` measure raises a finding or moves a verdict, and only between
-two releases HQ rehearsed. Queries are exact and compared so. Bytes are held
-to 10%: a page's bytes on a fixed seed repeat within a quarter of a percent,
-but the rehearsal draws production's data, which grows between releases.
-Memory, CPU and time move with load, so they are shown and never judged. A
-change is worked from the two figures as the page writes them, and is empty
-where they read alike.
-
-#### The trend
-
-Each chart's steps are the releases that kept its measure, named by commit, in
-the order they went live, and a rule marks each change in the pages walked,
-since the totals step with the page set rather than the code. A measure of a
-page is drawn as every page summed.
+HQ keeps each release, with what it measured of itself, and shows them at
+`/hq/releases/`: how each deploy ended, what moved since the release before,
+what each page cost and the errors raised while it was live. What each measure is
+and where it is taken is in
+[`release_measures.py`](../hq/platform/application/release_measures.py).
 
 ### The bridge
 
@@ -1066,25 +992,25 @@ that variable names. `test_settings_env.py` holds this table to the code.
 
 ## Network exposure
 
-systemd binds `127.0.0.1:8000` (`severino-hq-web.socket`) from boot to
-shutdown, so port 8000 answers only loopback and no other process on the host
-can bind it, a restart included. It hands the listening socket to `hq-host
-run-web`, which accepts nothing on it: once the container is healthy, which it
-asks as soon as the web's log says it serves (`serve.ready`), `run-web`
-sends the socket to HQ's server through a directory that container alone is
-given, and the server takes it only from root (`controller/host/port.go`). While
-no web serves, a request waits in the kernel's queue for the next one. The
-container is on the host's network: HQ reaches its identity provider as the
-host does, and knows its machine by the host's addresses. A co-located reverse
-proxy terminates TLS and forwards everything to it, the browser UI, `/api/mcp/` and
-`/.well-known/oauth-protected-resource/api` alike. Its address is the only entry
-in `SEVERINO_TRUSTED_PROXIES`, the one source whose forwarded address and
-scheme HQ believes, so `/api/mcp/` sees the tailnet caller the proxy saw. MCP
-clients connect to `/api/mcp/` at HQ's address. Limit host ingress for 443 to the tailnet interface and
-loopback, and forward it from no router.
+systemd binds `127.0.0.1:8000` (`severino-hq-web.socket`) from boot to shutdown,
+so port 8000 answers only loopback and no other process on the host can bind it,
+a restart included. It hands the listening socket to `hq-host run-web`, which
+accepts nothing on it: once the container is healthy, which it asks as soon as
+the web's log says it serves (`serve.ready`), `run-web` sends the socket to HQ's
+server through a directory that container alone is given, and the server takes
+it only from root (`controller/host/port.go`). While no web serves, a request
+waits in the kernel's queue for the next one. The container is on the host's
+network: HQ reaches its identity provider as the host does, and knows its
+machine by the host's addresses. Tailscale Serve, or a reverse proxy of yours on
+the host, terminates TLS and forwards everything to it, the browser UI,
+`/api/mcp/` and `/.well-known/oauth-protected-resource/api` alike. Its address
+is the only entry in `SEVERINO_TRUSTED_PROXIES`, the one source whose forwarded
+address and scheme HQ believes, so `/api/mcp/` sees the tailnet caller the proxy
+saw. MCP clients connect to `/api/mcp/` at HQ's address. On a tailnet, limit
+host ingress for 443 to its interface and loopback. Forward it from no router.
 
-In the server's Caddyfile, HQ's site imports a snippet that answers 403 to
-everything outside Tailscale's two ranges, `100.64.0.0/10` and
+With a Caddy on a tailnet, HQ's site in its Caddyfile imports a snippet that
+answers 403 to everything outside Tailscale's two ranges, `100.64.0.0/10` and
 `fd7a:115c:a1e0::/48` (`reach.TAILNET`), and the server itself:
 
 ```caddyfile
@@ -1568,8 +1494,8 @@ systemctl status severino-hq-web.service
 sudo /usr/local/lib/severino-hq/deploy/bin/hq-host verify
 ```
 
-From a device on the tailnet, every URL redirects to `/accounts/login/` until
-you sign in; the audit log records the sign-in.
+From a device HQ lets in, a page redirects to `/accounts/login/` until you sign
+in; the audit log records the sign-in.
 
 | Symptom | Cause |
 | :--- | :--- |

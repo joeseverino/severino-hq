@@ -106,7 +106,9 @@ the connections can see.
 
 ## 4. Residue
 
-- [`README.md`](../README.md): the badge URLs (`github.com/<owner>/<repo>`).
+- [`README.md`](../README.md): the badge, image, clone and demo addresses.
+- The image's name in `tools/pipeline/install_blocks.py` and
+  `mise-tasks/image/verify/trial`.
 - [`.github/SECURITY.md`](../.github/SECURITY.md): the reporting address.
 - `Documentation=` in `deploy/systemd/*`: the repository URL.
 - The controller's outbound `User-Agent`, `nwsUserAgent` in

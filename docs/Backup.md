@@ -102,10 +102,7 @@ What holds:
   host. Make the bucket with it on the operator's machine, then revoke it or
   keep it there.
 
-Requests are signed with the AWS SDK's SigV4 signer alone
-(`github.com/aws/aws-sdk-go-v2/aws/signer/v4`), which adds a fraction of the
-weight its S3 client would. One `PUT` carries an archive, up to R2's 5 GiB
-single-upload limit.
+One upload carries an archive, up to R2's 5 GiB limit.
 
 ### Setting it up
 
@@ -119,12 +116,16 @@ npx wrangler r2 bucket create <bucket> && npx wrangler r2 bucket lock add <bucke
 
 The lock keeps each copy for 90 days, and the lifecycle rule removes it the
 day after. Then, in the dashboard under R2, Manage API tokens, create an
-Object Read & Write token for that bucket alone. Store its Access Key ID,
-Secret Access Key, the account's S3 endpoint
-(`https://<account id>.r2.cloudflarestorage.com`) and the bucket as the item
-[Connections](Connections.md#cloudflare-r2-backups) describes, with `manages`
-set to `1`. The next controller pass probes the bucket, and the one after the
-nightly backup uploads its archive.
+Object Read & Write token for that bucket alone, and connect it on the server,
+which asks for the Secret Access Key:
+
+```sh
+sudo hq-host connect r2 access_key_id='<access key ID>' bucket='<bucket>' url='https://<account id>.r2.cloudflarestorage.com' manages=yes
+```
+
+Where HQ reads a 1Password vault, it is
+[an item there](Connections.md#cloudflare-r2-backups). The next controller pass
+probes the bucket, and the one after the nightly backup uploads its archive.
 
 ## Restore
 
@@ -195,8 +196,3 @@ machine, or left out where `host.json` names `connect`.
 
 An archive made by the release before is restored by the same steps. It holds no
 `acme/`, so on a new server renew each certificate once in HQ.
-
-`controller/host/restore_test.go` is the restore drill, which CI runs on every
-pull request. The Molecule scenarios restore an archive with systemd's own
-encryption, over an HQ whose machine has another key and, at each release, on a
-server HQ was taken off.
