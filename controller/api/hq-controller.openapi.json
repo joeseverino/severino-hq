@@ -4305,6 +4305,9 @@
           "severity": {
             "type": "string"
           },
+          "scope": {
+            "type": "string"
+          },
           "first_patched_version": {
             "type": [
               "string",
@@ -4323,6 +4326,7 @@
           "ecosystem",
           "manifest_path",
           "severity",
+          "scope",
           "url"
         ]
       },

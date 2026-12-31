@@ -17,7 +17,6 @@ from typing import Any, NamedTuple, Self
 
 from django.conf import settings
 from django.utils import timezone
-from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.contract import ObservationRecord, ReadingPart
 from hq.domains.control_plane.observations.git_repository import HeadCommit
@@ -37,7 +36,6 @@ from hq.domains.control_plane.observations.github import (
 )
 from hq.domains.control_plane.observations.github_pulls import (
     FAILING_CONCLUSIONS,
-    AlertCounts,
     CheckRun,
     JobFailure,
     PullRequestRecord,
@@ -51,10 +49,10 @@ from hq.platform.application.labels import dotted, short_commit
 from . import asks, deploy_outcomes, release_timeline
 from .action_links import read_link
 from .check_refusals import Refused
-from .containers.image_findings import SERIOUS
 from .deploy_outcomes import PRODUCTION
 from .failure_causes import NO_CAUSE, failing_said, refused_by, stated
 from .freshness import Freshness, freshness
+from .github_alerts import DEVELOPMENT, OpenAlerts, severity_rank
 from .github_public import RepositoryKey, repository_key
 from .inbound_events import Told, told
 from .labels import say
@@ -104,13 +102,6 @@ def check_state(said: str) -> CheckState:
     return CheckState(check_word(said), _STANDS.get(said, asks.IDLE))
 
 
-# The one severity secret scanning reports: a credential found in the code.
-LEAKED = "leaked"
-# Alert severities, worst first, across every part that reports them.
-SEVERITY_ORDER = ("critical", "high", "medium", "moderate", "low", "note", "warning", "error", LEAKED, "unknown")
-# The alerts that put a repository in Notifications: a leaked credential is
-# usable by whoever reads the code, whatever its scanner calls it.
-SERIOUS_ALERTS = (*SERIOUS, LEAKED)
 # GitHub's list of each part's open alerts, under the repository's
 # ``/security``: the overview there leads with a security policy, not alerts.
 ALERT_PAGES: Mapping[ReadingPart, str] = {
@@ -284,12 +275,10 @@ def check_step(run: CheckRun) -> Step:
     return Step(run.name, standing, by=PROVIDER)
 
 
-def _severity_rank(level: str) -> int:
-    return SEVERITY_ORDER.index(level) if level in SEVERITY_ORDER else len(SEVERITY_ORDER)
-
-
 @dataclass(frozen=True, slots=True)
-class Repository:
+class Repository(OpenAlerts):
+    alert_parts = tuple(ALERT_PAGES)
+
     name: str
     record: RepositoryRecord
     observed_at: datetime | None
@@ -475,82 +464,6 @@ class Repository:
         return tuple(workflow_run(run) for run in self.runs if newest[run.name] is run)
 
     @property
-    def serious_alerts(self) -> int:
-        return sum(self.alerts_at(level) for level in SERIOUS_ALERTS)
-
-    @property
-    def leaked_credentials(self) -> int:
-        return self.alerts_at(LEAKED)
-
-    def alerts_of(self, part: ReadingPart) -> AlertCounts:
-        """``part``'s open alerts by severity, none where it was not read."""
-
-        return next((counts for name, counts in self.record.alerts.items() if name == part.name), {})
-
-    def alerts_at(self, level: str) -> int:
-        return sum(counts.get(level, 0) for counts in self.record.alerts.values())
-
-    @property
-    def severities(self) -> list[str]:
-        """Open alerts by severity in words, worst first: ``["2 high", "1 low"]``."""
-
-        totals: dict[str, int] = {}
-        for counts in self.record.alerts.values():
-            for level, n in counts.items():
-                totals[level] = totals.get(level, 0) + n
-        return [f"{totals[level]} {level}" for level in sorted(totals, key=_severity_rank)]
-
-    @property
-    def serious_said(self) -> tuple[str, str]:
-        """What its serious alerts are called, as one and as many: leaked
-        credentials where every one is, else serious alerts."""
-
-        if self.leaked_credentials == self.serious_alerts:
-            return "leaked credential", "leaked credentials"
-        return "serious alert", "serious alerts"
-
-    @property
-    def alerts_said(self) -> Phrase:
-        """The open alerts counted in their tone, the serious ones named in the
-        words Notifications counts them in, and none as clear only where
-        every part was read. Every page that counts a repository's alerts says
-        this."""
-
-        if not self.record.alerts:
-            return Phrase("Not offered" if self.unoffered.issuperset(part.name for part in ALERT_PAGES) else "Not read")
-        if not self.open_alerts:
-            read = [part.label for part in ALERT_PAGES if part.name in self.record.alerts]
-            return Phrase(f"No open {get_text_list(read, 'or')}") if self.alerts_unread else Phrase("Clear", Tone.GOOD)
-        if not self.serious_alerts:
-            return Phrase(counted(self.open_alerts, "open alert", "open alerts"), Tone.ATTENTION)
-        serious = counted(self.serious_alerts, *self.serious_said)
-        if self.serious_alerts == self.open_alerts:
-            return Phrase(serious, Tone.SERIOUS)
-        return Phrase(f"{counted(self.open_alerts, 'open alert', 'open alerts')}, {serious}", Tone.SERIOUS)
-
-    @property
-    def alerts_unread(self) -> str:
-        """The parts whose alerts were not read while another's were, and those GitHub does not offer here."""
-
-        if not self.record.alerts:
-            return ""
-        missing = [part for part in ALERT_PAGES if part.name not in self.record.alerts]
-        unoffered = [part.label for part in missing if part.name in self.unoffered]
-        unread = [part.label for part in missing if part.name not in self.unoffered]
-        return str(
-            dotted(
-                f"Not read: {', '.join(unread)}" if unread else "",
-                f"Not offered: {', '.join(unoffered)}" if unoffered else "",
-            )
-        )
-
-    @property
-    def alerts_detail(self) -> str:
-        """What stands behind ``alerts_said``: the open alerts by severity, and the parts not read."""
-
-        return str(dotted(*self.severities, self.alerts_unread))
-
-    @property
     def update_pulls(self) -> tuple[PullRequestRecord, ...]:
         """Open pull requests of an app update, Renovate's or HQ's own proposal, newest first."""
 
@@ -608,6 +521,7 @@ class Repository:
                             dotted(
                                 "No update open",
                                 f"fixed in {fixed}" if fixed else "no fixed version yet",
+                                "development dependency" if alert.get("scope") == DEVELOPMENT else "",
                                 str(alert.get("manifest_path") or ""),
                             )
                         ),
@@ -640,11 +554,7 @@ class Repository:
             package = str(alert.get("package") or "").lower()
             if not package or not any(package in text for text in updates):
                 found.append(alert)
-        return sorted(found, key=lambda alert: _severity_rank(str(alert.get("severity") or "")))
-
-    @property
-    def open_alerts(self) -> int:
-        return sum(sum(counts.values()) for counts in self.record.alerts.values())
+        return sorted(found, key=lambda alert: severity_rank(str(alert.get("severity") or "")))
 
     def alert_links(self, levels: Collection[str] = ()) -> tuple[ActionLink, ...]:
         """A link to GitHub's list of each part's open alerts, the part holding
@@ -656,7 +566,7 @@ class Repository:
             held = [level for level, n in counts.items() if n]
             if held and (not levels or any(level in levels for level in held)):
                 link = read_link(f"alerts-{part.name}", part.label, f"{self.url}/security/{page}")
-                found.append((min(map(_severity_rank, held)), link))
+                found.append((min(map(severity_rank, held)), link))
         return tuple(link for _, link in sorted(found, key=lambda item: item[0]))
 
     @property

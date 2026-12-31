@@ -251,6 +251,9 @@ class DependabotAlert(TypedDict, total=False):
     ecosystem: str
     manifest_path: str
     severity: str
+    # "development" for a package only building or testing uses, else
+    # "runtime"; "" where GitHub does not say, which counts as runtime.
+    scope: str
     # None where no version fixes it yet.
     first_patched_version: str | None
     url: str

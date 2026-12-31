@@ -44,6 +44,9 @@ func (g *githubRepository) alerts(ctx context.Context) (map[string]map[string]in
 	)
 	var dependabot *[]runtime.DependabotAlert
 	found := map[string]map[string]int{}
+	if len(updates) > 0 {
+		code = slices.DeleteFunc(code, repeatsDependabot)
+	}
 	if codeRead {
 		found[string(runtime.PartCodeScanning)] = severityCounts(codeScanningSeverities(code))
 	}
@@ -66,6 +69,13 @@ func (g *githubRepository) alerts(ctx context.Context) (map[string]map[string]in
 // for nil.
 func (g *githubRepository) codeScanning(ctx context.Context, ref *string) ([]githubapi.CodeScanningAlertItems, error) {
 	return json200(g.api.CodeScanningListAlertsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.CodeScanningListAlertsForRepoParams{Ref: ref, State: new(githubapi.CodeScanningListAlertsForRepoParamsStateOpen), PerPage: new(githubListPage)}))
+}
+
+// repeatsDependabot is whether a code scanning alert is OpenSSF Scorecard's
+// one result for every known vulnerability among the dependencies, each of
+// which Dependabot raises an alert of its own for.
+func repeatsDependabot(alert githubapi.CodeScanningAlertItems) bool {
+	return alert.Tool.Name == "Scorecard" && alert.Rule.ID == "VulnerabilitiesID"
 }
 
 func codeScanningSeverities(alerts []githubapi.CodeScanningAlertItems) []string {
@@ -123,7 +133,7 @@ func dependabotAlert(alert githubapi.DependabotAlert) runtime.DependabotAlert {
 	}
 	found := runtime.DependabotAlert{
 		Number: alert.Number, Package: pkg.Name, Ecosystem: pkg.Ecosystem, ManifestPath: alert.Dependency.ManifestPath,
-		Severity: strings.ToLower(cmp.Or(string(alert.SecurityAdvisory.Severity), "unknown")), URL: alert.HTMLURL,
+		Severity: strings.ToLower(cmp.Or(string(alert.SecurityAdvisory.Severity), "unknown")), Scope: alert.Dependency.Scope, URL: alert.HTMLURL,
 	}
 	if patched := alert.SecurityVulnerability.FirstPatchedVersion.Identifier; patched != "" {
 		found.FirstPatchedVersion = &patched

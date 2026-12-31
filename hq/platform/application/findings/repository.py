@@ -24,11 +24,10 @@ from ..dependency_updates import DEPENDENCY_UPDATES, RUN_NOW, Updater, updated_b
 from ..deploy_outcomes import signature_verified
 from ..derivations import reached
 from ..failure_causes import NO_CAUSE, VULNERABILITY, failure_cause
+from ..github_alerts import LEAKED, SERIOUS_ALERTS, SEVERITY_ORDER
 from ..github_estate import (
     ALERT_PAGES,
     REPOSITORY_KIND,
-    SERIOUS_ALERTS,
-    SEVERITY_ORDER,
     WAITING_RULE,
     WAITING_SERIOUS_AFTER,
     Repository,
@@ -220,16 +219,22 @@ _SETTLES = {
 }
 
 
-def _alert_parts(repo: Repository) -> tuple[tuple[ReadingPart, str], ...]:
-    """Each part with open serious alerts and its counts, worst first: (Dependabot, "1 critical, 2 high")."""
+def _alert_parts(repo: Repository) -> tuple[tuple[ReadingPart, str, str], ...]:
+    """Each part with open serious alerts, its counts, worst first, and those
+    only development meets: (Dependabot, "1 critical, 2 high", "1 in a development dependency")."""
 
     found = []
     for part in ALERT_PAGES:
         counts = repo.alerts_of(part)
         held = [f"{counts[level]} {level}" for level in SEVERITY_ORDER if level in SERIOUS_ALERTS and counts.get(level)]
         if held:
-            found.append((part, ", ".join(held)))
+            development = repo.development_said(counts, SERIOUS_ALERTS) if part is DEPENDABOT else ""
+            found.append((part, ", ".join(held), development))
     return tuple(found)
+
+
+def _listed(*said: str) -> str:
+    return ", ".join(filter(None, said))
 
 
 def _updates_press(repo: Repository, project: Project) -> Press | None:
@@ -243,7 +248,7 @@ def _updates_press(repo: Repository, project: Project) -> Press | None:
     return Press(DEPENDENCY_UPDATES, project.slug, variant="on") if updater is Updater.NONE else None
 
 
-HIGH = Level(Tone.ATTENTION, "a high severity alert is open")
+HIGH = Level(Tone.ATTENTION, "a high severity alert is open, or a critical one in a development dependency")
 CRITICAL = Level(Tone.SERIOUS, "a leaked credential or a critical alert is open")
 
 
@@ -267,13 +272,13 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     finding = _about(
         repo,
         claim=counted(repo.serious_alerts, one, many),
-        crossed=CRITICAL if repo.leaked_credentials or repo.alerts_at("critical") else HIGH,
-        gist=ended("; ".join(f"{counts} from {part.label}" for part, counts in parts)),
+        crossed=CRITICAL if repo.reaches(LEAKED, "critical") else HIGH,
+        gist=ended("; ".join(_listed(f"{counts} from {part.label}", scope) for part, counts, scope in parts)),
         evidence=(
-            *((part.label, counts) for part, counts in parts),
+            *((part.label, _listed(counts, scope)) for part, counts, scope in parts),
             *((("No update open", str(len(unanswered))),) if unanswered else ()),
         ),
-        steps=tuple(press if press and part is DEPENDABOT else _SETTLES[part] for part, _counts in parts),
+        steps=tuple(press if press and part is DEPENDABOT else _SETTLES[part] for part, _counts, _scope in parts),
         primary=opens("Open updates", updates) if updates else opens("Open alerts", kinds[0].url),
         offers=kinds if updates or len(kinds) > 1 else (),
         # Every one a Dependabot alert no version fixes yet.

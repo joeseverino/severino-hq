@@ -338,6 +338,20 @@ def repositories():
         if name == UPDATED:
             record.update(everyday(name))
             record["access"]["allowed_actions"] = "selected"
+            # Its tests alone use what this alert names.
+            record["alerts"] = {"dependabot": {"medium": 1}}
+            record["dependabot_alerts"] = [
+                {
+                    "number": 12,
+                    "package": "example-test-runner",
+                    "ecosystem": "npm",
+                    "manifest_path": "web/package-lock.json",
+                    "severity": "medium",
+                    "scope": "development",
+                    "first_patched_version": "3.2.1",
+                    "url": f"https://github.com/example/{name}/security/dependabot/12",
+                }
+            ]
         if name == APPS:
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_service(BUILT, build=True), DNS_SERVER]

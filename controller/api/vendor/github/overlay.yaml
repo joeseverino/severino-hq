@@ -73,9 +73,10 @@ actions:
   - target: $.components.schemas['full-repository'].properties.permissions.properties.push
     update:
       x-go-type-skip-optional-pointer: false
-  # An alert's dependency is an inline object the slice cannot narrow; its
-  # enums go, since nothing reads them and they generate bare package-level names.
-  - target: $.components.schemas['dependabot-alert'].properties.dependency.properties.scope
+  # An alert's dependency is an inline object the slice cannot narrow. Its
+  # enums generate bare package-level names, so its scope is read as text and
+  # its relationship, which nothing reads, goes.
+  - target: $.components.schemas['dependabot-alert'].properties.dependency.properties.scope.enum
     remove: true
   - target: $.components.schemas['dependabot-alert'].properties.dependency.properties.relationship
     remove: true
