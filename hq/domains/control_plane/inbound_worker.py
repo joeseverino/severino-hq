@@ -209,11 +209,11 @@ def pages(**frame: object) -> dict[str, str]:
 
     site = settings.SEVERINO_SITE_NAME
     lede = f"The Cloudflare Worker that receives {site}'s webhooks, so {site} itself is never exposed to the internet."
-    head = Page(title="Inbound events", lede=lede)
+    head = Page(title="Events Worker", lede=lede)
     root = {"page": head, "page_status": (Linked("Demo", source.DEMO), Linked("Repository", source.REPOSITORY))}
     return {
         ROOT: _drawn(PAGE, {**root, **frame}),
-        MISSING: _drawn("404.html", {**PAGE_MISSING, "back": "Back to inbound events", **frame}),
+        MISSING: _drawn("404.html", {**PAGE_MISSING, "back": "Back to Events Worker", **frame}),
     }
 
 
