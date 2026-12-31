@@ -302,7 +302,7 @@ def _verdict(
 ) -> Verdict:
     before = _sha(line.before(deployment))
     commit = _sha(deployment)
-    began, _until = line.window(deployment) or (None, None)
+    began, until = line.window(deployment) or (None, None)
     return verdict(
         deploy_outcomes.went_live(deployment),
         readings.get(commit),
@@ -310,6 +310,7 @@ def _verdict(
         readings.get(before),
         server_errors=errors[began],
         redeploy=commit if line.redeploys(deployment) else "",
+        runs=until is None,
     )
 
 
