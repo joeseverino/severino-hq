@@ -3,7 +3,7 @@
 HQ runs on one Linux host, reached over your tailnet or a private network you
 name. systemd runs all of it: the web container under
 `severino-hq-web.service`, and the controller and the scheduled work beside it.
-A merge to `main` reaches that host through two workflow runs and one approval.
+A merge to `main` reaches that host through one workflow run and one approval.
 Nothing is built on the host or read there from a checkout.
 
 | To | Read |
@@ -20,18 +20,22 @@ Nothing is built on the host or read there from a checkout.
 
 | Workflow | Started by | Does |
 | :--- | :--- | :--- |
-| **CI** (`ci.yml`) | every pull request, a draft included | runs [every gate](Development.md#what-a-pull-request-runs), builds the images, installs them, signs them as the pull request's, then passes **Ready** when every job did |
+| **CI** (`ci.yml`) | a pull request into `main`, `feature/` or `fix/`, a draft included | runs [every gate](Development.md#what-a-pull-request-runs), builds the images, installs them, signs them as the pull request's, then passes **Ready** when every job did |
 | **Deploy** (`deploy.yml`) | a merge to `main`, or a person | signs the merge's images, rehearses the release, waits for approval, deploys it, then deploys the inbound-events Worker |
-| **Sign** (`compose.yml`) | CI and Deploy, as a job of each | signs the release's three images. On `main` it also attests each one's SBOM and tags it with the commit |
+| **Sign** (`compose.yml`) | CI and Deploy, as a job of each | signs the release's three images. On `main` it also attests each one's SBOM, and tags the two a host may deploy with the commit |
 | **Scan and caches** (`main.yml`) | a merge to `main` | scans the code a pull request's scan is compared with, and saves the caches its jobs restore |
+| **Demo** (`demo.yml`) | a merge to `main`, and once a week | publishes the example homelab to GitHub Pages |
+| **HQ Edge** (`hq-edge.yml`) | a merge to `main` that changes controller code | releases [the receiver](Caddy.md#installing-the-receiver) when its version moved |
 | **Publish** (`publish.yml`) | a person | [offers a version to other people](#publishing-a-version) |
 
 Only a merge to `main` makes a release. A merge in the extensions' repository
 starts nothing here: it reaches production when a pull request here pins its
 commit ([Composition](Plugins.md#composition)).
 
-A pull request never starts Deploy, so its code never reaches the self-hosted
-runner. The runner dials out to GitHub, and nothing inbound is opened.
+No pull request's run can deploy: the host takes only images signed on `main`,
+in a run a person approved
+([What a host installs](Security.md#what-a-host-installs)). The self-hosted
+runner dials out to GitHub, and nothing inbound is opened.
 
 ### The images
 
@@ -76,8 +80,7 @@ be up to date before merging** keeps a merge's tree the one its pull request
 tested.
 
 A pull request's signature names the pull request, so `hq-host deploy` refuses
-it. On `main`, Sign signs the same bytes as `main`'s and tags them with the
-commit. A `pr-` tag says only that a pull request built the image, whether or
+it. On `main`, Sign signs the same bytes as `main`'s. A `pr-` tag says only that a pull request built the image, whether or
 not it passed.
 
 A fork's pull request reads no secret, so its images are not built. Push its
@@ -125,9 +128,9 @@ found. Approve or reject it there, in GitHub or GitHub Mobile
 HQ shows the waiting run and links to it, and never answers GitHub for you.
 
 - **A rehearsal that failed still asks**, since the installed `hq-host` may not
-  know how to start a release that changes how it is started. Approve it and the
-  release's own code rehearses it again. A real failure is refused there, and
-  production stays as it was.
+  know how to start a release that changes how it is started. Approving it is
+  safe: the deploy rehearses it again with the release's own code
+  ([step 6](#a-deploy)).
 - **A newer release replaces one that waits.** The newer tree holds the older
   change, so nothing is lost.
 - **Each attempt is approved on its own.** After a failed deploy, choose
@@ -140,9 +143,8 @@ Run **Deploy** with the commit to put back, and approve it. A rollback to a
 commit from before an extension was added would drop that extension, so it is
 refused. Revert the change instead.
 
-A person at a terminal on the host can deploy an image without GitHub, with
-`sudo hq-host deploy IMAGE`
-([What a host installs](Security.md#what-a-host-installs)).
+Without GitHub, a person at a terminal on the host deploys an image
+[by hand](#a-deploy).
 
 A rollback by hand keeps the schema the newer release left, since nothing
 unapplies a migration. The older release must be able to run on it, or the
@@ -168,15 +170,15 @@ GitHub's own records say it:
 
 ### Deployment outcomes
 
-[`deploy/outcomes.json`](../deploy/outcomes.json) declares each outcome
-`hq-host deploy` can end with:
+[`deploy/outcomes.json`](../deploy/outcomes.json) declares each way a deploy can
+end:
 
 | Outcome | When | Production runs |
 | :--- | :--- | :--- |
 | *success* | the release went live | the release |
-| *failure* | the release never went live | the previous image |
+| *failure* | the release never went live, or its job failed before the deploy began | the previous image |
 | *error* | it never went live, and putting the previous image back failed too | unknown until someone looks at the host |
-| *inactive* or *failure* | the deploy never began: not approved, superseded or cancelled while it waited | the previous image |
+| *inactive* | it was not approved, or was superseded or cancelled while it waited | the previous image |
 | *error*, interrupted | the deploy began, then was cancelled or timed out, or its runner was lost | unknown until `hq-host verify` reads the host |
 
 ## When a run fails
@@ -191,8 +193,8 @@ Every log is public, so the detail is kept apart:
 
 | Where | Holds |
 | :--- | :--- |
-| the run's log and summary | the failed step and its error, the host's failing tests and counts. Nothing there names an extension or the host |
-| `failure-logs-<check run id>`, one artifact for each failed job | what the log withheld, such as the composed suite's output or a container's log, sealed to the operator and the controller |
+| the run's log and summary | the failed step and its error, the host's failing tests and counts. Nothing there names an extension. A job on the self-hosted runner prints the machine's name |
+| `failure-logs-<check run id>`, from Check extensions and Production image | what the log withheld, such as the composed suite's output or a container's log, sealed to the operator and the controller |
 | `failure-logs-fuzz` | each input the fuzzer failed on, public, at its path under `controller/` |
 | `/var/log/severino-hq/` on the host | what a deploy ran, readable by root alone |
 
@@ -562,10 +564,10 @@ that). It has ten minutes, and the least share of the CPU while HQ is busy.
 | `pages` | every page in the menu answers the first operator. `<n>-failed` counts those that do not, `unread` means none were read, and `no-operator`, which passes, that the copy has nobody to sign in as |
 | `live` | the live HQ did not restart meanwhile |
 
-The run's page words each check. Each step's output is in
-`/var/log/severino-hq/rehearsal.log`, and the record, with what each page cost,
-in `/var/lib/severino-hq/rehearsal-pages.json`. HQ shows it on the deploy and the
-release's page. No release is refused for what a page costs.
+The run's page lists these as they are. HQ words each on its page for the deploy.
+Each step's output is in `/var/log/severino-hq/rehearsal.log`, and the record, with
+what each page cost, in `/var/lib/severino-hq/rehearsal-pages.json`, which HQ shows
+on the release's page. No release is refused for what a page costs.
 
 One rehearsal runs at a time, and never beside a deploy. One that was killed
 leaves containers and a copy of the database, which the next rehearsal or deploy
