@@ -281,7 +281,7 @@ else's. The worker does one run at a time.
   machines and mode. It never ends a run someone else asked for.
 - As its turn comes, a run whose playbook was adopted at another commit since,
   or whose asker may no longer run it, ends refused.
-- A server's [publish](Deployment.md#sites-from-git) waits in the same queue as
+- A server's [publish](Caddy.md#sites-from-git) waits in the same queue as
   the runs that change its machine. A preview or a read does not hold it up.
 
 `automation.run.cancel` cancels a run no worker has started. A person may cancel
@@ -377,7 +377,7 @@ everything the page names:
 - the release of the commit's apps, on each machine that has one to release,
   after that;
 - the Caddy files that wait on each server of the repository
-  ([Sites from git](Deployment.md#sites-from-git)), loaded last.
+  ([Sites from git](Caddy.md#sites-from-git)), loaded last.
 
 The person needs the capability for each. A change to the preview, a playbook,
 a machine, a commit to release or a file that waits stales a held request. The

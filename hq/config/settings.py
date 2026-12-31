@@ -4,7 +4,7 @@ Every setting HQ relies on is stated here, Django's defaults included, so no
 default can move underneath it. A value comes from the environment only where
 it differs per deployment or is secret, through the env_* readers below. Every
 variable, and what production needs of it, is in the table in
-docs/Deployment.md#configuration, which a test holds to this file.
+docs/Settings.md, which a test holds to this file.
 """
 
 import contextlib

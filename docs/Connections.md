@@ -88,7 +88,7 @@ An SSH key made for HQ alone, its public half in the machine's authorized_keys. 
 
 Where HQ manages Caddy, only updating its sites and certificates. Full access anywhere else.
 
-[Connecting a Caddy server](Deployment.md#connecting-a-caddy-server)
+[Connecting a Caddy server](Caddy.md#connecting-a-caddy-server)
 
 ```sh
 sudo hq-host connect ssh host='HOST' host_key='HOST_KEY' port='PORT' user='USER' < KEY_FILE

@@ -88,7 +88,7 @@ CADDY = "caddy"
 def _served(_record: object) -> Reading:
     if site_servers():
         return Reading.met()
-    steps = docs_url("Deployment.md", "sites-from-git")
+    steps = docs_url("Caddy.md", "sites-from-git")
     held = sorted(map(folder_of, folders()))
     if not held:
         return Reading.unmet(fix_url=steps)
@@ -224,7 +224,7 @@ def pull_url(repository: str, server: str, fault: CaddyFault | None) -> str:
 
 
 def _receiver(_server: SiteServer, _fault: CaddyFault | None) -> ActionLink | None:
-    url = docs_url("Deployment.md", "installing-the-receiver")
+    url = docs_url("Caddy.md", "installing-the-receiver")
     return opens("Open the steps", url) if url else None
 
 

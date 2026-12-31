@@ -164,7 +164,7 @@ SSH_TRANSPORT: ConnectionShape = ConnectionShape(
     default_provider="ssh",
     reaches="Where HQ manages Caddy, only updating its sites and certificates. Full access anywhere else.",
     manages="Needed with the role caddy, else optional.",
-    guide=("Connecting a Caddy server", "Deployment.md", "connecting-a-caddy-server"),
+    guide=("Connecting a Caddy server", "Caddy.md", "connecting-a-caddy-server"),
 )
 
 # A connection's name, as its vault item gives it and the renderer files it: a

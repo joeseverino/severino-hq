@@ -7,7 +7,7 @@ is where passkeys come from, and agents over MCP need it ([AI and HQ](AI.md)).
 HQ works with no other provider yet.
 
 HQ's sign-in settings (`SEVERINO_OIDC_*`) go under `settings` in `host.json`
-([Deployment](Deployment.md#configuration)). None of them is a secret.
+([Settings](Settings.md#yours-to-set)). None of them is a secret.
 
 ## Setting it up
 

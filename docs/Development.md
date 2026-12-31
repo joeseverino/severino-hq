@@ -23,8 +23,8 @@ that signs you in.
   `uv add` honor it too: change the lock outside a mise task, or with
   `UV_LOCKED=0`. Which groups a sync installs is in
   [Dependencies](Dependencies.md#pins).
-- **Settings.** Nothing reads a `.env` file. Production's configuration is in
-  [Deployment](Deployment.md#configuration).
+- **Settings.** Nothing reads a `.env` file. Every variable HQ reads is in
+  [Settings](Settings.md).
 
 ## Tasks
 

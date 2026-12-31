@@ -10,7 +10,7 @@ import (
 )
 
 // installerNames is each of HQ's settings an installer chooses, which
-// docs/Deployment.md's table is held to (test_settings_env.py). No secret is
+// docs/Settings.md is held to (test_settings_env.py). No secret is
 // among them: HQ makes its own, and a connection's go through hq-host connect.
 //
 //go:embed settings.json
@@ -44,7 +44,7 @@ func (s Settings) names() []string { return slices.Sorted(maps.Keys(s)) }
 func checkSettings(settings Settings) error {
 	for _, name := range settings.names() {
 		if !slices.Contains(installers, name) {
-			return fmt.Errorf("settings.%s isn't a host.json setting: docs/Deployment.md lists them, and a secret is never one", name)
+			return fmt.Errorf("settings.%s isn't a host.json setting: docs/Settings.md lists them, and a secret is never one", name)
 		}
 		if value := settings[name]; value == "" || strings.ContainsAny(value, "\x00\r\n") {
 			return fmt.Errorf("settings.%s must be one line, and not empty; leave it out to use HQ's default", name)

@@ -90,7 +90,7 @@ Tailscale and without it:
 1. **Sign in through Pocket ID** yourself: [Single Sign-On](Single-Sign-On.md).
 2. **Enable agent access.** Set `SEVERINO_API_RESOURCE` to HQ's address with
    `/api` after it, such as `https://hq.example.com/api`, where HQ's
-   [other settings](Deployment.md#configuration) are.
+   [other settings](Settings.md#yours-to-set) are.
 3. **Let HQ manage agents in Pocket ID.** This takes
    [two steps there](API.md#setting-up-a-client), once.
 4. **Add the agent.** In HQ, open **Agents** and press **Add an agent**, which

@@ -6,7 +6,7 @@ file's, and HQ knows none of what they mean. Sending it has the controller
 start that workflow on a branch of HQ's own, and, once the run passed, take the
 one commit it wrote as a pull request (``controller/providers/github_workflow.go``).
 Once that commit's checks pass, HQ merges it, and it reaches a server as any
-other merge does. docs/Deployment.md, "Forms from git".
+other merge does. docs/Caddy.md, "Forms from git".
 
 Its security properties:
 

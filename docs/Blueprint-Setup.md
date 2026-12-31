@@ -80,7 +80,7 @@ your own, or any with extensions in them, that repository is your copy.
 
 `/etc/severino-hq/host.json` on the host, in the shape of
 [`deploy/host.example.json`](../deploy/host.example.json), holds HQ's
-address, its [settings](Deployment.md#configuration) and, where the host has them, the vault, Connect, the runner and any
+address, its [settings](Settings.md#yours-to-set) and, where the host has them, the vault, Connect, the runner and any
 grants. [`Config`](../controller/host/config.go) says what each field is,
 and the host's setup renders the host's drop-ins from it
 ([Secrets](Secrets.md#setting-up-1password-connect)).

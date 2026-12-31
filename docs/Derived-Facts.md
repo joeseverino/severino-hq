@@ -293,7 +293,7 @@ site was not asked, or where what came back does not tell. A service with no
 health check of its own stands as that (`service_health`).
 
 A route is a line of its server's own files, so HQ observes it and never adopts
-it ([Sites from git](Deployment.md#sites-from-git)). One that forwards to
+it ([Sites from git](Caddy.md#sites-from-git)). One that forwards to
 whichever host the request names has no origin, so its path ends at the proxy.
 
 ### Which container answers a port

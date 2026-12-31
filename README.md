@@ -195,6 +195,8 @@ agents work to [`AGENTS.md`](AGENTS.md), the engineering contract.
 | [Single Sign-On](docs/Single-Sign-On.md) | signing in through Pocket ID, with passkeys |
 | [Provider Events](docs/Provider-Events.md) | hearing from providers as things change |
 | [Connections](docs/Connections.md) | what to create for each provider, and how to give it to HQ |
+| [Settings](docs/Settings.md) | every setting HQ reads, yours first |
+| [Caddy](docs/Caddy.md) | having HQ manage a server's Caddy, and its sites from git |
 | [Glossary](docs/Glossary.md) | the words these docs use for HQ's own parts |
 | [Architecture](docs/Architecture.md) | one application core, every interface, and the infrastructure control plane |
 | [Playbooks](docs/Playbooks.md) | writing, adopting, running and applying Ansible playbooks |
@@ -206,7 +208,7 @@ agents work to [`AGENTS.md`](AGENTS.md), the engineering contract.
 | [Development](docs/Development.md) | setup, gates, browser checks, repository layout |
 | [Dependencies](docs/Dependencies.md) | where every pin lives and how to move one |
 | [Structural Gate](docs/Structural-Gate.md) | what the duplication gate fails, and asking the code graph |
-| [Deployment](docs/Deployment.md) | the pipeline, the host, `hq-host`, a new host |
+| [Deployment](docs/Deployment.md) | how a change reaches production, and how the host is set up and checked |
 | [Secrets](docs/Secrets.md) | the vault, the renderer, connections and credentials |
 | [Security](docs/Security.md) | the security design and the production checklist |
 | [Security checks](docs/Security-Checks.md) | the checks every HQ enforces, and those it can be held to |

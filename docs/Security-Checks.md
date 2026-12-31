@@ -7,7 +7,7 @@ stops. Written by `mise run fix` from each check's declaration.
 ## Advanced security checks
 
 Set `"SEVERINO_POSTURE": "advanced"` under `settings` in `host.json`
-([Deployment](Deployment.md#configuration)), and each unmet check is listed in
+([Settings](Settings.md#yours-to-set)), and each unmet check is listed in
 Notifications with the step that meets it. HQ will not start on any other value.
 
 ## Which checks apply
