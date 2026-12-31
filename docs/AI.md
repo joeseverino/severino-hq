@@ -16,7 +16,7 @@ so a change that passes on a laptop passes in CI
 | Try a change in a browser, beside servers in other checkouts | `mise run dev --port 0`, on loopback with a database of its own ([Development servers](Development.md#development-servers)) |
 | See what a page change looks like | `mise run dev:look`, screenshots as the browser gates draw them |
 | Check a change while editing | `mise run fast`, the quick gates and the tests named for what changed |
-| Prove a change | a draft pull request from its branch into the integration branch (`pass/...`) it lands on: CI runs every leg the change reaches |
+| Prove a change | a draft pull request from its branch into the branch it lands on: CI runs every gate |
 
 Tests and lint rules hold the architecture: the `test_architecture*.py`
 modules, the ast-grep rules and
