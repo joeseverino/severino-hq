@@ -25,7 +25,7 @@ from .asks import StandingAnswer
 from .call_envelope import InstanceName
 from .describe import Describe, listed
 from .held_answer import HELD
-from .instance_rows import asker, by_id, named_to, newest, newest_named, open_row, ref, rows, told, way
+from .instance_rows import asker, by_id, named_to, newest, open_row, ref, rows, told, way
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, Named, ResourceSpec
 from .labels import dotted, say
 from .projection import iso, page_of, projected, projection_scope
@@ -305,19 +305,10 @@ def list_sequences(*, principal: Principal, limit: int = 50, all: bool = False) 
             for each in spec.now(principal).items()
         ]
         # A time through whose subject has gone on to another still waits while its row does.
-        behind = rows.keys() - {each.name for each in found} - {None}
-        last = newest_named(behind)
-
-        def stored(name: str, live: bool) -> WorkflowInstance | None:
-            row = last.get(name) if name in behind else _stored(name, live)
-            return None if live and row is not None and row.ended_at is not None else row
-
-        for name in sorted(behind):
-            # One named by its id is that one, whatever stands under its name now.
-            row = last.get(name) if ":" not in name else None
+        for name in sorted(rows.keys() - {each.name for each in found} - {None}):
             # One whose row they may read and whose way they may not.
             with suppress(RecordNotFound):
-                found.append(_named(row.name if row is not None else name, row, principal, stored, rows.get))
+                found.append(_named(name, principal, rows.get))
         return page_of([each for each in found if all or each.current], limit, each=_said)
 
 
@@ -334,35 +325,22 @@ def addressed(address: str, reader: Principal) -> Addressed:
     ``<workflow>:<subject>`` or the instance ``<workflow>:<key>`` its work is
     filed under, open or the last that ended, or one instance by its id."""
 
+    return _named(address, reader, partial(_row, reader))
+
+
+def _named(address: str, reader: Principal, drawn: Callable[[str], Told | None]) -> Addressed:
+    """What ``address`` names (``addressed``), one instance or each of a
+    list's, by how ``drawn`` reads their rows in Notifications."""
+
+    # One named by its id is that one, whatever stands under its name now.
     row = by_id(address)
-    return _named(address if row is None else row.name, row, reader, _stored, partial(_row, reader))
-
-
-def _stored(name: str, live: bool) -> WorkflowInstance | None:
-    """The instance named ``name``, the open one alone where ``live``."""
-
-    workflow, _, key = name.partition(":")
-    return (open_row if live else newest)(workflow, key)
-
-
-def _named(
-    address: str,
-    row: WorkflowInstance | None,
-    reader: Principal,
-    stored: Callable[[str, bool], WorkflowInstance | None],
-    drawn: Callable[[str], Told | None],
-) -> Addressed:
-    """What ``address``, a workflow's name and a key, names, or ``row`` where
-    its id did: one instance or each of a list's, by how ``stored`` reads them
-    and ``drawn`` their rows in Notifications."""
-
-    name, _, own = address.partition(":")
+    name, _, own = (address if row is None else row.name).partition(":")
     if (spec := named(name)) is not None:
         if row is None or row.ended_at is None:
             found = spec.subject_of(own, reader)
             filed = spec.instance(*found) if found is not None else own
             # A key its own work alone is filed under (``filed_as``) names that work once it ended too.
-            row = stored(f"{spec.name}:{filed}", found is not None and filed == found[0])
+            row = (open_row if found is not None and filed == found[0] else newest)(spec.name, filed)
             under = row if row is not None and row.ended_at is None else None
             if found is not None and (row is None or under is not None or spec.waits_at(filed)):
                 return _of_subject(spec, *found, lambda _filed: under, drawn, reader)
@@ -377,7 +355,7 @@ def _naming_the_next(spec: SequenceSpec[Any], step: Step, reader: Principal) -> 
 
     if not (key := step.replaced_by):
         return step
-    row = by_id(key) or _stored(key, live=False)
+    row = by_id(key) or newest(*key.partition(":")[::2])
     found = way(spec, row, reader) if row is not None else None
     if found is None:
         return replace(step, standing=replace(step.standing, note="", url=""))

@@ -433,7 +433,7 @@ def row(instance: Instance) -> Finding | None:
         claim=instance.sequence.about,
         evidence=(*lines.stopped, *lines.facts),
         # What its key offers is another's to take once one was opened under it.
-        steps=spec.offered(instance.key, instance.row) if instance.name == instance.row.name else (),
+        steps=spec.offered(instance.key) if instance.name == instance.row.name else (),
         primary=spec.opens(instance.row),
         since=lines.step.standing.since,
         instance=instance.name,

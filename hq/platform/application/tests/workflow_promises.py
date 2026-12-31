@@ -541,8 +541,9 @@ class Promises:
                 assert row.key not in last["url"], f"{row} was replaced by itself"
         for rows in open_heads.values():
             for left in rows[:-1]:
-                acted = [run for run in left.runs if "check" not in run.input]
-                assert acted, f"{left} waits though {rows[-1]} was previewed after it"
+                assert any("check" not in run.input for run in left.runs), (
+                    f"{left} waits though {rows[-1]} was previewed after it"
+                )
 
     def _a_person_decides_what_is_adopted(self) -> None:
         """Each scan adopted was one a person pressed Adopt on, or one the

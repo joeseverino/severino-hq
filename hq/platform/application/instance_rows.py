@@ -5,7 +5,7 @@ run ends, a request is decided or a report is stored. An open instance's
 steps are read live (``SequenceSpec.live``); an ended one's are the row's, and
 what a reader may see of either is decided as they read (``way``)."""
 
-from collections.abc import Callable, Collection, Iterable, Mapping, Set
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
@@ -13,7 +13,7 @@ from itertools import batched
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from django.db.models import Exists, F, OuterRef, Prefetch, Q, QuerySet, Subquery
+from django.db.models import Exists, F, OuterRef, Prefetch, Q, QuerySet
 from django.utils import timezone
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
@@ -401,10 +401,6 @@ def asked_beside(*works: OperationRequest) -> dict[str, Attribution]:
     return asked_by(OperationRequest, dict.fromkeys((*beside(works[0]), *works)))
 
 
-# The order that puts the one standing under a key first: the open one, else the last that ended.
-_STANDING = (F("ended_at").desc(nulls_first=True), "-opened_at")
-
-
 def _among_recent(matches: Callable[[WorkflowInstance], bool]) -> WorkflowInstance | None:
     """The open instance that ``matches``, else the last such that ended, of
     those the answer in progress has read; None where it read none."""
@@ -417,19 +413,8 @@ def newest(workflow: str, key: str) -> WorkflowInstance | None:
     """The instance under ``key`` that is open, else the last that ended; None for none."""
 
     held = _among_recent(lambda row: row.key == key and row.workflow == workflow)
-    return held or rows().filter(workflow=workflow, key=key).order_by(*_STANDING).first()
-
-
-def newest_named(names: Set[str]) -> Mapping[str, WorkflowInstance]:
-    """What ``newest`` answers for each of ``names`` (``<workflow>:<key>``)
-    that has one, and the instance each other is the id of (``ref``)."""
-
-    own = WorkflowInstance.objects.filter(workflow=OuterRef("workflow"), key=OuterRef("key")).order_by(*_STANDING)
-    ids = {name for name in names if ":" not in name}
-    workflows, keys = ({name.partition(":")[at] for name in names - ids} for at in (0, 2))
-    named = Q(workflow__in=workflows, key__in=keys, pk=Subquery(own.values("pk")[:1]))
-    found = {name: row for row in rows().filter(named | Q(pk__in=ids)) for name in (row.name, str(row.pk))}
-    return {name: found[name] for name in names & found.keys()}
+    named = rows().filter(workflow=workflow, key=key)
+    return held or named.order_by(F("ended_at").desc(nulls_first=True), "-opened_at").first()
 
 
 def open_row(workflow: str, key: str) -> WorkflowInstance | None:
