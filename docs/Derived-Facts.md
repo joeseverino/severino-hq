@@ -385,6 +385,9 @@ lays what each source dates on it, and its Where filter picks them apart:
 
 Records are compared as `ProviderSpec.record_spec` would declare them, so what
 a declaration does not say, such as a container's uptime, is never a change.
+Nor is what a thing reports of itself (`ProviderSpec.reported_fields`), such as
+how far a deploy has come or that a unit failed: nobody changed it, and its
+own page and finding say it.
 
 Read newest first, with no search, action or chain asked, a page is a page of
 events: one line per chain of operations, with what it changed beneath. Like

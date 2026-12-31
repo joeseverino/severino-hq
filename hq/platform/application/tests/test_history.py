@@ -108,14 +108,16 @@ class MomentTests(TestCase):
         (reading,) = readings()
         self.assertIn("app.example.com at 192.0.2.10 removed", reading)
         self.assertIn("new.example.com", reading)
+        self.assertNotIn(AuditLog.objects.get(object_type=READING_AUDIT_TYPE).object_repr, reading)
 
-    def test_a_service_of_the_machines_own_that_stops_failing_is_no_moment(self):
-        """It is read only while it fails, so it reads as removed once it is well."""
+    def test_what_a_thing_reports_of_itself_is_no_moment(self):
+        """A unit of HQ's that fails, and a service of the machine's own, read
+        only while it fails, so it reads as removed once it is well."""
 
         unit = {"load": "loaded", "file_state": "static", "sub": "dead", "read_at": "2026-12-01T11:00:00Z"}
         ours = {**unit, "unit": "severino-hq-glance.service", "active": "inactive", "result": "success"}
         failed = {**unit, "unit": "example-sync.service", "active": "failed", "result": "exit-code", "foreign": True}
-        for records in ([ours], [ours, failed], [ours]):
+        for records in ([ours], [ours, failed], [ours], [{**ours, "active": "failed"}], [ours]):
             record_inventory({"host.unit": {"ok": True, "records": records}})
         self.assertEqual(readings(), [])
 
