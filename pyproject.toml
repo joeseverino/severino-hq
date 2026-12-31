@@ -512,7 +512,7 @@ tools = [
     "fonttools==4.69.1",
     # Compares hq_sdk's public shape with the base's (lint:sdk-breaking).
     "griffelib==2.5.0",
-    "hypothesis==6.177.3",
+    "hypothesis==6.178.0",
     # Holds the layering contracts in [tool.importlinter] (lint:imports).
     "import-linter==2.18",
     "mypy==2.5.0",
