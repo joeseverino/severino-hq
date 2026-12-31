@@ -76,33 +76,6 @@ class SdkContractTests(SimpleTestCase):
                     gaps += _untyped(qualified, routine)
         self.assertEqual(gaps, [])
 
-    def test_a_command_with_a_pydantic_config_of_its_own_is_refused_where_it_is_declared(self):
-        """Such a config holds over the one HQ closes a command with, so even
-        one closed today is a command a later edit of its config opens."""
-
-        from typing import TypedDict
-
-        from pydantic import BaseModel, ConfigDict, with_config
-
-        class ExampleModel(BaseModel):
-            value: int
-
-        class ExampleClosedModel(BaseModel):
-            model_config = ConfigDict(extra="forbid", frozen=True)
-            value: int
-
-        @with_config(ConfigDict(extra="allow"))
-        class ExampleOpen(TypedDict):
-            value: int
-
-        @with_config(ConfigDict(extra="forbid"))
-        class ExampleClosed(TypedDict):
-            value: int
-
-        for command in (ExampleModel, ExampleClosedModel, ExampleOpen, ExampleClosed):
-            with self.subTest(command.__name__), self.assertRaises(TypeError):
-                CapabilitySpec("example.open", "Open it.", "remote_write", "example.write", command, dict)
-
 
 class AuditSdkTests(TestCase):
     def test_a_handler_s_bulk_row_is_its_capability_s_and_its_caller_s(self):

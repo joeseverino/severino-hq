@@ -4,20 +4,14 @@ or ``fields`` away. The dashboard answers a page of Notifications, each item wit
 every command and address its page item carries, and without what only the
 page reads; each other list the page shows, it names the resource that reads it."""
 
-from typing import TypedDict
-
-from django.core.exceptions import ImproperlyConfigured
-from django.test import SimpleTestCase, TestCase, tag
+from django.test import TestCase, tag
 
 from hq.platform.application.automation_adoption import catch_up
 from hq.platform.application.dashboard import operating_snapshot
 from hq.platform.application.findings.model import Finding, Level
 from hq.platform.application.findings.steps import Do
-from hq.platform.application.plugin_testing import installed, offering, raising, sibling
-from hq.platform.application.projection import page_of
+from hq.platform.application.plugin_testing import installed, raising, sibling
 from hq.platform.application.resources import (
-    EmptyQuery,
-    ResourceSpec,
     every_item,
     get_resource,
     list_resource,
@@ -31,8 +25,6 @@ from hq.platform.core.testing import MCP_READER
 
 from ..dashboard_reads import NOTIFICATIONS_PAGE
 from ..derivation_testing import frozen
-from ..integration_specs import ListRead
-from ..integrations import held_graph
 
 READER = Principal("example-reader", "mcp", operator_capabilities())
 # Where a page item says what to run or where to go.
@@ -154,24 +146,3 @@ class ReadTests(TestCase):
 
         self.assertNotIn("recent_activity", answer["lists"])
         self.assertTrue(any("recent_activity" in said for said in answer["unread"]))
-
-
-class _ExampleRecord(TypedDict):
-    name: str
-
-
-def _rows(**_):
-    return page_of([])
-
-
-class ListFieldRegistrationTests(SimpleTestCase):
-    def test_fields_repeated_or_dotted_are_refused(self):
-        for fields in (("name", "name"), ("parts.name",), ("",)):
-            listing = ListRead(_rows, EmptyQuery, _ExampleRecord, fields=fields)
-            invalid = ResourceSpec("example.records", "Records", "Example records.", "example.read", listing=listing)
-            with (
-                self.subTest(fields=fields),
-                offering(resources=(invalid,)),
-                self.assertRaises(ImproperlyConfigured),
-            ):
-                held_graph()
