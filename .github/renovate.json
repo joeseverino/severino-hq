@@ -10,22 +10,26 @@
   ],
   "ignorePaths": ["**/node_modules/**", "**/tests/**"],
   "schedule": ["* * * * 1"],
-  "minimumReleaseAge": "7 days",
-  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "minimumReleaseAge": "3 days",
   "prConcurrentLimit": 3,
   "rebaseWhen": "conflicted",
   "labels": ["dependencies"],
   "automerge": false,
   "rangeStrategy": "pin",
   "lockFileMaintenance": {
-    "description": "Moves what only the locks name (uv.lock, mise.lock, the npm locks) in the same Monday window; Renovate never groups it with other updates.",
-    "schedule": ["* * * * 1"]
+    "description": "Moves what only the locks name (uv.lock, mise.lock, the npm locks) in the same Monday window; Renovate never groups it with other updates. It cannot age what a package manager picks, so each one holds the 3 days itself: exclude-newer in pyproject.toml, min-release-age in .npmrc, minimum_release_age in mise.toml.",
+    "schedule": ["* * * * 1"],
+    "minimumReleaseAge": null
   },
   "vulnerabilityAlerts": {
     "description": "A fix for a known vulnerability opens at once, outside the schedule and the limit, all open fixes in one pull request.",
     "groupName": "security fixes"
   },
   "osvVulnerabilityAlerts": true,
+  "toolSettings": {
+    "description": "npm installs a security fix younger than .npmrc's min-release-age.",
+    "minimumReleaseAgeExcludeSecurityUpdates": true
+  },
   "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
     {
@@ -125,14 +129,39 @@
       "groupName": "playwright"
     },
     {
+      "description": "Microsoft's registry gives no release time, so a new Playwright image waits for the package of its release, which PyPI ages: three updates, the package and the image in each of the two jobs of ci.yml that run in it.",
+      "matchPackageNames": ["playwright", "mcr.microsoft.com/playwright/python"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "minimumGroupSize": 3
+    },
+    {
+      "description": "The cosign image docs/Install.md runs is on a registry that gives no release time, so it waits for the tool mise.toml pins, the same release, which GitHub ages.",
+      "matchDepNames": ["cosign", "ghcr.io/sigstore/cosign/cosign"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "groupName": "cosign",
+      "minimumGroupSize": 2
+    },
+    {
+      "description": "Docker Hub says when a tag was pushed and ghcr.io does not, so the release is looked up on the project's own Docker Hub copy, the same digest, and still pulled from ghcr.io.",
+      "matchDepNames": ["ghcr.io/renovatebot/renovate"],
+      "overridePackageName": "renovate/renovate"
+    },
+    {
+      "description": "As above, for mise.",
+      "matchDepNames": ["ghcr.io/jdx/mise"],
+      "overridePackageName": "jdxcode/mise"
+    },
+    {
       "description": "min_version and the mise image the image builds copy are one release, read from the image's own tags, so they move as one update: lint:toolchain holds the image's tag to min_version.",
-      "matchPackageNames": ["ghcr.io/jdx/mise"],
+      "matchDepNames": ["ghcr.io/jdx/mise"],
       "groupName": "mise"
     },
     {
       "description": "min_version is a release with no digest beside it.",
       "matchManagers": ["custom.regex"],
-      "matchPackageNames": ["ghcr.io/jdx/mise"],
+      "matchDepNames": ["ghcr.io/jdx/mise"],
       "pinDigests": false
     },
     {

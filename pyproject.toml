@@ -482,6 +482,12 @@ ignore_names = ["*Config", "clean_*"]
 [tool.uv]
 package = false
 default-groups = ["dev", "tools", "source-tests"]
+# uv locks no release younger than this, a lock-only package's included
+# (docs/Dependencies.md, The wait). Django's patches carry its security fixes,
+# so they never wait; a security fix of another package that is younger is
+# named here beside it until it is 3 days old.
+exclude-newer = "3 days"
+exclude-newer-package = { django = false }
 
 [dependency-groups]
 dev = [
