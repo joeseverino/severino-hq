@@ -454,52 +454,26 @@ PARTS = (
         "A form that writes: its token, its errors, its fields or its table, and its closing row.",
         purpose=Purpose.FORMS,
         rules="""
-        **A form's fields take as many columns as fit.** Fields flow in reading order across as many
-        columns as hold a field of 18rem, so a wide frame gains columns rather than stretching each input,
-        and a phone's is one. A textarea, a checkbox, a group of choices, a field marked wide, errors, a command's
-        confirmation and the actions take the row. A group of checkboxes reads across. Every box stands on
-        the middle of the first line of its words, by one rule (`base.css`), so a form sets none. A field marked
-        `starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the
-        two read across together and a third column never splits them. A field another one calls for is
-        marked `when` (`repeat=weekly`), and forms.css shows it for that choice. A command's form is this grid too:
-        `.form` is the one form layout. *Catalog:* `form/page-pairs`, `form/boxes`.
+        A page that is a record's form or a command's returns the `Form` it is, and this part draws it whole:
+        its token, its errors, each field with its help, and one closing row (the verb, Cancel, a note).
 
-        **Every form a page is about is drawn one way.** A page that is a record's form or a command's
-        returns the `Form` it is: one card spanning its column holding this one partial. It draws the
-        form's token, then its errors above the fields (`partials/_form_errors.html`), then each field
-        with its help under it (`templates/django/forms/field.html`). It ends with one closing row
-        (`partials/_form_actions.html`): the primary verb, Cancel, and a note on what saving does where
-        the page has one. For a standard form pass just `form` and `verb`. Use `only` to keep the
-        page's other values out of the form. A custom fields template that reads the page's context
-        needs that context too. `fields` names a template for fields beyond the form's own loop,
-        and `method="get"` makes it a query with no write token. `bar=True` pins the closing row to the
-        screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
-        A field's help is its command's meaning (`records.described`), so the form and the command page
-        say the same; a form writes its own only for what it alone asks. The view supplies the verb and
-        where the form goes when nothing opened it, never a template (`form_note` from the view): Cancel
-        and the save go back to the page that opened it (`security.opened_from`). A form whose command would be refused
-        whatever it holds, or whose reader may run none of the commands its page `runs`, draws its verb
-        refused, as any such press is, and leaves out its `note`, with nothing for the view to say. A form
-        a script or test finds names its `data-` attributes as `hooks`.
-
-        A form that asks one question is one visible field of a line (words, a number, a date, one
-        choice) closed by its verb alone. It draws its button on the field's line where the field keeps
-        18rem beside it, and under it where it cannot, as a search or lookup form does. The partial
-        derives it (`asks_one_question`, then `.form.is-question`), so no page flags it. *Catalog:*
-        `form/lookup`, and `form/lookup-help` with its help and an error.
-
-        A form whose fields stand one to a row of a table (a group chosen for each record, a verdict for
-        each request) is the same partial with `table_body` naming the template that draws the table, its
-        `{% data_table %}`. The form lays out no fields of its own, so it adds no box: the table reaches
-        its section's sides as a table section's does, and the closing row stands under it. The page draws
-        it inside the one section that heads what it saves, never with sections of its body standing
-        alone, so the closing row is framed with every field it sends. The form
-        declares one field for each row, named by the row (`group-<id>`), so each control's name and id
-        are its own. A row moved between two drawings still posts its own value, where a formset's names
-        follow each row's place. Each row's cell draws its field with `partials/_row_field.html`: the
-        control, its label for a screen reader alone (the column's heading names it on the page), and its
-        errors under it. A row's own buttons are posting `{% button %}`s, which post the page's own form,
-        so they sit in this one.
+        - A standard form takes just `form` and `verb`, with `only` to keep the page's other values out. The
+          view supplies the verb, the note (`form_note`) and where the form goes when nothing opened it,
+          never a template. Cancel and the save go back to the page that opened it (`security.opened_from`).
+        - `fields` names a template for fields beyond the form's own loop, `method="get"` makes it a query,
+          and `hooks` are the `data-` attributes a script or test finds it by.
+        - `bar=True` pins the closing row to the screen's foot once the form has changed.
+        - Fields flow in reading order, as many to a row as fit. One marked `starts_pair` (a range's start)
+          shares a row with the field after it. One marked `when` (`repeat=weekly`) shows for that choice.
+        - A field's help is its command's meaning (`records.described`). A form writes its own only for what
+          it alone asks.
+        - A form whose command would be refused, or whose reader may run none of the commands its page
+          `runs`, draws its verb refused. The view says nothing for it.
+        - A form of one short question draws its button on the field's line (`asks_one_question`). No page
+          flags it.
+        - A form with one field for each row of a table is given that table as `holds`. It declares a field
+          a row, named by the row (`group-<id>`), and each cell draws its own with
+          `partials/_row_field.html`. The page draws it inside the one section that heads what it saves.
         """,
         example=forms.FORM,
     ),
