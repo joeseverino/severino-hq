@@ -127,6 +127,11 @@ jobs:
     container: &playwright
       image: mcr.microsoft.com/playwright/python:v1.66.1-resolute@sha256:ac14e069cc879c3cbefb2036ca24d44168cb3b260f06e2c7bb3a3e7ddc32e36c
       options: --user 1001 --ipc=host
+      env:
+        # Without a GPU this WebKit holds each frame until a blurred shadow is
+        # painted, unless the CPU paints it. Goes once Playwright releases
+        # WebKit 2414 (microsoft/playwright#44988).
+        WEBKIT_SKIA_ENABLE_CPU_RENDERING: "1"
     strategy:
       fail-fast: false
       matrix:
