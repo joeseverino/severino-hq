@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from ..tone import Tone, Toned
+from ..ui import counted
 
 
 class HeaderState(Toned):
@@ -58,7 +59,7 @@ _CREDENTIAL_WORDS = ("auth", "token", "secret", "key", "jwt", "assertion", "sess
 def redacted(value: str) -> str:
     """How a header HQ never shows is shown: that it came, and its length."""
 
-    return f"present, {len(value)} characters"
+    return f"present, {counted(len(value), 'character')}"
 
 
 def is_redacted(name: str) -> bool:

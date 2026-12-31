@@ -33,6 +33,14 @@ def _model_labels() -> dict[str, str]:
     return {model.__name__: capfirst(str(model._meta.verbose_name)) for model in reversed(apps.get_models())}
 
 
+# The stored labels that name many of a thing, or its state, each as one of it is called.
+_ONE_OF = {
+    "Adopted playbooks": "Playbook adoption",
+    "Not managed": "Unmanaged record",
+    "Sections": "Section choice",
+}
+
+
 def object_type_label(stored: str) -> str:
     """An audit row's object type as a person reads it.
 
@@ -43,7 +51,7 @@ def object_type_label(stored: str) -> str:
     """
     if not stored:
         return ""
-    label = _model_labels().get(stored)
+    label = _ONE_OF.get(stored) or _model_labels().get(stored)
     if label:
         return label
     words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", stored).replace(".", " ").replace("_", " ")
