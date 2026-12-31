@@ -20,7 +20,7 @@ from hq.platform.core import ahead, database
 from hq.platform.core.attribution import from_the_shell
 from hq.platform.core.bench import CONTROLLER, seed, unchanged_sweep
 from hq.platform.core.models import ServerError
-from hq.platform.core.testing import declare
+from hq.platform.core.testing import declare, operator
 
 
 class SweepTests(TestCase):
@@ -78,7 +78,9 @@ class SweepTests(TestCase):
 
     def test_the_count_is_still_not_modified_after_a_sweep_that_changed_nothing(self):
         url = reverse("notification_count")
-        held = self.client.get(url).headers["ETag"]
+        first = self.client.get(url)
+        held = first.headers["ETag"]
+        self.assertEqual(first.headers["Cache-Control"], "private, no-cache")
 
         self._swept()
 
@@ -87,6 +89,9 @@ class SweepTests(TestCase):
         self.assertEqual(again.status_code, 304)
         self.assertEqual(again.headers["ETag"], held)
         self.assertEqual(dict(ran), {})
+        # Whose count it is is part of what the validator names.
+        operator(self.client)
+        self.assertEqual(self.client.get(url, headers={"if-none-match": held}).status_code, 200)
 
     def _fresh_count(self) -> int:
         with projection_scope(), uncached():
