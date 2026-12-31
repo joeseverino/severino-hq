@@ -16,11 +16,9 @@ name: CI
 # signature names the ref that ran, and a deploy accepts main's alone
 # (Source.Signer, controller/host/deploy.go).
 on:
-  # One into an integration branch (pass/...) runs the same graph over the one
-  # worker's change it carries, so a worker's browser suite runs here, never on
-  # the Mac.
+  # One into another branch runs the same graph over the change it alone carries.
   pull_request:
-    branches: [main, "pass/**"]
+    branches: [main, "feature/**", "fix/**"]
 
 permissions:
   contents: read
