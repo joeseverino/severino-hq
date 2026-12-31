@@ -276,6 +276,13 @@ def untold_resources(principal: Principal) -> QuerySet[ManagedResource] | None:
     return records.filter(pk__in=refused) if refused else None
 
 
+def untold_keys(principal: Principal) -> frozenset[str]:
+    """The key of each record ``principal`` is told of nowhere (``untold_resources``)."""
+
+    untold = untold_resources(principal)
+    return frozenset(untold.values_list("key", flat=True)) if untold is not None else frozenset()
+
+
 def list_managed_resources(*, principal: Principal, limit: int = 50, kind: str | None = None) -> ResourceCollection:
     """List canonical public infrastructure state without provider credentials, by kind then key."""
     resources = ManagedResource.objects.all()
@@ -357,7 +364,7 @@ def get_managed_resource(key: str, *, principal: Principal) -> ManagedResourceRe
         resource = stored(key)
     except ManagedResource.DoesNotExist as exc:
         raise RecordNotFound("That record was not found.") from exc
-    if (untold := untold_resources(principal)) is not None and untold.filter(pk=resource.pk).exists():
+    if key in untold_keys(principal):
         raise RecordNotFound("That record was not found.")
     return resource_context(resource, principal).record()
 

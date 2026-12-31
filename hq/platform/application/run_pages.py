@@ -29,6 +29,7 @@ from .pieces import Partial
 from .playbook_about import change_facts, reading_words
 from .quoted import Quoted
 from .references import Kind
+from .resource_context import untold_keys
 from .routes import reverse
 from .run_evidence import CHECK, RunEvidence, TaskOutcome
 from .run_outcome import LEFT_OUT
@@ -72,7 +73,8 @@ def run_sections(
     said = result.get(LEFT_OUT) if changed and record["state"] == JobState.SUCCEEDED else record["headline"]
     acts_on = [entity_link("machine", host) for host in record["hosts"]]
     if record["resource"] and not record["playbook"]:
-        acts_on = [entity_link(Kind.RESOURCE, record["resource"])]
+        told = record["resource"] not in untold_keys(web_principal(user))
+        acts_on = [entity_link(Kind.RESOURCE, record["resource"])] if told else []
     asked = (
         Fact("Result", Quoted(said or "")),
         *_weighed(work, record),

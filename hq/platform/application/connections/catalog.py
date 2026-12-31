@@ -42,6 +42,7 @@ from .rows import connection_rows
 lazy from ..capabilities import command_spec
 lazy from ..entity_links import entity_link
 lazy from ..problems import problems_url
+lazy from ..resource_context import untold_keys
 lazy from ..web_addresses import link_url
 lazy from .credential_sight import Sight, Standing, read_through, sight_by_connection, stale_readings, unread
 
@@ -429,7 +430,15 @@ def connection_total(*, principal: Principal) -> ConnectionTotal:
 
 
 def connection_catalog(*, principal: Principal) -> tuple[ConnectionGroup, ...]:
-    """Every permitted connection family and its locally cached instances."""
+    """Every permitted connection family and its locally cached instances, each
+    less the records that depend on it ``principal`` is told of nowhere."""
+
+    untold = untold_keys(principal)
+
+    def told(instance: ConnectionInstance) -> ConnectionInstance:
+        return replace(
+            instance, dependencies=tuple(each for each in instance.dependencies if each.resource_key not in untold)
+        )
 
     groups = []
     for spec in _permitted(principal):
@@ -438,7 +447,8 @@ def connection_catalog(*, principal: Principal) -> tuple[ConnectionGroup, ...]:
             ConnectionGroup(
                 spec,
                 tuple(
-                    _connection_view(spec, instance, abilities, principal) for instance in _connection_instances(spec)
+                    _connection_view(spec, told(instance), abilities, principal)
+                    for instance in _connection_instances(spec)
                 ),
             )
         )

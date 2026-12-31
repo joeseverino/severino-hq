@@ -531,9 +531,10 @@ class RenderedPageTests(Crawl, SignedInTestCase):
                 if address not in asked and (answered := self.client.get(address).status_code) != 200
             )
             problems.extend(_answers_of_extensions())
+            problems.extend(f"in a demo, {each}" for each in told_in_a_demo(self, asked))
+            # Last, once the demo's edits have left runs of records a viewer is told of nowhere.
             self.client.force_login(example_viewer())
             problems.extend(f"as a viewer, {each}" for each in self.failing(asked))
-            problems.extend(f"in a demo, {each}" for each in told_in_a_demo(self, asked))
         self.assertEqual([*problems, *sorted(missing)], [])
 
 

@@ -48,6 +48,7 @@ lazy from .path_model import ANSWERS, CONTAINERS, Hop, Route
 lazy from .reach import network_of
 lazy from .records.timeline import record_timeline, row_timeline
 lazy from .request.path import request_path
+lazy from .resource_context import untold_keys
 lazy from .run_reads import work_item
 lazy from .security import Principal
 lazy from .service_facets import CERTIFICATE_FACET, RUNTIME_FACET
@@ -162,10 +163,12 @@ def change_table(
     runs: Iterable[WorkRun], *beside: tuple[_Cells, _Cells], principal: Principal, evidence: bool = True
 ) -> DataTable:
     """Changes to several records, each led by its record, then the work
-    ``beside`` them that is no run, each its lead and its ``work_cells``.
+    ``beside`` them that is no run, each its lead and its ``work_cells``, less
+    the changes to a record ``principal`` is told of nowhere.
     Without its ``evidence``, a change says it on its run's page alone."""
 
-    leads = (Field("Record", kind="identifier"), "Change")
+    leads, untold = (Field("Record", kind="identifier"), "Change"), untold_keys(principal)
+    runs = [run for run in runs if run.resource not in untold]
     return _work_table(leads, _change_lead, runs, *beside, principal=principal, result_in_state=True, evidence=evidence)
 
 
