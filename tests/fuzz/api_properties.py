@@ -24,7 +24,7 @@ from schemathesis.config import SchemathesisConfig
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.builder import HypothesisTestConfig, HypothesisTestMode, create_test
 from schemathesis.generation.hypothesis.examples import generate_one
-from schemathesis.generation.meta import TestPhase
+from schemathesis.generation.meta import CoverageScenario, TestPhase
 from schemathesis.hook_specs import flatmap_case, map_case
 from schemathesis.specs.openapi.checks import ignored_auth, positive_data_acceptance
 from werkzeug.datastructures import WWWAuthenticate
@@ -39,7 +39,7 @@ from hq.platform.application.answers.reading import record_filter
 from hq.platform.application.capabilities import capability_spec
 from hq.platform.application.held_answer import HELD
 from hq.platform.application.input_errors import takes
-from hq.platform.application.integration_specs import STALE_WRITE_KEYWORD
+from hq.platform.application.integration_specs import RESERVED_QUERY_FIELD as MASK, STALE_WRITE_KEYWORD
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.outward_links import offered_links
 from hq.platform.application.plugins import records_of
@@ -193,12 +193,11 @@ def as_issued(context, case):
         spec["connection_ref"] = reported.values_list("connection_ref", flat=True).first() or ""
     # So is a record an import lays over: a drawn slug names none, so a record
     # sent without what creating one needs is refused for want of a stored one.
+    # One past those stored has none to lay over, so it is left out.
     if case.operation.path.endswith("/hq.import/") and isinstance(payload, dict):
-        for kind in ("projects", "assets"):
-            sent = [item for item in payload.get(kind) or () if isinstance(item, dict)]
-            stored = load(records_of(kind).model).objects.values_list("slug", flat=True)[: len(sent)]
-            for item, slug in zip(sent, stored, strict=False):
-                item["slug"] = slug
+        for kind in {"projects", "assets"} & payload.keys():
+            stored = load(records_of(kind).model).objects.values_list("slug", flat=True)
+            payload[kind] = [item | {"slug": slug} for item, slug in zip(payload[kind], stored, strict=False)]
     # So is a dashboard link a person pins: only one HQ offers is stored.
     pinned = payload.get("keys") if isinstance(payload, dict) and payload.get("kind") == pins.DASHBOARD_LINK else None
     if case.operation.path.endswith(f"/{pins.CHOOSE}/") and isinstance(pinned, list):
@@ -243,6 +242,27 @@ def by_name(context, case):
         return case
 
     return listed(case).as_strategy(generation_mode=GenerationMode.POSITIVE).map(sent)
+
+
+def asks_its_depth(case, asked: set[int]) -> bool:
+    """Whether ``case`` is one to send, once a mask of one nested field asks every field of its depth, the first time.
+
+    A reader is handed a mask's first names alone (``field_masks.kept_fields``), so each nested field of one would be
+    the same read again. None at one depth is inside another, so together each is still cut and judged.
+    """
+
+    data = case.meta.phase.data if case.meta is not None else None
+    if getattr(data, "scenario", None) is not CoverageScenario.ENUM_VALUE_ITEMS_ARRAY or data.parameter != MASK:
+        return True
+    if not (depth := case.query[MASK].count(".")):
+        return True
+    root = case.operation.schema.raw_schema
+    stated = (_resolved(root, each) for each in case.operation.definition.raw["parameters"])
+    paths = next(each["schema"]["items"]["enum"] for each in stated if each["name"] == MASK)
+    case.query[MASK] = ",".join(path for path in paths if path.count(".") == depth)
+    first = depth not in asked
+    asked.add(depth)
+    return first
 
 
 def drawn_by_name(case) -> bool:
@@ -329,6 +349,7 @@ class APIProperties(InProcessAPITestCase):
         # What a read leaves is its derived answers, which the next case finds as the next request does.
         reads = operation.method.upper() == "GET"
         kwargs = {"headers": UNCOMPRESSED, "environ_overrides": LOOPBACK}
+        depths: set[int] = set()
 
         @settings(
             max_examples=config.generation_for(operation=operation, phase=FUZZING).max_examples,
@@ -338,7 +359,7 @@ class APIProperties(InProcessAPITestCase):
             suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much],
         )
         def run(case):
-            if not drawn_by_name(case):
+            if not (drawn_by_name(case) and asks_its_depth(case, depths)):
                 return
             with thrown_away(keep=reads):
                 response = case.call(**kwargs)
