@@ -3,7 +3,7 @@ cell, a fact, a line beneath either. The one drawing of what a declaration
 says, so a state, a link, a moment or why there is none looks alike on every
 page. No markup is read back."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -15,7 +15,7 @@ from hq.platform.application.labels import DOT_MARKUP, Listed, capfirst
 from hq.platform.application.moments import WHEN_FORMS, Age
 from hq.platform.application.page_parts import href, html_attributes, tipped
 from hq.platform.application.printable import code_html, format_html, name_html, printed
-from hq.platform.application.table_layout import GIST
+from hq.platform.application.status_pill import tone_class
 from hq.platform.application.tables import Cell, Piece
 from hq.platform.application.tone import Phrase
 from hq.platform.core.template_parts import enclosed
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 
 # The class a value that shows only part of the time is drawn in, which the
 # open line reads (``table_layout.HELD``).
-SHOWN = {"more": "row-more", "narrow": "narrow-only", "narrow-more": "narrow-more", "gist": GIST}
+SHOWN = {"more": "row-more", "narrow": "narrow-only", "narrow-more": "narrow-more", "gist": "row-gist"}
 
 
 def linked(value: Cell) -> bool:
@@ -301,19 +301,33 @@ def fitted(value: Cell, cell: DrawnCell | None, drawing: Drawing) -> list[SafeSt
     return [_item(part, value_html(part, cell, drawing, own=False, later=bool(at))) for at, part in parts]
 
 
-def _item(line: Cell, drawn: SafeString, data: str = "") -> SafeString:
+def voice(value: Cell) -> str:
+    """The class a box takes to be the color of the one value it holds, its ellipsis with it."""
+
+    state = value.status
+    if value.parts or value.after:
+        return ""
+    tone = getattr(state.parts[0], "tone", "") if state and not state.boxed else ""
+    if tone and state and state.options.get("ink") != "context":
+        return f"toned {tone_class(tone)}"
+    return "muted" if value.muted and not lone_link(value, ()) else ""
+
+
+def _item(line: Cell, drawn: SafeString, data: str = "", color: str = "") -> SafeString:
     """One line as its list's item, as words where it sets a link among them."""
 
-    css = " ".join(filter(None, (SHOWN.get(line.shows), "prose" if among_words(line) else "")))
+    css = " ".join(filter(None, (SHOWN.get(line.shows), "prose" if among_words(line) else "", color)))
     return safe("<li", f' class="{css}"' if css else "", data, ">", drawn, "</li>")
 
 
-def block(lines: tuple[Cell, ...], cell: DrawnCell | None, drawing: Drawing) -> SafeString:
+def block(lines: tuple[Cell, ...], cell: DrawnCell | None, drawing: Drawing, cuts: Sequence[str] = ()) -> SafeString:
     """Lines read down, each one value and its parts, a muted one muted whole;
-    a ``fit`` line is a dots list of its own, each part an item."""
+    a ``fit`` line is a dots list of its own, each part an item. ``cuts`` are
+    the marks of each line its row cuts (``table_layout``)."""
 
     blocks: list[SafeString] = []
     items: list[SafeString] = []
+    marks = iter(cuts)
     for line in lines:
         if line.says_nothing:
             continue
@@ -327,7 +341,8 @@ def block(lines: tuple[Cell, ...], cell: DrawnCell | None, drawing: Drawing) -> 
         hushed = line.muted and not lone_link(line, tuple(line.parts))
         drawn = value_html(line, cell, drawing, own=False, whole=True, hushed=hushed)
         drawn = joined(line, drawn, line.parts, cell, drawing, hushed=hushed)
-        items.append(_item(line, muted(drawn) if hushed else drawn, data_attributes(line.data)))
+        data = safe(data_attributes(line.data), next(marks, ""))
+        items.append(_item(line, muted(drawn) if hushed else drawn, data, "muted" if hushed else voice(line)))
     if items or not blocks:
         blocks.append(enclosed(LIST, safe(*items)))
     return safe(*blocks)

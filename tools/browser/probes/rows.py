@@ -18,10 +18,8 @@ from tools.browser.widths import PHONE_SCREEN, WIDE
 # width, and either the cut draws no ellipsis, so nothing tells a reader there
 # is more to see, or nothing around it carries its whole text as a
 # tip (`data-tip`, app.js), or its box is narrow (`--whole`: 0, tables.css),
-# where no pointer hovers. Any value of a row that says its name links the page
-# showing it whole (`data-clamped`) is read there. Cut is read as `CUTS` reads it, up to the cell. And a closed
-# row that says more than three lines, or one for its name and each column
-# stacked under it where those are more, however it opens: the most any of its
+# where no pointer hovers. Cut is read as `CUTS` reads it, up to the cell. And a closed
+# row that says more than three lines, however it opens: the most any of its
 # cells says beside its name, and each column on a line of its own beneath it
 # in a narrow box. A drawing, a note across the table and what a reader
 # presses or fills in say no line.
@@ -69,12 +67,11 @@ CUT_AND_CLOSED = (
     const beneath = (cell) => narrow && cell.matches('[data-lined]');
     const cells = [...row.cells].filter((cell) => cell.checkVisibility());
     const said = Math.max(0, ...cells.filter((cell) => !beneath(cell)).map(lines)) + cells.filter(beneath).reduce((sum, cell) => sum + lines(cell), 0);
-    if (opens && row.closest('.data-table') && !row.querySelector(':scope > [colspan]') && said > Math.max(3, 1 + cells.filter((cell) => beneath(cell) && lines(cell)).length)) found.push(`${describe(row)} "${row.textContent.trim().replace(/\\s+/g, ' ').slice(0, 40)}" says ${said} lines closed`);
-    if ([...row.querySelectorAll('[aria-expanded]')].some((toggle) => toggle.checkVisibility())) continue;
+    if (opens && row.closest('.data-table') && !row.querySelector(':scope > [colspan]') && said > 3) found.push(`${describe(row)} "${row.textContent.trim().replace(/\\s+/g, ' ').slice(0, 40)}" says ${said} lines closed`);
+    if ([...row.querySelectorAll('[aria-expanded]')].some((toggle) => toggle.checkVisibility({visibilityProperty: true}))) continue;
     for (const cell of row.querySelectorAll(':scope > :is(td, th)')) {
       for (const {node, boxes, marked} of cutsIn(cell, unseen)) {
         const by = boxes.at(-1);
-        if (marked && (row.dataset.clamped === 'page' || node.parentElement.closest('a[data-notification-title]'))) continue;
         const why = !marked ? 'with no ellipsis' : narrow ? 'in a narrow box' : tipped(node, boxes[0], cell) ? '' : 'with no tip';
         if (why) found.push(`${describe(by)} "${by.textContent.trim().slice(0, 40)}" is cut ${why}, in a row that does not open`);
       }
@@ -109,9 +106,8 @@ CUT_WHEN_OPEN = (
 
 # A row offers its toggle only where opening it shows something: an open row
 # whose toggle stands over a line with nothing drawn is a chevron that does
-# nothing, unless a cell of it is held to its lines, which opening releases in
-# place (cuts.css), and whose toggle tables.css shows whether or not the value
-# overran. A group's toggle opens the rows under it, so its line may hold nothing.
+# nothing, unless the row itself grows as it opens, a value of it let go of its
+# lines in place (cuts.css). A group's toggle opens the rows under it, so its line may hold nothing.
 OPENS_NOTHING = (
     "() => {"
     + DESCRIBE
@@ -119,11 +115,15 @@ OPENS_NOTHING = (
   const found = [];
   for (const row of document.querySelectorAll('main table > tbody > tr.is-expanded:not(:has([data-fold-toggle]))')) {
     const line = row.nextElementSibling;
-    if (!row.querySelector('[data-row-toggle]')?.checkVisibility() || row.closest('details:not([open])') || !line?.matches('.row-detail')) continue;
-    if (row.querySelector(':scope > :is([data-held], [data-held-narrow])')) continue;
+    if (!row.querySelector('[data-row-toggle]')?.checkVisibility({visibilityProperty: true}) || row.closest('details:not([open])') || !line?.matches('.row-detail')) continue;
     const drawn = [...line.querySelectorAll(':scope > td *')]
       .some((part) => part.checkVisibility() && part.getClientRects().length && box(part).height > 0);
-    if (!drawn) found.push(`${describe(row)} opens a line with nothing drawn`);
+    if (drawn) continue;
+    const open = box(row).height;
+    row.classList.remove('is-expanded');
+    const closed = box(row).height;
+    row.classList.add('is-expanded');
+    if (open <= closed) found.push(`${describe(row)} opens a line with nothing drawn`);
   }
   return found;
 }"""
@@ -166,7 +166,7 @@ _CUT_TABLE = "{% data_table cuts %}{% data_table opening %}"
 
 def _cut_values() -> dict[str, DataTable]:
     def cut(name: str, **options) -> Cell:
-        return Cell(f"{name} value", data={"cut": name}, **options)
+        return Cell(f"{name} value", data={"plant": name}, **options)
 
     note = Cell("Wide", data={"note": "wide"})
     beneath = Cell("A note wider than its box", data={"note": "wide"})
@@ -205,9 +205,9 @@ _CUT_THEM = """() => {
     inline: `display: -webkit-inline-box; ${clamp}`,
     unmarked: `display: block; ${ellipsis}`,
   };
-  for (const value of document.querySelectorAll('main [data-cut]')) {
-    value.style.cssText = styles[value.dataset.cut];
-    if (value.dataset.cut !== 'unmarked') continue;
+  for (const value of document.querySelectorAll('main [data-plant]')) {
+    value.style.cssText = styles[value.dataset.plant];
+    if (value.dataset.plant !== 'unmarked') continue;
     const words = document.createElement('span');
     words.style.display = 'inline-block';
     words.append(...value.childNodes);
@@ -274,11 +274,13 @@ _SHOW_POPOVER = """() => {
 }"""
 
 
-# Every cell held to its lines let go of them, its row still closed.
-_RELEASE_EVERY_CELL = "() => document.querySelectorAll('[data-held]').forEach((cell) => delete cell.dataset.held)"
+# Every value held to its lines let go of them, its row still closed.
+_RELEASE_EVERY_CELL = "() => document.querySelectorAll('[data-cut]').forEach((value) => delete value.dataset.cut)"
 
-# Every row's toggle pressed.
-_OPEN_EVERY_ROW = "() => document.querySelectorAll('main [data-row-toggle]').forEach((toggle) => toggle.click())"
+# Every row's toggle a reader is shown, pressed.
+_OPEN_EVERY_ROW = """() => document.querySelectorAll('main [data-row-toggle]').forEach((toggle) => {
+  if (toggle.checkVisibility({visibilityProperty: true})) toggle.click();
+})"""
 
 
 # Every row's toggle pressed, and each value in the lines beneath cut.
@@ -390,7 +392,7 @@ CHECKS = {
                 scripted=True,
                 values=_clamp_values(),
                 setup=_OPEN_EVERY_ROW,
-                premise=(_EXPANDED, 2),
+                premise=(_EXPANDED, 1),
             ),
         ),
     ),

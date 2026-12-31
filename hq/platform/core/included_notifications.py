@@ -33,8 +33,8 @@ NOTIFICATIONS = _part(
       reader. Under the title, it leads the line the phrase is on;
     - what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
       facts that answer its title (a version, a count, an error, when), never why its rule matters,
-      and nothing where the title says it all. At rest it takes two lines at most, at every width, and one
-      longer than a line of words reads whole once its row's toggle opens it, an approval's too. What a press
+      and nothing where the title says it all. At rest it takes the lines its title leaves of three, two at
+      most, and reads whole once its row opens, an approval's too. What a press
       would change, and all else its reader weighs, is in that open row, a labeled line each;
     - after the phrase, as its next words with no dot, once out of date, how old the reading it is drawn from is
       (`Finding.observed_at`). An out-of-date reading never asserts a live condition: its owner

@@ -83,11 +83,10 @@ class TableComponentTests(LayoutBrowserTests):
         the cell that names it, and shows it only while the row holds
         something back: a column that left a table wider than its box, with
         something in it, a part of a list it folds, a run of parts with a rest
-        past the ones that size its column, or a value that may take more than
-        three lines at this width, as the server reckons it. A dash in a
+        past the ones that size its column, or a value cut at its third line. A dash in a
         dropped column says nothing, screen-reader text is clipped to a pixel by design and a
         decoration is hidden from assistive technology: none is content a row
-        withholds. Nothing is measured: the server and the region decide.
+        withholds.
         """
 
         self.pages = {**self.pages, "row-toggle-probe": probe(ROW_TOGGLE_TABLES, **row_toggle_values())}

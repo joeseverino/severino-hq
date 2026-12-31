@@ -16,7 +16,6 @@ from .absence import Absent
 from .history import HistoryGroup
 from .linked import Linked
 from .pieces import Partial
-from .table_layout import LONG
 from .tables import Cell, DataTable, Fact, Field, Filling, Piece, Row, Said
 from .ui import PAGE_SECTION_ID
 lazy from .pages import told_now
@@ -38,6 +37,8 @@ if TYPE_CHECKING:
 # The columns from which a table takes the whole row of a flow (layout.css,
 # `.section-flow`); test_page_body holds the two to one.
 ROW_COLUMNS = 4
+# The characters past which what a row says beside its name is longer than a line of words.
+LONG = 48
 
 
 @dataclass(frozen=True, slots=True)

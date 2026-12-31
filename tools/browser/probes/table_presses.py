@@ -38,7 +38,7 @@ COLUMNS_SHOWN = """() => [...document.querySelectorAll('thead th')]
 ROW_TOGGLE_TABLES = "{% data_table dropping %}{% data_table folding %}{% data_table lining %}"
 
 
-_LONG = "a value far too long to show whole on one line of its column"
+_LONG = "a value far too long to show whole on one line of its column, "
 
 
 def _probed(probe: str, *cells: Cell | str) -> Row:
@@ -59,7 +59,7 @@ def row_toggle_values() -> dict[str, DataTable]:
                 _probed("dropped", "Dropped", "Short", "Something too wide for a phone to keep"),
                 _probed("dropped-blank", "Blank", "Short", "–"),
                 _probed("screen-reader", "Chest", mark, "–"),
-                _probed("cut", "Name", f"{_LONG}, {_LONG}", "–"),
+                _probed("cut", "Name", _LONG * 12, "–"),
             ),
         ),
         "folding": DataTable(
@@ -67,7 +67,7 @@ def row_toggle_values() -> dict[str, DataTable]:
             (Field("Name"), kept),
             (
                 _probed("folded", "Folded", Cell("One", parts=Listed(Cell("Two", shows="more"), join="spaced"))),
-                _probed("cut-in-a-kept-gutter", "Name", _LONG),
+                _probed("cut-in-a-kept-gutter", "Name", _LONG * 3),
             ),
         ),
         "lining": DataTable(
@@ -95,6 +95,6 @@ def row_toggle_values() -> dict[str, DataTable]:
 ROW_TOGGLES = """() => [...document.querySelectorAll('tbody tr:not([data-row-detail])')].map((row) => ({
   probe: row.dataset.probe,
   toggles: row.querySelectorAll('button[aria-expanded]').length,
-  shown: [...row.querySelectorAll('button[aria-expanded]')].some((toggle) => toggle.checkVisibility()),
+  shown: [...row.querySelectorAll('button[aria-expanded]')].some((toggle) => toggle.checkVisibility({visibilityProperty: true})),
   beside_name: row.querySelector('button[aria-expanded]')?.parentElement === row.cells[0],
 }))"""

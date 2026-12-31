@@ -14,9 +14,7 @@ from hq.platform.application.column_kinds import column_kind
 from hq.platform.application.pieces import Partial
 from hq.platform.application.printable import format_html
 from hq.platform.application.table_layout import (
-    GAP,
     LINES,
-    LONG,
     SAYS_NOTHING,
     SHORT,
     CellFacts,
@@ -39,6 +37,7 @@ from hq.platform.core.drawn_values import (
     safe,
     value_html,
     values,
+    voice,
     words_html,
 )
 from hq.platform.core.templatetags.list_tags import KINDS
@@ -53,11 +52,9 @@ lazy from hq.platform.application.run_pages import pieces
 
 # The classes of a column its cells carry too: a moment keeps its line (tables.css).
 _CELL_CLASSES = frozenset({"date-col"})
-# What the row's line never measures of a value: one drawn only once it opens
-# or in a narrow box, and a gist, wrapped in the room its line leaves; and
-# what a narrow box's never does.
-_OFF_LINE = frozenset({"more", "narrow", "gist"})
-_OFF_NARROW = frozenset({"more", "narrow-more", "gist"})
+# What a closed row never shows of a value, in a wide box and in a narrow one.
+_OFF_LINE = frozenset({"more", "narrow"})
+_OFF_NARROW = frozenset({"more", "narrow-more"})
 # The characters a join before a value adds to its line: a no-break space
 # and the dot, or a space.
 _JOINS = {"dots": 2, "spaced": 1}
@@ -182,7 +179,7 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
     facts += [alike.row.facts for alike in shapes.values()]
     facts += [footer.facts] if footer else []
     sorts = table.headed and table.sorted_by is None and not table.keeps_order and not table.region["chart"]
-    laid = lay_out(facts, sorts=sorts, unheaded=[facts.kind for _, facts in headings], wraps="records" in table.data)
+    laid = lay_out(facts, sorts=sorts, unheaded=[facts.kind for _, facts in headings])
     # A row across the table stands in the gutter its names keep, holding no toggle.
     gutter = any("row-gutter" in facts.added for _, facts in headings)
     held = [row for group in table.bodies for row in group.rows] + ([table.footer] if table.footer else [])
@@ -317,9 +314,7 @@ def _shape(cell: Cell) -> tuple[Any, ...]:
     """What the layout and the drawing read of a plain cell beside its words:
     which it is, whether it says anything, and how long a line it is."""
 
-    length = _length(cell)
-    said = (length > SHORT, min(length // GAP, LINES * SHORT // GAP)) if length else cell.text
-    return cell.header, cell.name, cell.role, type(cell.text), said
+    return cell.header, cell.name, cell.role, type(cell.text), _length(cell) > SHORT if _length(cell) else cell.text
 
 
 def _alike(row: DrawnRow) -> Alike:
@@ -540,6 +535,22 @@ def _held(cell: Cell, room: int, shows: Literal["more", "narrow-more"]) -> Cell:
     return replace(cell, lines=tuple(lines))
 
 
+def _cuts(value: Cell) -> bool:
+    """Whether a value can be longer than its lines: any that says more than a
+    moment, an amount, a pill or a drawing, each whole on its line."""
+
+    return any(
+        not (
+            part.says_nothing
+            or part.moment
+            or part.amount is not None
+            or (part.status and part.status.pill)
+            or _draws(part)
+        )
+        for part in (value, *value.parts)
+    )
+
+
 def _leads(cell: Cell) -> bool:
     """Whether a value or a run stands over the cell's lines, not the first of them."""
 
@@ -558,42 +569,34 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
 
     # A fold's head opens its rows, never a line of its own.
     cell = _held(cell, LINES, "more") if len(cell.lines) >= LINES and not cell.fold else cell
-    # A run's parts past its lead ask its column for nothing, and the rest may
-    # each stand on a line of their own (``_line_run``), as may how many more there are.
+    # A run's parts past its lead ask its column for nothing.
     lead, rest = cut_after(tuple(cell.parts), _lead(cell)) if cell.fit else ((), ())
-    line = _line_length(cell) + (len(str(cell.count)) if cell.count is not None else 0) + cell.fold
-    own = tuple(filter(None, (*map(_length, (cell, *lead)), len("99 more" if rest else "")))) if lead else (line,)
-    wide, narrow = (
-        (*own, *(_line_length(each, off) for each in cell.lines if each.shows not in off))
-        for off in (_OFF_LINE, _OFF_NARROW)
-    )
+    lengths = [*map(_length, (cell, *lead))] if cell.fit else [_line_length(cell)]
+    lengths += [_line_length(each) for each in cell.lines if each.shows not in _OFF_LINE]
     on_a_line = cell.lead or any(part.shows == "gist" for part in cell.parts)
-    if on_a_line:
-        said = sum(_JOINS["spaced"] + _length(part) + sum(map(_length, part.parts)) for part in cell.parts)
-        narrow = (_length(cell), said, *narrow[1:])
     fields = cell.field is not None or bool(cell.piece and cell.piece.field)
     tops = [bool(cell.status and cell.status.pill)] + [False] * (
         (bool(cell.parts) if cell.fit else len(cell.parts)) + bool(cell.lines) + (cell.count is not None) + cell.fold
     )
     facts = CellFacts(
         says_nothing=cell.says_nothing,
-        wide=wide,
-        narrow=narrow,
-        beneath=tuple(max(0, len(each) - len(own) - (not _leads(cell))) for each in (wide, narrow)),
+        long=max(lengths) > SHORT,
+        beneath=tuple(
+            max(0, sum(not each.says_nothing and each.shows not in off for each in cell.lines) - (not _leads(cell)))
+            for off in (_OFF_LINE, _OFF_NARROW)
+        ),
+        boxes=(
+            *((_cuts(replace(cell, lines=())),) if _leads(cell) or not cell.lines else ()),
+            *(each.shows != "more" and _cuts(each) for each in cell.lines if not (each.says_nothing or each.fit)),
+        ),
         controls=bool(cell.url or (cell.link and cell.link.url) or cell.fold or fields),
         fields=fields,
         # A block with nothing in it would open a line that draws nothing.
         moved=[Moved("below", block.label or None, block) for block in cell.below if block.lines or block.readout],
-        holds={
-            SHOWN[part.shows]
-            for part in (cell, *cell.parts, *cell.lines)
-            if part.shows in ("more", "narrow-more") or (part.shows == "gist" and _line_length(part) > LONG)
-        }
+        holds={SHOWN[part.shows] for part in (cell, *cell.parts, *cell.lines) if part.shows in ("more", "narrow-more")}
         | ({"line-rest"} if rest else set())
         | ({SHOWN["more"]} if any(part.piece and part.piece.more for part in (cell, *cell.parts)) else set()),
         names=int(cell.name),
-        # A name that links its own row here has no page that shows the row whole.
-        record=cell.name and bool(address := cell.url or (cell.link.url if cell.link else "")) and "#" not in address,
         row_header=cell.header,
         line=on_a_line,
         folds=cell.fold,
@@ -605,11 +608,10 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
     return DrawnCell(cell, facts, role=role, quiet=cell.blank)
 
 
-def _line_length(value: Cell, off: frozenset[str] = _OFF_LINE) -> int:
-    """The characters a value and its run show on its line, each part with the
-    join before it, but those shown ``off`` it."""
+def _line_length(value: Cell) -> int:
+    """The characters a value and its run show on its line, each part with the join before it."""
 
-    on_line = (_JOINS[join] + _length(part) for join, part in value.parts.joined() if part.shows not in off)
+    on_line = (_JOINS[join] + _length(part) for join, part in value.parts.joined() if part.shows not in _OFF_LINE)
     return _length(value) + sum(on_line)
 
 
@@ -629,10 +631,16 @@ def _words(cell: Cell) -> str:
     return "" if SAYS_NOTHING.fullmatch(words) else " ".join(words.split())
 
 
-def _length(cell: Cell) -> int:
-    """The characters a value shows on its line; a drawing's words are read, never shown."""
+def _draws(cell: Cell) -> bool:
+    """Whether it is a drawing, whose words are read and never shown."""
 
-    return 1 if cell.piece and cell.piece.partial in (Partial.METER, Partial.DOTS) else len(_words(cell))
+    return cell.piece is not None and cell.piece.partial in (Partial.METER, Partial.DOTS)
+
+
+def _length(cell: Cell) -> int:
+    """The characters a value shows on its line."""
+
+    return 1 if _draws(cell) else len(_words(cell))
 
 
 def _presses(drawn_row: DrawnRow, drawing: Drawing) -> SafeString:
@@ -687,10 +695,13 @@ def _content(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeStri
         drawn.append(_line_run(fitted(value, cell, drawing), _lead(value)))
     else:
         drawn = [joined(value, drawn[0], value.parts, cell, drawing)]
-    if cell.facts.held and _leads(value) and not value.field:
-        drawn = [safe('<div class="cell-clamp">', *drawn, "</div>")]
+    cuts = [mark_safe(each) for each in cell.facts.cuts] if not value.field else []  # noqa: S308 - the layout's own attributes
+    if cuts and (_leads(value) or not value.lines):
+        cut = cuts.pop(0)
+        css = f"cell-clamp {voice(value)}".strip()
+        drawn = [safe('<div class="', css, '"', cut, ">", *drawn, "</div>")] if cut else drawn
     if value.lines:
-        drawn.append(block(value.lines, cell, drawing))
+        drawn.append(block(value.lines, cell, drawing, cuts))
     return safe(*drawn)
 
 
@@ -705,10 +716,13 @@ def _line(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString:
     for part in value.parts:
         unseen = part.says_nothing or (part.status and "visually-hidden" in part.status.options.get("css", ""))
         (beside if unseen else rest).append(value_html(part, cell, drawing, own=False, later=True))
+    title, said = map(mark_safe, cell.facts.cuts)
+    words = format_html(' data-title="{}"', _words(value))
+    line = [safe('<div class="cell-clamp"', title, words, ">", " ".join(beside), "</div>")]
     if rest:
-        rest = [safe('<div class="row-said">', " ".join(rest), "</div>")]
+        rest = [safe('<div class="row-said"', said, ">", " ".join(rest), "</div>")]
     if presses:
         rest.append(safe('<span class="row-actions">', presses, "</span>"))
     if rest:
-        beside.append(safe('<div class="row-rest">', " ".join(rest), "</div>"))
-    return safe('<div class="row-line">', " ".join(beside), "</div>")
+        line.append(safe('<div class="row-rest">', " ".join(rest), "</div>"))
+    return safe('<div class="row-line">', " ".join(line), "</div>")

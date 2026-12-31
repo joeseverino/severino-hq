@@ -9,7 +9,7 @@ content.
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from html import escape
 from typing import Any
@@ -17,27 +17,19 @@ from typing import Any
 # A value that says nothing: dashes and space, and nothing drawn but the
 # empty value's own mark.
 SAYS_NOTHING = re.compile(r"[\s\u2013\u2014-]*")
-# The lines a closed row takes at most, at any width: a cell that may take more
-# is held to them (`data-held`, cuts.css), whole where its row opens or on the
-# page its row's name links.
+# The lines a closed row takes at most, at any width: a value longer than its
+# share is cut (`data-cut`, cuts.css), whole where its row opens.
 LINES = 3
-# The characters of a line of a value past which it is longer than a line of words.
-LONG = 48
+# How many boxes of a row can be cut, by which the sheet lists what its toggle listens to (cuts.css).
+CUTS = (4, 7, 10, 24)
 # The characters of the longest identifier that stands beside other columns in
 # a narrow box: an address and its port, a host, a mailbox or a project's name
-# is no longer, and a line of a column in a wide box is reckoned to hold as many.
+# is no longer.
 SHORT = 32
-# The characters a row is reckoned to hold across its columns (`_share`) in a
-# wide box, in one below 56rem, and in a narrow one, where words break short
-# and each column past the first takes ``GAP`` for its padding.
-ACROSS, SNUG, TIGHT, GAP = 112, 56, 30, 6
 _HELD_KINDS = frozenset({"status", "numeric", "control"})
 # What a cell holds that its row shows only on its open line: at any width
 # (`row-more`, a list's rest), or once a narrow box lets it go (`narrow-more`).
-# What a row means, said on its line after its title. One longer than a line
-# of words (``LONG``) is held to two (cuts.css), whole once its row opens.
-GIST = "row-gist"
-HELD = frozenset({"row-more", "line-rest", "narrow-more", GIST})
+HELD = frozenset({"row-more", "line-rest", "narrow-more"})
 # How many widths of its region a table's columns leave at, one rule each in
 # tables.css, the narrowest wider than a narrow box (36rem), so a narrow box
 # holds only the columns a row keeps.
@@ -90,9 +82,8 @@ class CellFacts:
     # A heading's words, which a cell under it standing apart in a narrow box is named by.
     label: str = ""
     says_nothing: bool = True
-    # The characters of each line its row shows, spaces collapsed, in a wide box and in a narrow one.
-    wide: tuple[int, ...] = ()
-    narrow: tuple[int, ...] = ()
+    # Whether a line of it is longer than an identifier that stands beside other columns (``SHORT``).
+    long: bool = False
     # How many lines stand beneath its first, in a wide box and in a narrow
     # one, and how many it may take in all in a narrow one.
     beneath: tuple[int, ...] = (0, 0)
@@ -107,9 +98,6 @@ class CellFacts:
     holds: set[str] = field(default_factory=set)
     # How many elements name the row: a leading bold, or the bold in a leading link.
     names: int = 0
-    # Whether it names the row with a link to the row's record, whose page
-    # shows every value of the row whole.
-    record: bool = False
     # Whether its words are its row's line (`row-line`), each part and press on it a box of its own.
     line: bool = False
     # Whether it holds the toggle that opens a folded group.
@@ -126,6 +114,10 @@ class CellFacts:
     marks: list[str] = field(default_factory=list)
     added: list[str] = field(default_factory=list)
     held: bool = False
+    # Each box of words its closed row shows (its value, then each line beneath), and
+    # whether it can be longer than its lines; then the marks each is given.
+    boxes: tuple[bool, ...] = ()
+    cuts: list[str] = field(default_factory=list)
     toggle: bool | None = None
     named: bool = False
 
@@ -163,15 +155,12 @@ class TableFacts:
     controls: str = ""
 
 
-def lay_out(
-    rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str] = (), wraps: bool = False
-) -> TableFacts:
+def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str] = ()) -> TableFacts:
     """What each cell says of itself that its heading cannot: whether it is
     blank and whether its whole column is, its kind and the width its
     column leaves at, and where a long one is clamped; a group's span; and
     each row's open line. ``unheaded`` are the kinds of the columns of a table with
-    no headings to declare them, and ``wraps`` says what ends a row stands
-    beneath its name where the two do not fit on a line (a short list)."""
+    no headings to declare them."""
 
     table = TableFacts()
     heads = [row.cells for row in rows if row.section == "thead"]
@@ -247,10 +236,7 @@ def lay_out(
         place
         for row in records
         for place, cell in _placed(row)
-        if kinds.get(place) == "identifier"
-        and not cell.spans
-        and not cell.says_nothing
-        and max(cell.wide, default=0) > SHORT
+        if kinds.get(place) == "identifier" and not cell.spans and not cell.says_nothing and cell.long
     }
     lined = _lined(
         heading,
@@ -261,15 +247,8 @@ def lay_out(
     )
     if fielded or lined:
         table.marks.append(" data-apart")
-    needs = dict.fromkeys(set(range(width)) - empty, 0)
-    for at, cell in (placed for row in records for placed in _placed(row) if placed[0] in needs):
-        needs[at] = ACROSS if at in does | pressed else max((needs[at], *cell.wide, *cell.narrow))
-    share, snug = (min(SHORT, _share(needs.values(), across)) for across in (ACROSS, SNUG))
-    apart = needs.keys() if wraps else {*_left(levels), *lined, *fielded, *wide, *does, *pressed}
-    beside = [needs[at] for at in needs.keys() - apart]
-    tight = min(TIGHT, _share(beside, TIGHT + GAP - GAP * len(beside)))
     for row in records:
-        _hold(row, kinds, named, set(lined), share, snug, tight)
+        _hold(row, kinds, named, set(lined), keys)
     # A table whose rows can hold anything back (a column that leaves, a
     # value held to its lines, a part only the open line shows, a fold)
     # keeps the gutter in the column that names each row, so every such
@@ -340,68 +319,39 @@ def _mark_cells(
         cell.marks.extend(marks)
 
 
-def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], share: int, snug: int, tight: int) -> None:
-    """Hold each cell of the row that may take more than its lines
-    (`data-held`, cuts.css), as many as ``LINES`` in all: each line beneath
-    its first takes one, and its first the lines they leave. In a narrow box
-    a column on a line of its own beneath the name (``lined``) takes one of
-    the row's, and a line the cell has no room for waits for the open row
-    (`narrow-more`). The row says where it holds one in a wide box too
-    (`data-clamped`): where a line of ``share`` characters may not do,
-    offering its toggle, or below 56rem alone (`snug`), where one of ``snug``
-    may not; or where its name links the page that shows it whole, or it
-    opens at every width anyway (`page`), so holding one costs nothing and
-    owes a toggle only for a value long in any column."""
+def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], keys: set[int]) -> None:
+    """Each value that can be cut is numbered, so its row's toggle shows where
+    one is (cuts.css), and takes the lines the others leave it. A column on a
+    line of its own past the row's last waits for the open row, one that is
+    no key first."""
 
+    apart = sorted(
+        (at for at, cell in _placed(row) if at in lined and not cell.says_nothing), key=lambda at: at not in keys
+    )
+    for at, cell in _placed(row):
+        if at in apart[LINES - 1 :]:
+            cell.added.append("narrow-more")
+            cell.holds.add("narrow-more")
     cells = [(at, cell) for at, cell in _placed(row) if cell.line or _wraps(cell, _kind_at(at, kinds, named))]
-    beneath = sum(at in lined for at, _ in cells)
-    folds = any(cell.folds for cell in row.cells)
-    page = folds or any(cell.record or cell.moved or cell.holds & {"row-more", "line-rest"} for cell in row.cells)
-    wide, close = any(GIST in cell.holds for cell in row.cells), False
+    beneath = min(LINES - 1, len(apart))
+    number = 0
     for at, cell in cells:
-        if cell.line:
-            # A title longer than a line of words takes two, and what is said of it the rest.
-            if _takes(cell.narrow[:1], TIGHT) + _takes(cell.narrow[1:], TIGHT // 2) > LINES:
-                cell.held = True
-                cell.marks.append(f' data-held-narrow="{1 if cell.narrow[0] > LONG else 2}"')
-            continue
-        cell.room = 1 if at in lined else max(1, LINES - beneath) if at == named else LINES
-        over = _takes(cell.wide, SHORT if page else share) > LINES
-        # One value alone loses nothing by being held where its words may break short.
-        loose = _takes(cell.wide, share // 2 if page and not cell.beneath[0] else snug) > LINES
-        narrow = folds or (loose and not page) or _takes(cell.narrow, tight) > cell.room
-        wide, close, cell.held = wide or over, close or loose, over or narrow or loose
-        if cell.held:
-            # A name that may need a second line takes the last of two beneath it, some only below 72rem.
-            last = at == named and cell.beneath[0] == LINES - 1
-            cell.marks.append(f' data-held="{LINES - cell.beneath[0] + (last and cell.wide[0] > share)}"')
-            cell.marks += [" data-held-snug"] if last and share >= cell.wide[0] > share * 2 // 3 else []
-        if narrow:
-            if cell.beneath[1] >= cell.room:
-                cell.holds.add("narrow-more")
-            cell.marks.append(f' data-held-narrow="{max(1, cell.room - cell.beneath[1])}"')
-    if wide:
-        row.marks.append(' data-clamped=""')
-    elif close or (page and any(cell.held for _, cell in cells)):
-        row.marks.append(f' data-clamped="{"page" if page else "snug"}"')
-
-
-def _share(needs: Iterable[int], across: int) -> int:
-    """The characters a line of a column holds where they share ``across``: a
-    column takes no more than its longest line, and the longer ones share
-    the rest alike."""
-
-    share = across
-    for left, need in reversed(list(enumerate(sorted(needs, reverse=True), 1))):
-        share = max(GAP, across // left)
-        across -= min(need, share)
-    return share
-
-
-def _takes(lines: tuple[int, ...], width: int) -> int:
-    """The lines a cell's own lines take in a column ``width`` characters wide."""
-
-    return sum(-(-length // width) for length in lines)
+        # A row's line is two: its title, and what is said of it.
+        boxes = (True, True) if cell.line else cell.boxes
+        cell.held = any(boxes)
+        cell.room = 1 if at in lined else LINES - beneath if at == named else LINES
+        if not cell.line and cell.beneath[1] >= cell.room:
+            cell.holds.add("narrow-more")
+        wide, narrow = (max(1, room - said) for room, said in zip((LINES, cell.room), cell.beneath, strict=True))
+        for place, words in enumerate(boxes):
+            number += words
+            lines, less = (LINES - 1, LINES - 1) if cell.line else (1, 1) if place else (wide, narrow)
+            said = f' data-cut="{number}" data-lines="{lines}"' if words else ""
+            cell.cuts.append(said + (f' data-lines-narrow="{less}"' if words and less != lines else ""))
+    if number > CUTS[-1]:
+        raise ValueError(f"A row's toggle hears {CUTS[-1]} values at most, not {number}.")
+    if number > CUTS[0]:
+        row.marks.append(f' data-cuts="{next(size for size in CUTS if size >= number)}"')
 
 
 def _name(row: RowFacts, kinds: dict[int, str], named: int) -> None:
@@ -442,7 +392,7 @@ def _detail(row: RowFacts, width: int, levels: dict[int, int]) -> tuple[bool, bo
                 )
             held = True
         always = always or bool(moved) or shown
-        opens = opens or shown or cell.held or bool(moved) or at in levels or bool(cell.holds & {"narrow-more", GIST})
+        opens = opens or shown or cell.held or bool(moved) or at in levels or "narrow-more" in cell.holds
     if always:
         row.marks.append(" data-below")
     if blocks or entries:

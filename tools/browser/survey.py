@@ -205,7 +205,7 @@ OPEN_ONCE = """(busy) => {
   // A row's toggle opens it only once script runs.
   if (!matchMedia('(scripting: enabled)').matches) return opened;
   document.querySelectorAll('main table [data-row-toggle][aria-expanded="false"]').forEach((toggle) => {
-    if (!toggle.checkVisibility()) return;
+    if (!toggle.checkVisibility({visibilityProperty: true})) return;
     toggle.lookOpened = true;
     toggle.click();
     opened += 1;
@@ -214,9 +214,11 @@ OPEN_ONCE = """(busy) => {
 }"""
 # No region a round of opening brought in is waiting on its answer.
 ANSWERED = "(busy) => [...document.querySelectorAll(busy)].every((region) => region.lookWaiting)"
-# Every fold the opener opened, closed again and its group's name given back.
+# Every fold the opener opened, closed again and its group's name given back,
+# the last first: a fold's head closes the rows under it, and a press after
+# that would open one again.
 _CLOSE_OPENED = """() => {
-  document.querySelectorAll('main table [data-row-toggle]').forEach((toggle) => {
+  [...document.querySelectorAll('main table [data-row-toggle]')].reverse().forEach((toggle) => {
     if (!toggle.lookOpened) return;
     toggle.click();
     delete toggle.lookOpened;

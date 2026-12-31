@@ -167,7 +167,7 @@ TABLE_LAYOUT = """async ([scroll, queries]) => {
 # Every toggle ``selector`` finds showing and closed, pressed, as a list of
 # those it pressed, so `UNPRESS` can close them again in reverse.
 PRESS = """(selector) => [...document.querySelectorAll(selector)]
-  .filter((toggle) => toggle.checkVisibility() && toggle.getAttribute('aria-expanded') !== 'true')
+  .filter((toggle) => toggle.checkVisibility({visibilityProperty: true}) && toggle.getAttribute('aria-expanded') !== 'true')
   .map((toggle) => { toggle.click(); return toggle; })"""
 
 

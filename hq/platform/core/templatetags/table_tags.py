@@ -399,22 +399,18 @@ DATA_TABLE = Part(
     a template writes.
 
     **A closed row says three lines at most, at every width** (`table_layout.LINES`), and no table
-    declares it. In a narrow box a column on a line of its own beneath the row's name takes one of the
-    three; the row's presses are no line of it. Nothing is measured: the server reckons what a cell
-    may take from the characters of each of its lines and how many columns share the row, and marks
-    one that may take more (`data-held`, cuts.css).
+    declares it. A value wraps to the lines those beneath it leave, each one line, and is cut at its
+    end where it is longer; a line past the third waits for the open row, so a cell leads with what
+    you need first. In a narrow box a column on a line of its own is one of the three, a `key-col`
+    before the rest. The row's presses are no line of it.
 
-    - Each line beneath a held cell's first is one line, and its first wraps to as many as they leave.
-      A line past the third waits for the row's open line whole, so a cell of several lines leads with
-      what you need first.
-    - An ellipsis stands only inside words that were cut. A run of parts (`Cell(fit=True)`) shows as
-      many as the lines hold and how many more there are, each whole on its line.
-    - A row that may be cut offers its toggle, which releases it in place. In a wide box, a row whose
-      name links its record's page owes one only for a value long in any column (`data-clamped`), since
-      that page shows the rest whole.
-    - A figure, a date or a control is never cut: its column is as wide as it is.
-    - A row's title and what is said after it (Notifications) share the three: a title longer than a
-      line of words takes two of them.
+    - The browser cuts, and its cut shows the row's toggle, which releases it in place (`data-cut`,
+      cuts.css). No script measures anything.
+    - A run of parts (`Cell(fit=True)`) shows as many as the lines hold and how many more there are,
+      each whole on its line.
+    - A figure, a date, a pill or a control is never cut: its column is as wide as it is.
+    - A row's title and what is said after it (Notifications) share the three: the title takes two at
+      most, and what follows it the rest.
 
     *Gate:* `cut and closed`.
 
@@ -448,8 +444,7 @@ DATA_TABLE = Part(
     column differently.
 
     An identifier drawn in code wraps at its joins while its cell has the lines, so an address
-    keeps its port. A row's name is the last thing cut: where it may need a
-    second line, the last of two lines beneath it waits for the open row. *Gate:* `cut and closed`.
+    keeps its port.
 
     A box set in a line that cuts what it holds (an inline block whose overflow is not visible) takes
     its bottom edge as its baseline, so its words ride above the line's. So it is set by its top

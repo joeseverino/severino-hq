@@ -241,7 +241,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
               document.querySelector('[data-fold-toggle]').click();
               await new Promise((drawn) => requestAnimationFrame(drawn));
               return [...document.querySelectorAll('tr[data-folded] [data-row-toggle]')]
-                .filter((toggle) => toggle.checkVisibility()).map((toggle) => toggle.closest('tr').id);
+                .filter((toggle) => toggle.checkVisibility({visibilityProperty: true})).map((toggle) => toggle.closest('tr').id);
             }"""
         )
         self.assertEqual(offered, ["example-cut"])
