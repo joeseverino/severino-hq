@@ -109,8 +109,8 @@
 .data-table:not(:has(> thead)) :is(a:hover > strong[data-cell="name"], strong[data-cell="name"] > a:hover) { color: var(--accent); }
 .data-table:not(:has(> thead)) > tbody > tr > td[data-kind="status"] { text-align: end; }
 /* One whose rows never open keeps no gutter for a toggle: its words start and end where its frame's do. */
-.data-table:not(:has(> thead), [data-rows-can-open], [data-controls-per-row]) { --row-gutter: var(--section-side, var(--space-9)); }
-.data-table:not(:has(> thead), [data-rows-can-open], [data-controls-per-row]) > tbody > tr > :last-child { padding-inline-end: var(--row-gutter); }
+.data-table:not(:has(> thead), [data-rows-can-open]:not([data-records]), [data-controls-per-row]) { --row-gutter: var(--section-side, var(--space-9)); }
+.data-table:not(:has(> thead), [data-rows-can-open]:not([data-records]), [data-controls-per-row]) > tbody > tr > :last-child { padding-inline-end: var(--row-gutter); }
 /* A row there that holds nothing else to press is one place to go (`data-whole`, drawn_tables): its name's link is stretched over it, so the row is one target and its markup stays a link around a name. One that holds its toggle alone opens from anywhere on it (tables.js). */
 .data-table > tbody > tr[data-whole] { position: relative; }
 .data-table > tbody > tr[data-whole]:has(> * > .row-expand) { cursor: pointer; }
@@ -233,10 +233,10 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* What a row says is one box beside its presses, cut at its last line (cuts.css): its title, then what is said of it (`row-said`), quiet, spaced as the line's boxes are. It asks a readable run of words. */
 .data-table .row-line > .cell-clamp { flex: 1 1 var(--row-words); color: var(--muted); word-spacing: calc(var(--space-3) - 0.28em); }
 .data-table :is(.row-line > .cell-clamp > :not(.row-said), .row-said > *) { word-spacing: normal; }
-/* In a narrow box what is said starts a line of its own, and the presses stand beside the words only where all of them fit. */
+/* In a narrow box what is said starts a line of its own, but in a short list, which keeps a short note beside its name, and the presses stand beside the words only where all of them fit. */
 @container table-region (width < 36rem) {
   .data-table .row-line > .cell-clamp { flex-basis: auto; }
-  .data-table .row-said { display: block; }
+  .data-table:not([data-records]) .row-said { display: block; }
   /* Its presses rise into the row's pad, so it keeps a wide box's. */
   .data-table[data-controls-per-row] > tbody { --row-pad: var(--space-4); }
 }
@@ -410,6 +410,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* The toggle is centered on its cell's first line, whose middle (`--row-first-line`) is reckoned where the cell sets its words: registered, it computes there, so every length in it (a control's rise, a line) is the cell's, never the toggle's own smaller line. */
 @property --row-first-line { syntax: "<length>"; inherits: true; initial-value: 0px; }
 .data-table .row-gutter > [data-row-toggle] { position: absolute; inset-inline-start: var(--row-edge); inset-block-start: var(--row-first-line); translate: 0 -50%; }
+/* A short list's names start where its section's title does, so its toggle stands in the room before them. */
+.data-table[data-records] .row-gutter > [data-row-toggle] { inset-inline-start: 0; justify-content: start; padding-inline-start: var(--space-3); }
 /* A column of a row's controls (`actions-col`, a public class) holds them on one line. */
 .actions-col { white-space: nowrap; }
 /* The line the server draws under a row (`table_tags._detail_row`), shown while the row is open: what the row moves there, then an entry for each cell that holds something back, under its column's name. Where a cell stands, for a part drawn in it to ask (`@container style(--cell: line)`) without naming the table: on its row's own line, or on the open line (`open`). */
