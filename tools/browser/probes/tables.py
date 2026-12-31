@@ -124,11 +124,8 @@ TABLES_THAT_DO_NOT_FIT = """(scroll) => {
 # hold, whether the page scrolls, around each region how many tracks each grid
 # has and how many lines each wrapping flex box makes, and how far each
 # region's table has given way (tables.css: which of its columns show, and
-# whether it stands in its narrow box). Each of those moves one way as the
-# window grows, so a sweep that finds it changed between two widths knows a
-# change of shape lies between them. It is read, with each region's width, a
-# frame after the resize (two, so WebKit has laid the page out again). Opening
-# a row changes no table's shape, since a region is read by its width alone.
+# whether it stands in its narrow box). It is read, with each region's width,
+# a frame after the resize (two, so WebKit has laid the page out again).
 TABLE_LAYOUT = """async ([scroll, queries]) => {
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   const lines = (el) => {
@@ -159,8 +156,18 @@ TABLE_LAYOUT = """async ([scroll, queries]) => {
     window.innerWidth - document.documentElement.clientWidth,
     ...around,
   ].join(' ');
-  return [layout, regions.map((region) => region.clientWidth).join(' ')];
+  return [layout, regions.map((region) => region.clientWidth)];
 }"""
+
+
+# Every table's rows left out of the layout but the one `TABLE_LAYOUT` reads
+# its narrow box from, as those it left out.
+ROWS_OUT = """(scroll) => [...document.querySelectorAll(`main ${scroll} > table`)].flatMap((table) => {
+  const read = table.querySelector('[data-narrow]:not(.row-detail *)')?.closest('tr');
+  const rows = [...table.querySelectorAll(':scope > tbody > tr')].filter((row) => row !== read);
+  rows.forEach((row) => { row.style.display = 'none'; });
+  return rows;
+})"""
 
 
 # Every toggle ``selector`` finds showing and closed, pressed, as a list of
@@ -176,9 +183,8 @@ UNPRESS = "(pressed) => [...pressed].reverse().forEach((toggle) => toggle.click(
 def tables_read(trip):
     """One width's read of the tables in one trip: ``trip`` run on the page
     as it stands (said to be in the state ``state`` names) and, if ``rows``,
-    again with every row a reader can open opened, the rows closed again
-    last, so the next width is the page as a reader resized it. A page with
-    no row to open has no second state to read."""
+    again with every row a reader can open opened, closed again last. A page
+    with no row to open has no second state to read."""
 
     return f"""async ([state, rows, args]) => {{
   const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -190,7 +196,6 @@ def tables_read(trip):
   await frame();
   states.push(['its rows open', await ({trip})(args)]);
   ({UNPRESS})(opened);
-  await frame();
   return states;
 }}"""
 

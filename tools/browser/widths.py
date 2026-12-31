@@ -167,6 +167,28 @@ def query_edges(queries):
     return sorted(edge for edge in edges if NARROWEST < edge <= LARGEST)
 
 
+def region_steps(css):
+    """Each width of a table's region the stylesheet names, in pixels."""
+
+    region = " ".join(re.findall(r"@container table-region([^{]*)\{", css))
+    return {int(rem) * 16 for rem in re.findall(r"\bwidth [<>]=? (\d+)rem", region)}
+
+
+def steps_crossed(steps, low, high):
+    """The windows either side of where a region crosses each of ``steps``,
+    were it to widen evenly from ``low`` to ``high``, each a window's width
+    and its regions'."""
+
+    (start, narrow), (end, wide) = low, high
+    first = {
+        end - (after - step) * (end - start) // (after - before)
+        for before, after in zip(narrow, wide, strict=True)
+        for step in steps
+        if before < step <= after
+    }
+    return sorted(first | {width - 1 for width in first})
+
+
 # The stylesheet's phone breakpoint: `@media (max-width: 640px)`.
 PHONE = 640
 
