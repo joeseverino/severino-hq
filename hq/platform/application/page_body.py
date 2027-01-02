@@ -111,7 +111,7 @@ class Readout:
 
 @dataclass(frozen=True, slots=True)
 class Words:
-    """A record's own free text, the names HQ knows in it linked."""
+    """A record's own free text, the names HQ knows in it linked unless it is ``Quoted``."""
 
     text: str
 

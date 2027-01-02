@@ -283,7 +283,7 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
                 "Message",
                 (
                     (Fact("Email", Quoted(submission.get("email") or ""), url=self.reply),),
-                    Words(submission.get("message") or ""),
+                    Words(Quoted(submission.get("message") or "")),
                 ),
                 aside=_status(submission),
             ),
