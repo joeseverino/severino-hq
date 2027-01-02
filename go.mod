@@ -18,8 +18,8 @@ tool (
 
 require (
 	filippo.io/age v1.4.0
-	github.com/aws/aws-sdk-go-v2 v1.51.2
-	github.com/cenkalti/backoff/v7 v7.1.1
+	github.com/aws/aws-sdk-go-v2 v1.51.4
+	github.com/cenkalti/backoff/v7 v7.1.5
 	github.com/coder/websocket v1.8.17
 	github.com/compose-spec/compose-go/v2 v2.18.0
 	github.com/emersion/go-ical v0.0.0-20261223184706-a50ced66ec10
@@ -30,7 +30,7 @@ require (
 	github.com/google/go-tpm-tools v0.4.11
 	github.com/letsencrypt/pebble/v2 v2.10.3
 	github.com/miekg/dns v1.1.74
-	github.com/oapi-codegen/runtime v1.10.0
+	github.com/oapi-codegen/runtime v1.10.1
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sync v0.25.0
@@ -40,7 +40,7 @@ require (
 require (
 	filippo.io/hpke v0.4.0 // indirect
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
-	github.com/aws/smithy-go v1.32.0 // indirect
+	github.com/aws/smithy-go v1.33.1 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/distribution/reference v0.5.0 // indirect
 	github.com/dlclark/regexp2 v1.12.0 // indirect

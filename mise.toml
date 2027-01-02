@@ -100,18 +100,18 @@ shellcheck = "0.12.0"
 # Runs the Go tests (test:controller) and renders go test's JSON events, which
 # it also keeps in a file for a reader that decides from them.
 "aqua:gotestyourself/gotestsum" = "1.13.0"
-arbitre = "3.1.0"
+arbitre = "3.2.0"
 # The workflows' security audit (lint:workflows), offline.
 zizmor = "1.33.1"
 # The prose linter: HQ's wording rules, in tools/lint/vale/.vale.ini (lint:files).
-vale = "3.33.1"
+vale = "3.33.2"
 # The spelling check, American English, in _typos.toml (lint:files).
 typos = "1.53.0"
 # Structural rules over the source, in tools/lint/ast-grep/ (lint:files).
 ast-grep = "0.51.4"
 # Hands the linters that read a file at a time only the files a change touched
 # (hk.pkl, lint:files).
-"aqua:jdx/hk" = "2.18.0"
+"aqua:jdx/hk" = "2.19.0"
 yq = "4.55.1"
 jq = "1.8.2"
 uv = "0.14.0"
@@ -174,7 +174,7 @@ linux-arm64 = { asset_pattern = "codebase-memory-mcp-linux-arm64-portable.tar.gz
 # against, so Renovate's move to a new release is proved before production
 # takes it. Lazy: only that walk runs it.
 [tools."github:pocket-id/pocket-id"]
-version = "3.4.0"
+version = "3.5.0"
 lazy = true
 lazy_bins = ["pocket-id"]
 
