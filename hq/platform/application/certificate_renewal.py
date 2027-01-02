@@ -23,7 +23,7 @@ from .derivations import as_of
 from .entity_links import record_name
 from .findings.steps import Do, Yours
 from .freshness import record_age
-from .labels import capfirst, dotted, lower_first
+from .labels import capfirst, dotted
 from .moments import expiry_words, moment
 from .projection import projected
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
@@ -104,9 +104,8 @@ def _issued(certificate: Certificate) -> Read:
     held = served(certificate.record)
     if held is None or certificate.expires is None:
         return Read(Standing(IDLE, word="Not read yet"))
-    by = f"By {held.issuer}" if held.issuer else ""
     renewal = certificate.renewal if certificate.renewed else None
-    said = str(dotted("Renewed by HQ", lower_first(by))) if renewal else by
+    said = str(dotted("Renewed by HQ", held.issuer)) if renewal else f"By {held.issuer}" if held.issuer else ""
     return Read(replace(of_run(renewal), state=DONE, note=said, word="Issued", ended=moment(held.not_before)))
 
 

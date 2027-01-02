@@ -59,6 +59,7 @@ from .tables import Cell, DataTable, Field, Group, Row
 from .ui import counted
 from .url_query import with_query
 from .web_addresses import web_url
+lazy from . import deploy_outcomes
 lazy from .github_estate import repositories
 lazy from .held_answer import request_url
 lazy from .infrastructure import declared_resources
@@ -960,16 +961,21 @@ def _deploys(since: datetime | None, until: datetime | None) -> list[Moment]:
     found = []
     for name, repository in repositories().items():
         for deployment in repository.deployments:
-            at = _between(deployment.created_at, since, until)
+            # GitHub makes a deployment before anyone approves it, so a deploy is
+            # dated by its end. One since replaced keeps only when it was made.
+            replaced = deployment.state == "inactive"
+            ended = deployment.ended_at or (deployment.created_at if replaced else deployment.state_at)
+            at = _between(ended, since, until) if deployment.ended else None
             if at is None:
                 continue
+            went = replaced or deploy_outcomes.went_live(deployment)
             sha = short_commit(deployment.sha)
             environment = deployment.environment or "an environment"
             found.append(
                 Moment(
                     at,
                     "Deploy",
-                    f"Deployed {sha} to {environment}".replace("  ", " "),
+                    f"Deployed {sha} to {environment}" if went else f"Deploy of {sha} to {environment} did not finish",
                     detail=name,
                     url=web_url(deployment.url),
                     actor="GitHub",

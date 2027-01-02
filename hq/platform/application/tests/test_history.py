@@ -46,12 +46,14 @@ def readings():
 
 
 def stored(now, url="https://github.com/example/app/actions/runs/1"):
-    """A deploy an hour before ``now`` and a container started an hour before that, as sweeps read them."""
+    """A deploy merged a day ago that went live an hour before ``now``, and a container started an hour before that, as sweeps read them."""
 
     deploy = {
         "environment": "production",
         "sha": "abc1234def",
-        "created_at": (now - timedelta(hours=1)).isoformat(),
+        "created_at": (now - timedelta(days=1)).isoformat(),
+        "state": "success",
+        "state_at": (now - timedelta(hours=1)).isoformat(),
         "url": url,
     }
     started = (now - timedelta(hours=2)).isoformat()
