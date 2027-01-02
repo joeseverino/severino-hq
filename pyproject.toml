@@ -517,7 +517,7 @@ tools = [
     "import-linter==2.18",
     "mypy==2.5.0",
     "ruff==0.17.8",
-    "types-jsonschema==4.26.0.20261224",
+    "types-jsonschema==4.26.0.20261230",
     # Lists the names nothing outside tests reads (audit:dead, [tool.vulture]).
     "vulture==2.16",
 ]
