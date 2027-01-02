@@ -29,8 +29,8 @@ require (
 	github.com/google/go-tpm v0.9.8
 	github.com/google/go-tpm-tools v0.4.11
 	github.com/letsencrypt/pebble/v2 v2.10.3
-	github.com/miekg/dns v1.1.74
-	github.com/oapi-codegen/runtime v1.10.1
+	github.com/miekg/dns v1.1.75
+	github.com/oapi-codegen/runtime v1.11.0
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sync v0.25.0
