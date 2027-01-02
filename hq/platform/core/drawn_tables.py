@@ -593,7 +593,11 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         ),
         boxes=(
             *((_cuts(replace(cell, lines=())),) if _leads(cell) or not cell.lines else ()),
-            *(each.shows != "more" and _cuts(each, beneath=True) for each in cell.lines if not (each.says_nothing or each.fit)),
+            *(
+                each.shows != "more" and _cuts(each, beneath=True)
+                for each in cell.lines
+                if not (each.says_nothing or each.fit)
+            ),
         ),
         controls=bool(cell.url or (cell.link and cell.link.url) or cell.fold or fields),
         fields=fields,
