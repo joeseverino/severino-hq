@@ -79,7 +79,7 @@ class Account:
 
 @derivation("people.accounts", reads=("auth.User",), compared=True)
 def accounts() -> tuple[Account, ...]:
-    """Every account as a derived answer names it (``history.who_did_each``)."""
+    """Every account as a derived answer names it (``doors.who_did_each``)."""
 
     rows = get_user_model()._default_manager.order_by("pk")
     return tuple(
@@ -312,7 +312,7 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     "core.ServerError",
     # The machines each active run holds, which hold back a run asked there.
     "control_plane.OperationHost",
-    # Who asked each run a workflow's step shows (``history.asked_by``), and
+    # Who asked each run a workflow's step shows (``doors.asked_by``), and
     # who the brakes hold back, whose asks wait: the pause and each block.
     accounts,
     # Whose merge of a head has HQ preview it.
@@ -330,7 +330,7 @@ FINDINGS_READS: tuple[str | Any, ...] = (
 )
 
 # The composed notifications: the findings, whose read set holds each held request's
-# asker too (``history.asked_by``).
+# asker too (``doors.asked_by``).
 NOTIFICATION_READS: tuple[str | Any, ...] = FINDINGS_READS
 # What says whether a new head is previewed, and why not (``automation_heads.judgments``).
 HEAD_READS: tuple[str | Any, ...] = (

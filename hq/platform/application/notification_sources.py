@@ -38,10 +38,10 @@ lazy from .agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE, awaiti
 lazy from .approval_review import asked
 lazy from .approvals import Offer, offers
 lazy from .domains import all_domains, domain_notifications
+lazy from .doors import asked_by
 lazy from .entity_links import EntityLink
 lazy from .findings.told import Kept, standing_rows, with_beneath
 lazy from .held_answer import held_in, pending, request_url
-lazy from .history import asked_by
 
 # The section that raises a finding about a record, which its subject gates.
 INFRASTRUCTURE = "hq.infrastructure"

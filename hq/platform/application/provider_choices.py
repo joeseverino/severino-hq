@@ -71,15 +71,14 @@ def delivery_target(_context: NameContext) -> dict[str, tuple[tuple[str, str], .
 
     return {
         "connection_ref": _connections_of(DELIVERY_TARGET_KIND),
-        "certificate_resource": (
-            ("", "None"),
-            *sorted(
+        "certificate_resource": tuple(
+            sorted(
                 (
                     (resource.key, record_name(resource.kind, resource.spec or {}, resource.key))
                     for resource in ManagedResource.objects.filter(kind=CERTIFICATE_KIND, enabled=True)
                 ),
                 key=lambda option: option[1].casefold(),
-            ),
+            )
         ),
     }
 

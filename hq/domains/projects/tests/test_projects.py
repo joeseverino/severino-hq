@@ -18,6 +18,7 @@ from hq.platform.application.markup_testing import hrefs, links, select
 from hq.platform.application.plugin_testing import ComposedPluginTestCase, sibling
 from hq.platform.application.plugins import NavigationItem
 from hq.platform.application.projection import projection_scope
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import RecordConflict
 from hq.platform.application.security import CONTROLLER_INTERFACE, cli_principal, internal_principal
 from hq.platform.application.tests.test_github_estate import store
@@ -83,9 +84,12 @@ class WhereItRunsTests(TestCase):
     def test_a_machine_and_a_document_a_note_names_are_links(self):
         declare("example-box", "machine", {"name": "example-box"})
         DocumentationRecord.objects.create(doc_id="deploy-the-example", title="Deploy the example")
+        DocumentationRecord.objects.create(doc_id="restart", title="Restart")
+        note = "Runs on example-box. See deploy the example, then restart."
 
         with projection_scope():
-            parts = named_links("Runs on example-box. See deploy the example, then restart.")
+            parts = named_links(note)
+            self.assertEqual(named_links(Quoted(note)), (note,))
 
         self.assertEqual(
             [(part.label, part.kind) if isinstance(part, EntityLink) else part for part in parts],

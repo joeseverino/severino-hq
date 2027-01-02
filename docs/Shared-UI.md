@@ -426,8 +426,7 @@ recent changes, a run's chain.
 - An event carries at most `history.SHOWN` of what it changed, and a last row links to them all.
 - A chain is titled by its first step and runs oldest first, each later step saying how long after
   the first it came.
-- Its headings are `history.COLUMNS`, without the User where `hide_who` is set or the reader may not
-  read the audit log.
+- Its headings are `history.COLUMNS`, without the User where the reader may not read the audit log.
 
 #### open_line
 

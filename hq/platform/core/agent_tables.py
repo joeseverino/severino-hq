@@ -59,7 +59,7 @@ def _agent(standing: AgentStanding, actions: Any, editor: RowEditor | None, valu
     name = Cell(
         standing.name if named else "",
         quoted="" if named else f"`{identity.client_id}`",
-        lines=_dotted(_about(standing)),
+        lines=_dotted([_replace(standing)] if standing.secret else _about(standing)),
         below=(*_held(standing, given=bool(values)), *_given(values)),
     )
     # Whether it is let in, then of what it may hold: in force, beyond its
@@ -111,11 +111,15 @@ def _about(standing: AgentStanding) -> list[Cell]:
         said.append(Cell(f"Signs in {how}"))
     if identity.interfaces:
         said.append(Cell(f"Over {', '.join(map(interface_label, identity.interfaces))}"))
-    if standing.secret:
-        said.append(Cell("Replace its secret with a key", f"{standing.page}#credentials", external=True))
     if standing.devices:
         said.append(Cell(f"From {counted(len(standing.devices), 'device')}", f"#devices-{identity.pk}"))
     return said
+
+
+def _replace(standing: AgentStanding) -> Cell:
+    """What to do about a secret, which its closed row says in place of what the agent is."""
+
+    return Cell("Replace its secret with a key", f"{standing.page}#credentials", external=True)
 
 
 def _given(values: Values) -> Iterable[Below]:
@@ -127,12 +131,12 @@ def _given(values: Values) -> Iterable[Below]:
 
 
 def _held(standing: AgentStanding, *, given: bool) -> tuple[Below, ...]:
-    """What its row opens to: its client's id unless it is among the values
+    """What its row opens to: what it is where its closed row says what to do instead, its client's id unless it is among the values
     ``given``, its block, its person's role, the streams it holds open, and
     the permissions it holds, holds beyond its role or lacks."""
 
     identity = standing.identity
-    lines = []
+    lines = _about(standing) if standing.secret else []
     there = Cell("Open in Pocket ID", standing.page, external=True)
     if given:
         lines.append(there)

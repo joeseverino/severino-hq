@@ -571,7 +571,7 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
             "itself": itself,
             "keys": [EXAMPLE_OTHER_THUMBPRINT] if itself else [],
             "replay": itself,
-            "secrets": [],
+            "secrets": [EXAMPLE_SECRET] if itself else [],
             "holds": list(granted.get("machine") or ()),
         }
 

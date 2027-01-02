@@ -18,6 +18,8 @@ from hq.platform.application.firewall_change import (
     SetPathCommand,
     asked,
     changing,
+    key_of,
+    list_file,
     path_of,
     seen,
     the_list,
@@ -26,6 +28,8 @@ from hq.platform.application.labels import capfirst
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.routes import reverse
+from hq.platform.application.service_context import work_changes
+from hq.platform.application.site_servers import commits_link
 
 from .change_views import AskedPress, ChangeForm
 
@@ -123,6 +127,16 @@ class FirewallPathView(_OfMachine, ChangeForm):
     def get_initial(self):
         held, path = self.held
         return {**(asked(held, seen(path)) if path else {"protocols": "tcp"}), **self.request.GET.dict()}
+
+    @override
+    def body(self):
+        """The form, then what was last done to the path it changes."""
+
+        if not self.edits:
+            return super().body()
+        machine, repository, _held = the_list(self.kwargs["server"])
+        commits = commits_link(repository, list_file(self.kwargs["server"]))
+        return (*super().body(), work_changes((), key_of(machine, self.edits), commits=commits))
 
 
 class PathPress(_OfMachine, AskedPress):

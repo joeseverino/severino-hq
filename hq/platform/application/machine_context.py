@@ -149,17 +149,14 @@ def _names(machine, *, principal: Principal) -> Section | None:
     return Section(label, listed(columns, rows), id="names")
 
 
-def _activity(machine) -> Section | None:
-    """What has recently happened to the things this machine holds.
+def machine_changes(machine) -> Section | None:
+    """What changed the machine: its declarations, and the workflows that moved something on it.
 
     Audit entries name the object they changed, and the objects on a machine are
-    its declarations, so the tie is the key each already carries. Scoped to
-    those keys rather than the whole log: this answers "what changed here", not
-    "what changed". Its releases and runs are not about a declaration, and
-    its runs are a section of their own, so the heading says what it covers.
+    its declarations, so the tie is the key each already carries. Its runs are a section of their own.
     """
 
-    return recent_changes(record_timeline(*machine.resources), limit=8, label="Recent changes")
+    return recent_changes(record_timeline(*machine.resources), machine.url, limit=8)
 
 
 def latest_runs(name: str, *, principal: Principal | None) -> Section | None:
@@ -271,7 +268,6 @@ def header_addresses(machine: Machine) -> tuple[tuple[str, str, str], ...]:
 SECTIONS: tuple[Callable[..., Section | None], ...] = (
     _names,
     *docker_sections.SECTIONS,
-    _activity,
 )
 # The sections whose rows depend on who reads them, each handed the reader.
 _READ_BY = frozenset({_names})

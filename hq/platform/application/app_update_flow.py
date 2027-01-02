@@ -47,7 +47,20 @@ from .facts import snapshots_of
 from .failure_causes import NO_CAUSE
 from .freshness import Freshness, freshness
 from .github_estate import CommitChecks, PullChecks, check_state, check_step, repository_for
-from .instance_rows import Carried, Move, Place, Said, Weighed, asked_beside, carried, handed, refusal, released_by
+from .instance_rows import (
+    Carried,
+    Move,
+    Place,
+    Said,
+    Weighed,
+    asked_beside,
+    carried,
+    handed,
+    pull_request,
+    refusal,
+    released_by,
+    steps_said,
+)
 from .labels import capfirst, dotted, lower_first
 from .moments import when_day
 from .projection import projected
@@ -57,7 +70,7 @@ from .sequence_steps import PERSON, Step
 from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then
 from .tone import Tone
 from .ui import ended
-lazy from .action_links import Press
+lazy from .action_links import ActionLink, Press, read_link
 lazy from .app_releases import pulls_applied, released_beside
 lazy from .app_update_approval import (
     REACHES,
@@ -604,6 +617,14 @@ def _again(failed: WorkflowInstance, later: WorkflowInstance) -> bool:
     return same and bool(apps) and apps <= {move.what for move in since.moves}
 
 
+def _revert(row: WorkflowInstance) -> ActionLink | None:
+    """Where GitHub takes back what it merged; None for one it merged nothing of."""
+
+    merged = any(each.title == MERGE.title and each.state == DONE for each in steps_said(row))
+    url = pull_request(row) if merged else ""
+    return read_link("revert", "Revert on GitHub", url) if url else None
+
+
 def acted_on(items: Iterable[Container]) -> tuple[Place, ...]:
     """Each container of ``items``, and the machine it runs on, by its page."""
 
@@ -658,6 +679,7 @@ UPDATE = SequenceSpec(
     # An approval asked for waits only while the update still offers that press.
     needs=lambda state, capability: state.action is not None and state.action.capability == capability,
     again=_again,
+    once_ended=_revert,
     examples={
         "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE, PULL_REQUEST, row="do"),
         "asked": Example("app-update-asked", _HELD, PULL_REQUEST, RUNNING, row="wait"),

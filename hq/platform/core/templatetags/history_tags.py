@@ -91,16 +91,12 @@ def history_table(
     context: Any,
     label: Annotated[str, Describe("What the history is of, the name its table is a stop by.")],
     groups: Annotated[Any, Describe("Its lines under their headings, each a `history.HistoryGroup`.")],
-    *,
-    hide_who: Annotated[
-        bool, Describe("Who did each left out for every reader; one who may not read the audit log is never told.")
-    ] = False,
 ) -> dict[str, Any]:
     """A table of audit events (``HISTORY_TABLE``'s rules)."""
 
     request = context.get("request")
     here = request.path if request is not None else ""
-    hidden = hide_who or not offered_now(reverse("core:audit_list"))
+    hidden = not offered_now(reverse("core:audit_list"))
     return {"table": history.table(label, groups, history.columns(hide_who=hidden), here=here)}
 
 
@@ -116,8 +112,7 @@ HISTORY_TABLE = Part(
     - An event carries at most `history.SHOWN` of what it changed, and a last row links to them all.
     - A chain is titled by its first step and runs oldest first, each later step saying how long after
       the first it came.
-    - Its headings are `history.COLUMNS`, without the User where `hide_who` is set or the reader may not
-      read the audit log.
+    - Its headings are `history.COLUMNS`, without the User where the reader may not read the audit log.
     """,
     partial="partials/_history_table.html",
     function=history_table,

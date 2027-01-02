@@ -42,8 +42,8 @@ lazy from .certificates import served
 lazy from .conditions import DEGRADED, DRIFTED, held_since
 lazy from .connections.reach import connection_reach
 lazy from .connections.rows import connection_rows
+lazy from .doors import asking
 lazy from .held_answer import pending
-lazy from .history import asking
 lazy from .pages import Offering
 lazy from .security import Principal, operator_capabilities
 lazy from .service_list import certificate_use

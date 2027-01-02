@@ -12,6 +12,7 @@ from hq.platform.application.repository_forms import RETRY as RETRY_FORM
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
 from hq.platform.application.site_loads import APPROVE as APPROVE_CADDYFILE, LOAD
 from hq.platform.application.site_publish import AGAIN, PUBLISH, REMOVE, REVIEW
+from hq.platform.application.site_servers import rejecting
 from hq.platform.core.writes import CommandPress
 
 from . import (
@@ -141,7 +142,7 @@ urlpatterns = [
             of="servers",
             variants=("", REVIEW),
             asks="Approve {}'s Caddy files?",
-            note="To reject it, revert the commit.",
+            note=lambda read: rejecting(read["repository"]),
         ),
         name="caddyfiles_approve",
     ),

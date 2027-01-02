@@ -37,8 +37,8 @@ from ..capabilities import execute_capability
 from ..change_flow import UNDO
 from ..checks import require
 from ..dashboard import readable_notifications
+from ..doors import asked_by
 from ..facts import records_of
-from ..history import asked_by
 from ..instance_rows import ref
 from ..instances import instances
 from ..markup_testing import elements, with_class

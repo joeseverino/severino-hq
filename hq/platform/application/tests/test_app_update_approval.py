@@ -353,7 +353,7 @@ class ApproveUpdateTests(TestCase):
 
         from hq.platform.core.testing import operator
 
-        from ..history import asked_by
+        from ..doors import asked_by
         from ..notifications import PRESS_EACH
         from ..url_query import with_query
 

@@ -125,8 +125,8 @@ def _pending(row: dict[str, Any] | None, review: dict[str, Any] | None) -> bool:
 def _laid_over(rows: list[dict[str, Any]], spec: dict[str, Any]) -> list[dict[str, Any]]:
     """The rows as HQ has asked for them: a deletion hides its row at once, and
     a review the reading does not show yet replaces the reviewed fields and
-    marks the row pending, so a page shows what was asked for and that it is
-    not done."""
+    marks the row pending, so a page shows what was asked for and a client
+    that it is not done."""
 
     reviews = {int(review["id"]): review for review in spec.get("reviews") or ()}
     deleted = {int(identifier) for identifier in spec.get("deletions") or ()}

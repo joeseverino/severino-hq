@@ -16,6 +16,7 @@ lazy from hq.domains.docs_index.models import DocumentationRecord
 
 from .entity_links import EntityLink, container_link, entity_link
 from .projection import projected
+from .quoted import Quoted
 lazy from . import services
 lazy from .containers.running import container_watchers
 lazy from .domains import there
@@ -54,11 +55,13 @@ def where_it_runs(public_url: str) -> RunsOn | None:
 
 @projected
 def _named() -> dict[str, EntityLink]:
-    """Every name a note can link, by the name as written, lower case."""
+    """Every name a note can link, by the name as written, lower case. A
+    title of one word is a word of any sentence, so it names no document."""
 
     found: dict[str, EntityLink] = {}
     for title, doc_id in there(DocumentationRecord.objects).values_list("title", "doc_id"):
-        found[str(title).casefold()] = entity_link("document", doc_id, label=title)
+        if len(str(title).split()) > 1:
+            found[str(title).casefold()] = entity_link("document", doc_id, label=title)
     for resource in enabled_resources():
         name = str(resource.spec.get("name") or "") if resource.kind == MACHINE_KIND else ""
         if name:
@@ -70,9 +73,12 @@ def named_links(text: str) -> tuple[EntityLink | str, ...]:
     """``text`` in order, as plain stretches and the links of the names in it.
 
     A name is matched whole, whatever its case, and the longest name wins
-    where one contains another.
+    where one contains another. ``Quoted`` text was written by someone who
+    means nothing HQ knows by it, so it links nothing.
     """
 
+    if isinstance(text, Quoted):
+        return (text,) if text else ()
     text = str(text or "")
     named = {name: link for name, link in _named().items() if len(name) > 2} if text.strip() else {}
     if not named:

@@ -59,10 +59,10 @@ lazy from .answer_clock import reached
 lazy from .approval_review import ENDS_ON, change_said, ends, title
 lazy from .approvals import audit_subject
 lazy from .capabilities import command_spec
+lazy from .doors import asked_by
 lazy from .entity_links import EntityLink, entity_link, record_name
 lazy from .finding_flow import opened_from, unread
 lazy from .held_answer import held_in
-lazy from .history import asked_by
 lazy from .infrastructure import declaration, enabled_resources
 lazy from .problems import grouped
 lazy from .record_errors import Refused

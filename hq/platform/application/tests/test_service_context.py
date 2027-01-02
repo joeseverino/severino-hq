@@ -23,7 +23,7 @@ from hq.platform.core.testing import declare
 from ..containers.state import ContainerState, HealthCheck
 from ..machines import Machine
 from ..path_model import Hop, Route
-from ..service_context import _health_detail, sections_for, service_summary, walked
+from ..service_context import _health_detail, service_changes, service_summary, walked
 from ..services import prospects
 from ..tailnet import Device
 
@@ -126,7 +126,7 @@ class ActivityTests(TestCase):
             )
         )
 
-        (changes,) = (section for section in sections_for(service) if section.id == "recent-changes")
+        changes = service_changes(service)
 
         shown = {event.pk for line in changes.bodies[0].lines for event in line.events}
         self.assertIn(change.pk, shown)

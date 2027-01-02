@@ -1,6 +1,7 @@
 """Every running container, and whether what it runs is current and safe."""
 
 from functools import cached_property
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, override
 
 from django.views.generic import TemplateView
@@ -32,6 +33,7 @@ lazy from hq.platform.application.problems import About, beside, grouped, proble
 lazy from hq.platform.application.resource_capabilities import offered_changes
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.sequence_steps import OPEN
+lazy from hq.platform.application.site_servers import commits_link
 
 from .change_views import QueuedPress
 from .container_tables import every_container, last_reads, need_table
@@ -45,6 +47,7 @@ if TYPE_CHECKING:
     from hq.platform.application.app_updates import UpdateState
     from hq.platform.application.containers.running import Container, ImageStanding
     from hq.platform.application.entity_links import EntityLink
+    from hq.platform.application.linked import Linked
     from hq.platform.application.page_body import Body, Part
     from hq.platform.application.pages import PageAction
     from hq.platform.application.upgrades import Plan
@@ -105,6 +108,13 @@ class WatchedContainer:
         """The repository whose Compose files build its image on its host."""
 
         return managed_by(self.item) if self.item is not None and self.item.standing.built_here else None
+
+    @property
+    def commits(self) -> Linked | None:
+        """Where the host of its Compose files lists the commits of their folder."""
+
+        held = managed_by(self.item) if self.item is not None else None
+        return commits_link(held.repository, str(PurePosixPath(held.file).parent)) if held else None
 
     @property
     def edit(self) -> PageAction | None:

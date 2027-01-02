@@ -38,9 +38,9 @@ lazy from .automation_verdict import preview_of
 lazy from .command_fields import named_records
 lazy from .command_forms import switch_field, switched
 lazy from .command_targets import item_name
+lazy from .doors import asked_by
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .facts import records_of
-lazy from .history import asked_by
 lazy from .infrastructure import managed
 lazy from .instance_rows import carried
 lazy from .integration_specs import ADD, TARGET, CapabilitySpec, capability_fields, capability_schema

@@ -9,7 +9,7 @@ from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, TemplateView
 
-from hq.platform.application import approval_review, approvals, history
+from hq.platform.application import approval_review, approvals, doors, history
 from hq.platform.application.audit_specs import audit_rows
 from hq.platform.application.display_words import Code
 from hq.platform.application.doors import NOBODY, Attribution, door_words
@@ -391,8 +391,8 @@ def _scan_facts(scan: Reviewed) -> tuple[Fact, ...]:
     """The commit a scan read, the one adopted, and who rejected it."""
 
     proposal = scan.plan.proposal
-    (rejected,) = history.who_did_each(
-        history.asking(SourceProposal, (proposal,), changed="rejected_at"),
+    (rejected,) = doors.who_did_each(
+        doors.asking(SourceProposal, (proposal,), changed="rejected_at"),
     )
     by = f" by {proposal.author}" if proposal.author else ""
     return (

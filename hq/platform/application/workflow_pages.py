@@ -20,7 +20,7 @@ from .entity_links import EntityLink, declared_link, entity_link, record_link
 from .held_answer import stands
 from .history import ENTRIES, chains_made
 from .host_recap import changed_on, states_recap
-from .instance_rows import Carried, Move, asker, carried, reads
+from .instance_rows import Carried, Move, asker, carried, moves_said, reads
 from .labels import Listed
 from .linked_accounts import merger
 from .page_body import Body, Change, History, Notice, Section, Steps
@@ -220,17 +220,10 @@ def _new(move: Move) -> bool:
 
 
 def _changes(held: Carried) -> tuple[EntityLink | str, ...]:
-    """Each version it moves, linked to the release it moves to, and named
-    where it moves several, as its title names one, or where it is a field of that."""
+    """Each version it moves, linked to the release it moves to."""
 
-    moves = [each for each in held.moves if not _new(each)]
-    several = len(moves) > 1
-    said = (
-        (f"{each.what} {each.versions}" if several or each.field else each.versions, each.url)
-        for each in moves
-        if each.versions
-    )
-    return tuple(declared_link(words, url) if url else words for words, url in said)
+    said = ((each, words) for each, words in moves_said(held.moves) if each.versions and not _new(each))
+    return tuple(declared_link(words, each.url) if each.url else words for each, words in said)
 
 
 def _acts_on(held: Carried, row: WorkflowInstance | None) -> tuple[EntityLink, ...]:

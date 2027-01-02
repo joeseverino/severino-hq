@@ -234,7 +234,7 @@ FIREWALL = SequenceSpec(
             says="Runs after “Clear a cache” on edge-01.",
         ),
         "taken-back": Example("firewall-taken-back", _KEY, row="done", says="Never applied"),
-        "undone": Example("firewall-undone", _KEY, row="done", says="Reverted"),
+        "undone": Example("firewall-undone", _KEY, row="done", says="Undone"),
         # Each waits for the one reason it is named by, the first for a recap that does not say what else changed.
         **{
             at: Example(f"firewall-{at}", _KEY, APPROVE, IDLE, APPROVE, says=why)

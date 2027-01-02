@@ -50,6 +50,7 @@ lazy from ..app_update_approval import beside_said, releasing, releasing_now
 lazy from ..app_update_flow import UPDATE as UPDATE_FLOW, moves_of
 lazy from ..app_update_open import OPEN as OPENS_PULL
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, managed_by, update_state
+lazy from ..instance_rows import moves_said
 lazy from ..instances import instances
 lazy from ..sequence_steps import UNLESS_STALLED
 lazy from ..topology_estate import machine_node
@@ -219,8 +220,7 @@ def _moves_said(running: list[Container], state: UpdateState) -> str:
 
     if state.kind == UpdateKind.DEPLOYS:
         return f"Commit {short_commit(_head(running[0]))}"
-    moves = moves_of(state)
-    return ", ".join(f"{move.what} {move.said}" if len(moves) > 1 else move.said for move in moves)
+    return ", ".join(words for _move, words in moves_said(moves_of(state)))
 
 
 def _set_going(state: UpdateState) -> bool:

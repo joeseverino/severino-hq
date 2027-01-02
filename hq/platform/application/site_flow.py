@@ -333,11 +333,9 @@ def _unwritten(publishing: Publishing) -> str:
     return resolves(names["hostname"], server).unwritten
 
 
-def _undone(publishing: Publishing) -> Read | None:
-    """The save that took it back, or the one that put it back once its server refused it."""
+def _put_back(publishing: Publishing) -> Read | None:
+    """The save HQ took its line out by once its server refused it."""
 
-    if publishing.undo is not None:
-        return undone(publishing)
     said = publishing.status.put_back
     return _timed(_pull_request(said), _began(publishing, "put_back")) if said else None
 
@@ -424,7 +422,8 @@ SERVED = StepSpec(
     on=lambda publishing: publishing.names["server"],
 )
 ANSWERS = StepSpec("Health check", _reads(_ANSWERED, lambda _publishing, said: _sites(said)), HOST, asked=SERVED)
-UNDONE = StepSpec("Undone", _in_git(_undone), GITHUB.provider, asked=ANSWERS)
+PUT_BACK = StepSpec("Put back", _in_git(_put_back), GITHUB.provider, asked=ANSWERS)
+UNDONE = StepSpec("Undone", _in_git(undone), GITHUB.provider, asked=ANSWERS)
 NAMED = StepSpec("DNS name", _name, "adguard", asked=ANSWERS, stalls_after=timedelta(hours=1))
 
 # The example estate's site and its server (``example_estate.site_steps``).
@@ -432,7 +431,7 @@ _MONITOR, _EDGE = "monitor.example.com", folder_of("edge-01")
 
 SITE = SequenceSpec(
     WORKFLOW,
-    (APPROVAL, SAVED, CADDYFILE, SERVED, ANSWERS, UNDONE, NAMED),
+    (APPROVAL, SAVED, CADDYFILE, SERVED, ANSWERS, PUT_BACK, UNDONE, NAMED),
     about=lambda publishing: publishing.about,
     subject=lambda filed: Publishing(filed) if filed.runs or filed.held else None,
     stands_on=None,
