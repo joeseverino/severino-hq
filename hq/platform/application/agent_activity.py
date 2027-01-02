@@ -325,7 +325,8 @@ def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple
     )
     signed = dict(
         LinkedAccount.objects.filter(
-            provider=LinkedAccount.Provider.TAILNET, user_id__in={record.person_id for record in records if record.person_id}
+            provider=LinkedAccount.Provider.TAILNET,
+            user_id__in={record.person_id for record in records if record.person_id},
         ).values_list("user_id", "login")
     )
     for record in records:
