@@ -649,12 +649,13 @@ class Repository(OpenAlerts):
         return next((item for item in self.releases if item.image in ours), None)
 
     @property
-    def running_run(self) -> WorkflowRunRecord | None:
-        """The workflow run that put ``running`` there, as read or told since:
-        it ends after its last job, so a step that follows the deploy (the
-        events Worker's) is under way until it does. None where none is held."""
+    def deploy_run(self) -> WorkflowRunRecord | None:
+        """The workflow run of ``production``, as read or told since. The new
+        release serves before its run records it as live, and a step follows
+        that (the events Worker's), so the deploy is under way until the run
+        ends. None where none is held."""
 
-        return self._run(self.running.run_id) if self.running is not None else None
+        return self._run(self.production.run_id) if self.production is not None else None
 
     def _run(self, run_id: int) -> WorkflowRunRecord | None:
         return next((run for run in self.runs if run_id and run.id == run_id), None)

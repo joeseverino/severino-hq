@@ -340,8 +340,8 @@ class EventsWorker:
     standing: Standing
     record: WorkerRecord | None = None
     routes: tuple[RouteAnswers, ...] | None = None
-    # The workflow run that put the live release there, whose last job
-    # deploys this Worker from it (``releases.live_run``).
+    # The workflow run of production's last deploy, whose last job deploys
+    # this Worker from the release it put live (``releases.deploy_run``).
     release_run: WorkflowRunRecord | None = None
 
     @property
@@ -427,7 +427,7 @@ def events_worker() -> EventsWorker:
         standing=found,
         record=record,
         routes=None if answers is None else _routes([answer.model_dump() for answer in answers]),
-        release_run=releases.live_run(),
+        release_run=releases.deploy_run(),
     )
 
 

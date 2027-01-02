@@ -230,12 +230,12 @@ def live() -> Deployment | None:
     return line.of(release_timeline.running(line.line))
 
 
-def live_run() -> WorkflowRunRecord | None:
-    """The workflow run that put the release production runs there, as read
-    or told since; None where HQ holds none (``github_estate.Repository.running_run``)."""
+def deploy_run() -> WorkflowRunRecord | None:
+    """The workflow run of production's last deploy, as read or told since;
+    None where HQ holds none (``github_estate.Repository.deploy_run``)."""
 
     found = repository(hq_self.own_container())
-    return found.running_run if found is not None else None
+    return found.deploy_run if found is not None else None
 
 
 def link(deployment: Deployment) -> ReleaseLink:

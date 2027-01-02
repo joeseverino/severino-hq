@@ -458,7 +458,7 @@ class ResourceTests(TestCase):
                     },
                     "hq": list_resource("hq", {}, principal=principal)["release"],
                     "container": get_resource("containers", "example-box:app", principal=principal)["repository"],
-                    "run": releases.live_run(),
+                    "run": releases.deploy_run(),
                     "runs": repositories()[HQ].runs,
                     "waiting": repositories()[HQ].waiting,
                 }
@@ -489,6 +489,8 @@ class ResourceTests(TestCase):
                 read(at - minutes[1], release, run, **first)
                 self.assertEqual(told, answers())
                 self.assertIsNot(told["hq"]["runs_deployed"], False, "a deploy of what runs is never undeployed")
+                if state is began:
+                    self.assertEqual(told["run"].id, run["id"], "a deploy under way is judged by its own run")
                 # Of the release that runs, which every deploy that went live found signed, never of the one under way.
                 signature = (told["hq"]["verification"], told["container"]["verified"])
                 self.assertEqual(signature, ("Signature verified", True))
