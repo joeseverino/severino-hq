@@ -345,7 +345,9 @@ def _unread(steps: tuple[Step, ...], stale: Iterable[datetime]) -> tuple[Step, .
         if step.done
         else replace(
             step,
-            standing=Standing(IDLE, word=last_read(taken) if step is left else "", url=step.standing.url),
+            standing=Standing(
+                IDLE, word=last_read(taken) if step is left else "", url=step.standing.url, run=step.standing.run
+            ),
             by=HOST,
             until=None,
             retried=True,

@@ -788,6 +788,9 @@ OPENINGS = {
         # What the adoption has read again, then the release.
         *_PREVIEWED[1:],
         *_PREVIEWED[1:],
+        # Its container, last read before that, is read again a day later.
+        ("portainer_reads_the_container", "old"),
+        ("time_passes", 25 * 60),
         ("portainer_reads_the_container", "new"),
     ),
     "an update that changes its machine's setup, which changes nothing there": (
