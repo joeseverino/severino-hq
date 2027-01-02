@@ -35,11 +35,11 @@ from .routes import reverse
 from .tone import Phrase, Tone, Toned
 from .ui import button_classes, ended
 lazy from .action_links import READ_NOW_CAPABILITY, read_now_payload
+lazy from .acts import asking, who_did_each
 lazy from .cadence import controller_standing, every_sweep
 lazy from .doors import NOBODY, Attribution
 lazy from .facts import kinds_tried, stored_snapshots
 lazy from .held_answer import request_url, stands
-lazy from .history import asking, who_did_each
 lazy from .read_requests import ASKED_OF, read_request_lifetime, waits
 lazy from .record_errors import Refused
 lazy from .refusal_codes import Code

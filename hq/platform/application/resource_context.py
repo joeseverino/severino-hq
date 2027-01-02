@@ -36,6 +36,7 @@ from .record_errors import RecordNotFound
 from .resource_capabilities import ResourceCapabilities, kind_converges, resource_capabilities
 from .resource_operations import resource_history
 from .tone import Tone
+lazy from .acts import asking
 lazy from .answers.managed import HealthPart, ManagedResourceListed, ManagedResourceRecord
 lazy from .answers.page import ResourceCollection
 lazy from .certificates import served
@@ -43,7 +44,6 @@ lazy from .conditions import DEGRADED, DRIFTED, held_since
 lazy from .connections.reach import connection_reach
 lazy from .connections.rows import connection_rows
 lazy from .held_answer import pending
-lazy from .history import asking
 lazy from .pages import Offering
 lazy from .security import Principal, operator_capabilities
 lazy from .service_list import certificate_use

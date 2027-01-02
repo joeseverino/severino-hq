@@ -33,6 +33,7 @@ from .references import Kind
 from .security import Principal, cli_principal
 from .tone import Phrase, Tone
 from .ui import ended
+lazy from .acts import asked_by
 lazy from .agent_access import agent_name, client_names
 lazy from .agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE, awaiting, device_anchor, wants_to_act
 lazy from .approval_review import asked
@@ -41,7 +42,6 @@ lazy from .domains import all_domains, domain_notifications
 lazy from .entity_links import EntityLink
 lazy from .findings.told import Kept, standing_rows, with_beneath
 lazy from .held_answer import held_in, pending, request_url
-lazy from .history import asked_by
 
 # The section that raises a finding about a record, which its subject gates.
 INFRASTRUCTURE = "hq.infrastructure"
