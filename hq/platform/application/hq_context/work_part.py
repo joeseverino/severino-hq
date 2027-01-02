@@ -176,12 +176,19 @@ def _unit(job: WorkUnit) -> Cell:
     return Cell(job.title, lines=(name,)) if job.title else name
 
 
+def _next(job: WorkUnit) -> Cell:
+    """When it next runs; nothing once that has passed, since the reading was
+    taken before the run and the next one sets the time after it."""
+
+    return Cell(moment=job.next_run if job.next_run and job.next_run > timezone.now() else None)
+
+
 _JOB_COLUMNS = (
     Field("Unit", kind="identifier", value=_unit),
     Field("Runs", kind="identifier", drop=3, value=lambda job: Cell(job.runs, readout=job.runs_unit)),
     Field("Last run", kind="status", drop=2, value=lambda job: Cell(moment=job.last_run)),
     Field("Result", kind="status", css="key-col", value=lambda job: Cell.toned(job.result, job.tone)),
-    Field("Next run", kind="status", css="optional-col", drop=1, value=lambda job: Cell(moment=job.next_run)),
+    Field("Next run", kind="status", css="optional-col", drop=1, value=_next),
 )
 
 

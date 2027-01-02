@@ -132,14 +132,14 @@ def repositories_told() -> tuple[str, ...]:
 def repositories_judged() -> tuple[str, ...]:
     """What the findings, Notifications and the dashboard draw of each repository
     beside what the map does: what fails its default branch and why, the runs
-    that wait on a reviewer, the run production's release came from, what
+    that wait on a reviewer, the run of production's last deploy, what
     updates its dependencies, and its last push."""
 
     return tuple(json.dumps(_judged(each)) for each in github_estate.repositories().values())
 
 
 def _judged(repository: Repository) -> list[Any]:
-    checks, release = repository.checks, repository.running_run
+    checks, release = repository.checks, repository.deploy_run
     return [
         repository.name,
         [(job, why.stored() if (why := checks.failures.get(job)) else None) for job in checks.failing],

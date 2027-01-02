@@ -551,7 +551,6 @@ def since_when(value: date) -> Figure | Phrase:
 
 
 # What the ``when`` and ``when_text`` filters can be asked for, and the words each form writes.
-# A new form is added here and in docs/Design.md's table, nowhere else.
 WHEN_FORMS = {
     "": when,  # "5 minutes ago" within a day of now, else "Oct 3, 9:29 AM"; a date reads "Oct 3"
     "at": when_at,  # "Oct 3, 9:29 AM" however near, after "from" or "until" in a sentence

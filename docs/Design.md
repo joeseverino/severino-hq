@@ -1,93 +1,104 @@
 # Design
 
-HQ has one look, built from a small set of primitives. A page is assembled from
-them; it does not style itself. If a page needs something the primitives cannot
-express, the primitive grows (in its sheet under `static/css/app/` and its
-partial), and every page that uses it gets the improvement. A page that needs a
-different look of a part gets an option on that part. A new part is added only
-when the structure differs (what it is, never how it looks), as the command
-palette's group labels inside its menu are. Extensions ship no CSS for the same
-reason: they render host classes and inherit every fix.
+HQ has one look, built from a small set of shared parts. A page is assembled from them
+and never styles itself. Extensions ship no CSS: they draw the host's parts and take
+every fix.
 
-This page is for anyone adding or changing what a page draws, an extension's
-pages included. Start with [Adding UI](#adding-ui), the order to work in. It
-holds what holds across parts: [Rules](#rules) and [Held by eye](#held-by-eye),
-what no gate measures. A part's own rules are on its `Part` declaration
-(`rules`), stated under its name in [Shared UI](Shared-UI.md#each-parts-rules).
+This page is for anyone adding or changing what a page draws, an extension's pages
+included. It holds the rules across parts. A part's own rules are on its `Part`
+declaration (`rules`), under its name in [Shared UI](Shared-UI.md#each-parts-rules).
 
-The stylesheet is every sheet in `static/css/app`, each one responsibility
-under the file-size ceiling (`SEVERINO_FILE_LINE_LIMIT`), linked in the order
-`hq/platform/core/stylesheets.py` gives, any it leaves out last. The
-first declares the cascade layers (`tokens`, `base`, `components`) and the
-rest fill them. Inside a layer a later sheet wins a tie, so a sheet is named
-in that order where its rules belong in the cascade, and every check of the
-stylesheet reads it through `SHEETS`.
+**What the browser gate fails.** Only what a reader would see break:
 
-**Browsers.** HQ's floor is the current and the previous release of each
-engine: Safari (on the Mac and on iOS), Chromium and Firefox, read from
-browser-compat-data's release dates as the package moves, never written as
-numbers (`tools/lint/browser-floor.mjs`). A feature newer than the floor is
-written inside `@supports`, or named in the browser floor rule's `degrades`
-(`tools/lint/stylelint.config.mjs`) with what an engine without it draws;
-`lint:css` refuses one written any other way. `mise run audit:bcd` says what
-the floor has.
+- content past the page's edge, cut or out of reach;
+- one thing drawn over another;
+- an accessibility or focus failure;
+- a color too faint to read;
+- a control too small or unlabeled;
+- the page jumping under a press;
+- a page error.
 
-Each rule names its gate where one enforces it. A lower-case gate without
-`test_` is a rule of `LayoutBrowserTests` (`tools/browser/layout.py`), held on
-every page at every width it applies to, each a subtest named for the rule,
-the page and the width. The browser gate fails only on what a reader would
-see break: content past the page's edge, cut or out of reach, one thing drawn
-over another, an accessibility or focus failure, a color too faint to read, a
-control too small or unlabeled, the page jumping under a press, a page error.
-What looks imperfect and loses nothing (where a line wraps, a stray word, a
-frame short of its box) has no check: the Visual changes job draws every
-page and catalog entry before and after a change, and a person reads what
-moved. Alignment, evenness, placement and proportion are taste, held by
-review and by looking (`mise run dev:look`), never by a number;
-[Held by eye](#held-by-eye) collects the ones a gate is most tempted to
-measure. So each check of the layout survey (`CHECKS` in
-`tools/browser/probes/`) fails what it finds, and says in its `reader_sees`
-what a reader sees when it does.
+A flaw that loses nothing (where a line wraps, a stray word, a frame short of its box)
+has no check. Those are judged by looking ([Held by eye](#held-by-eye)), and the Visual
+changes job draws every page and catalog entry that changed.
+
+**Browsers.** HQ supports the current and the previous release of Safari (Mac and iOS),
+Chromium and Firefox. `mise run audit:bcd <feature>` says which have a feature. A newer
+one goes inside `@supports`, or is named in `degrades`
+(`tools/lint/stylelint.config.mjs`) with what an engine without it draws.
+
+## Adding UI
+
+1. **Find the part.** Most pages are a head, a band or card of facts, and a table or
+   list.
+2. **If one almost fits, extend it:** its sheet under `static/css/app/`, its partial,
+   and its rules on its `Part`. A page that needs a different look of a part gets an
+   option on it.
+3. **Add a part only where the structure differs.** One with no tag is a `Part` in
+   `hq/platform/core/included_parts.py`. A new container of content is a surface ([One
+   frame per thing](#layout)).
+4. **A template of no part writes only the layout classes**
+   (`template_classes.CLASSES`). Every other class belongs to the part whose partial
+   writes it.
+5. **Give each new state an example.** The browser gate reads what is drawn, so a state
+   nobody draws is held by nothing.
+   - A page's state (empty, failing, waiting, crowded) is a fixture in the browser gate.
+   - A part's state (a long heading, a value that wraps) is an `Example` in its `Part`'s
+     `states`, filled as an extension's page fills it. The component catalog draws it as
+     `part/`, the part's name and the state's. Examples that need records are in
+     `hq/platform/core/part_examples/`.
+   - Several parts together are an entry of a family in
+     `hq/platform/core/tests/browser/catalog/families/`. A new family is a module there,
+     imported by the catalog's `__init__.py`.
+   - An entry whose state may fail to appear gives a `premise`, the probe that says it
+     did.
+6. **Look at it** at phone, tablet and desktop width (`mise run dev:look`), against
+   [Held by eye](#held-by-eye), and meet the [definition of
+   done](../AGENTS.md#definition-of-done).
+7. **Walk the workflow it serves from end to end.** Every thing named is a link, and
+   every relationship shows from both ends. Nothing shows a raw kind name, an empty
+   table or a nag.
 
 ## Rules
 
-**The owner's words, not HQ's.** The people who read this interface
-know their machines and not how HQ is built, so a page never says the names HQ
-has for its own parts. A thing is called by its own noun ("DNS record",
-"certificate", "service", "record"), never kind, resource, provider,
-capability, consumer, claim, finding, generation, revision, standing, facet,
-projection or lineage. HQ "reads" and "applies", never observes, reconciles,
-converges or renders; what HQ expects is never "declared" or "desired"; and
-what differs was "changed outside HQ", never drift. A job that stops
-heartbeating "stopped reporting", never lost its lease, and the work is HQ's,
-or Ansible's where Ansible acts, never the automation worker's. A page never
-asks the owner to type a setting's name or a credential's field value: it
-says what the setting lets HQ do, and the connection's guide says how. A held
-request says the change the agent asked for and its target. Comments and
-identifiers keep the internal vocabulary.
+### Words
 
-**A title is a short noun.** A section heading, a column heading, a label and a
-button say the plainest name a stranger would understand at a glance:
-"Devices", "Apps", "Rules", "Setup", "Permissions", "Approve". Two things on
-one page never share a name. The sentence that explains it, if one is needed,
-is the lede or the help text under it, never the title itself. A label (a
-heading, a tab, a fold's title, a column, a row group, a dialog's title, a
-button, a link to another page) is one to three words in sentence case. It is
-the term GitHub, Stripe, Cloudflare, Vercel or Tailscale's dashboards use:
-"Access", "History", "Source", "Defaults", "Installed on", "Unmanaged names".
-It never opens with a question word and holds no pronoun, no
-everything/each/every and no clause saying what the part holds. A kicker over
-a heading names the group, never a word the heading says again.
+**The owner's words.** Readers know their machines and nothing of how HQ is built.
 
-A thing has one name. Those a page most often reaches for:
+- A thing is called by its own noun: "DNS record", "certificate", "service". Never kind,
+  resource, provider, capability, consumer, claim, finding, generation, revision,
+  standing, facet, projection or lineage.
+- HQ "reads" and "applies". It never observes, reconciles, converges or renders.
+- What HQ expects is never "declared" or "desired". What differs was "changed outside
+  HQ", never drift.
+- A job that stops reporting "stopped reporting", never lost its lease. The work is
+  HQ's, or Ansible's where Ansible acts, never the automation worker's.
+- A page never asks for a setting's name or a credential's field value. It says what the
+  setting lets HQ do, and the connection's guide says how.
+- A held request says the change the agent asked for and its target.
+
+Comments and identifiers keep the internal vocabulary.
+
+**A title is a short noun.** A label (a heading, a tab, a fold's title, a column, a
+button, a link to another page) is one to three words in sentence case, the plainest
+name a stranger would understand: "Devices", "Rules", "Access", "History".
+
+- It is the term GitHub, Stripe, Cloudflare, Vercel or Tailscale's dashboards use.
+- It never opens with a question word, and holds no pronoun, no "every" or "all", and no
+  clause saying what the part holds.
+- Two things on one page never share a name.
+- A sentence that explains it, if one is needed, is the lede or the help text.
+- A kicker over a heading names the group, in no word the heading repeats.
+
+**A thing has one name:**
 
 | Thing | Its one name |
 | --- | --- |
 | the list of what needs doing | "Notifications" |
 | search, and its box | "Search", "Find anything" |
-| a fresh read from a thing's page, or of what the notifications rest on | "Refresh" ("Refresh all" for everything) |
+| a fresh read | "Refresh" ("Refresh all" for everything) |
 | a filter form's button | "Filter" |
-| making a new record, on its list, its form and its command | "Add" and the record: "Add an asset" (`labels.adding`) |
+| making a new record, on its list, form and command | "Add" and the record: "Add an asset" (`labels.adding`) |
 | saving the form of a record that exists | "Save changes" (`labels.SAVE_CHANGES`) |
 | changing a record | "Edit" |
 | deleting a record HQ owns | "Delete" |
@@ -99,676 +110,317 @@ A thing has one name. Those a page most often reaches for:
 | the map opened at a thing | "Map" |
 | a wait | "shortly" |
 
-A capability and the button that runs it say the same words.
-*Gate:* `lint:files`, whose Vale style `tools/lint/vale/styles/Plain` swaps
-each retired label for its one name (`Retired.yml`), over the paths
-`tools/lint/vale/.vale.ini` gives it.
-
-**A sentence says what is true, in a few plain words.** A value HQ does not
-have and has no reason to give is left out, and its row with it: never "Not
-known yet". One HQ knows the reason for is an `absence.Absent`, one of four
-kinds, each carrying its reason: never read (by what, and how often), cannot be
-read (why), none exist (of what), or does not apply. A value slot is typed
-`T | Absent`, and the one drawing (`value_tags.absence`) says it, so no page
-words an absence itself. A zero is a value, and a total over values some of
-which are absent says how many it counts (`absence.summed`). A detail is one
-short sentence the reader needs in order to
-act, or nothing, and deleting a line is the first fix; past about twenty words
-it is carrying a second thought. No sentence argues with itself, hedges,
-explains HQ's machinery, or narrates the page, as "Open one to see" or "Each
-connection is a 1Password item" does. No sentence chains "of" phrases ("the
-procedures of the commit of its repository"): name the thing once, by what
-owns it ("the playbooks you adopted"). The reader is "you" when the reader
-acts, and anyone else is named or named by role ("an admin", "the agent"),
-never "a person" or "someone". A count agrees with its noun through
-`counted`, never "account(s)", and words that agree with a count said
-elsewhere ("fix them") through `agreed`. No sentence praises ("seamless", "blazing
-fast") or knocks down a reading nobody held ("not X, but Y"): say what the
-thing does. What an agent or a client's author reads (an API or MCP
-description, an error) is held to the same. A comment says what the code does
-now, in the present tense; how it came to be is the commit message's.
-
-**No page writes a style.** A page's look comes only from HQ's own sheets.
-The policy's `style-src-elem 'self'` refuses a `<style>` element, and HQ
-writes no `style` attribute either: one would be refused once
-`style-src-attr` is `'self'` too, which waits only on Safari shipping a WebKit fix
-([327212](https://webkit.org/b/327212)). A value drawn to scale is
-an element that carries it (`<meter>`, `<progress>`, an SVG mark placed in
-percent, `partials/_allocation.html`); a script that places a part writes
-through the CSSOM (`style.setProperty`), which the policy does not govern. A
-browser test is answered under the same policy, and the gate lifts a style
-its own fixture writes into a sheet it serves (`gate.lifted`).
-*Gates:* `test_style_attributes_are_the_only_relaxation_in_the_policy`;
-`RenderedPageTests` over every page and fragment, an extension's included; every browser test,
-which fails on a refusal or a report to `/csp-report/`, and
-`ExampleEstateBrowserTests`, which hears a refused page's report after
-every page of the example homelab it reads.
-
-**No script builds markup.** What a script adds to a page is a `<template>`
-the server drew, in the partial that owns the region (a notice's tone in
-`scripts/fragment.html#notices`, an ask's pieces in `_ask.html#frames`, the messages'
-list in `_messages.html`, the live round trip in `_connection_loading.html#frame`),
-cloned and filled through `textContent`. A
-frame is drawn only where something can fill it: one that fills a part of a
-panel comes with that panel, and a tone no script clones is not drawn (the
-demo's info notice only in the saved copy). A script that clones a frame from
-anywhere on the page loads only through `templates/scripts/<name>.html`,
-which draws those frames beside its tag, so no page, a test's probe
-included, has the script without them.
-*Gates:* `lint:js`, which refuses `createElement` outside the API reference's
-viewer; `ScriptFrameTests`, that every frame a script clones is drawn, and
-that a script cloning from the page loads only through its part.
-
-**One frame per thing.** A box that holds content is a *surface*: one border,
-one radius, one background, one shadow, drawn by the single surface rule in
-`css/app/surfaces.css`. A component joins by adding its selector to that rule's list and
-declares only its layout. A surface inside a surface draws no frame and no
-inset: the outer one already says "these belong together". Nesting is handled
-by inheritance, so nobody has to remember it. Every other edge and shadow is
-drawn there too, from one list each; a corner elsewhere is a radius token.
-*Gate:* `lint:css` refuses any other border, shadow or corner.
-
-**The box spaces its blocks.** The boxes that stack blocks (the page, a
-region, a card, a section's body, a dialog) and the one gap between them,
-`--stack-gap`, are one rule, the stack, in `surfaces.css`. A part carries no
-margin for what may stand before or after it, and a page adds none. In a card,
-a section's body or a dialog, words and a heading keep their own distance from
-what they lead. A box that lays its members out (`{% layout %}`, a grid, a
-flex row) spaces them by its own `gap`.
-
-**Size to content, fit the window.** Layouts are intrinsic: a run of
-sibling sections or cards is the layout part (`{% layout %}`), which fits as many
-columns as their content allows (`lint:css` refuses an auto-fit grid of a sheet's
-own that gives no reason), rows wrap (`flex-wrap` with a basis), text wraps at its box's edge. When a component
-must change shape, it asks its own container (`@container`), not the screen,
-so it reads the same in a narrow card as on a phone. A viewport breakpoint is
-for what the viewport decides (the header, a full-screen modal) and says why
-in a comment. Content uses the window up to `--content-max`; prose fills the
-card or section it sits in: no text stops at a reading measure (`lint:css`
-refuses a measure token and a width cap in `ch`). Never make an element holding buttons a size container: Chrome
-restyles its contents once the container is measured and runs their
-transitions from nothing, so every button fades in on load.
-*Gate:* the overflow sweep at a phone's width (402), 820 and 1360
-(`WIDTHS` in `tools/browser/widths.py`).
-
-Text is cut in one sheet, `css/app/cuts.css`, in one of two ways that each
-show the reader there is more: on its line with an ellipsis, or at its last
-line by a clamp. A value that may be cut has its whole rule there, so it is
-styled in one place. Every other text wraps. A box that
-clips something other than text (a frame's corners, a scroll region) says why
-beside its declaration.
-*Gate:* `lint:css` (`cutText` in `tools/lint/stylelint.config.mjs`), and the
-layout survey's `cut and closed` and `cut when open`.
-
-Where a line breaks is the browser's: text wraps as CSS wraps it, a name at its
-hyphens, and a word only where it alone is longer than its line
-(`overflow-wrap: break-word`, `base.css`). HQ writes no break, box or hidden
-character into a name, so what a person copies is the value. `white-space:
-nowrap` is for a control's label or a line cut with an ellipsis, in the shared
-rule that says why. A fact's line that
-must stay one line (a commit's message) is its detail, cut with an ellipsis.
-A key to press is said in a `.keyboard-only`, which a touch screen hides;
-`.visually-hidden` is the other way round, read only by a screen reader.
-
-**One band.** A row of readings or choices is a band: one surface, cells
-divided by hairlines each cell draws itself. So a wrapped row keeps its
-dividers at any width and a short last row ends in plain surface.
-
-A band of a fixed count lays out as whole even rows (never 3+1). It takes the
-tracks for its count, two to six (the `--tracks-*` tokens in figures.css), and
-a lone cell takes the band.
-
-A part that draws a band says its count on its box, `data-band="{{ items|band }}"`
-(the facts and the insights), so no page says how many it holds, and the one band rule in `css/app/figures.css` draws every one;
-its cells keep their own padding. Too narrow for two cells, a band reads as a
-list: label left, value right.
-
-What names a value (`.fact-label`, a tile's label, a `<dt>`) is sentence case
-in the muted voice, and words in that voice anywhere else are `{% muted %}`.
-Capitals are for a kicker over a group, never a value's name, a state or a
-tag. The kicker is the `eyebrow` class, one voice wherever it heads a group (a
-timeline's month, a calendar's weekdays, Search's group heads), and
-its part's own class says only where it stands; `lint:css` refuses a change of
-case in any rule but `.eyebrow`'s.
-
-**Say what HQ knows, once.** A sentence on a page is derived from the record
-that holds its answer, never a generic placeholder or a hardcoded string. The
-registrar is the one the zone record names, and a certificate's issuer and
-expiry are what its status holds. Each fact appears once, where it belongs: a
-card does not repeat the strip beside it.
-
-**A check's title states the fact it checks.** "Credentials are as
-narrow as their services allow", "Keys are kept in a vault": what was checked, in plain words. Not a
-sweeping claim ("every credential is limited to what HQ needs"), and not
-"knows", "ensures" or "limited".
-
-**A zero is information.** A count of zero says the thing was checked and there
-is none; it stays on the page. Hiding it leaves the reader wondering whether it
-was counted.
-
-**Dense, never empty.** Content sits on a surface; when one is too big or too
-loud, make it compact (one row, tighter padding, an urgent tone only when
-urgent), never bare on the page background. A verdict sits where it belongs (on
-the link between two ends), evidence beside its value, one line per check with
-detail on demand, like beside like in a row. A card that is mostly empty, or a
-row with a gulf in it, is a layout to redesign. Short facts go across the frame
-(`{% facts %}` does it), and a short list beside what it describes. A card
-much shorter than its peers shares a row with short ones, never with a tall
-one.
-
-**A page that is one document extends `document_page.html`.** The API
-reference is one document under the site header: no page head and no footer, the title spoken alone, the document
-filling the view edge to edge and scrolled as the page scrolls
-(`[data-document-page]`, page.css), bringing its own gutters. The page fills
-`{% block document %}`.
-
-**One menu.** `.overflow-menu` for "more actions", the user menu and a fact's
-panel (a dashboard reading's among them) are one primitive: a `[data-menu]`
-holding a button and the `popover` it names with `popovertarget`. The browser
-opens the panel in the top layer and closes it on Escape, a press outside or
-another menu opening, then hands focus back to the button, with no script. A
-menu inside another leaves the outer one open. The panel hangs from its own
-button by anchor positioning (`anchor-scope: --menu`, page.css "Menus"),
-below the button from its right edge, or from its left where that would cross
-the page's gutter (`position-try-fallbacks: flip-inline`, decided against the
-viewport). A menu opens on a press. Inside a menu every control is a plain
-row; a destructive one is only its color.
-
-A section group in the header is a disclosure of its links, one of a set that
-opening one closes the others of (`<details name>`,
-`partials/_site_header.html`). On the bar its links hang beneath it from its
-left edge by the same anchor positioning; in the open sections drawer they
-open in place, as an accordion does. A few lines of app.js give a group what
-a menu has (a press outside or Escape closes it, Escape handing focus back to
-its button) and open it on hover where the pointer can hover, a press then
-keeping it open.
-
-Every popover open is one floating panel, a menu's, a fact's, the sections
-drawer, a filter bar's folded choices and a table's filter alike: its frame is
-surfaces.css's panel list, and its own rule says only how it is laid out.
-Closed, a popover is part of the page, so one drawn in its row (the header's
-sections, a filter bar's choices) carries no frame to undo.
-
-**One disclosure.** Every `details` shows the same mark,
-turned when open. A section that folds is `{% section fold=True %}`, its
-heading the toggle.
-
-**Values read as what they are.** `|readout` puts identifiers (keys, hosts,
-paths, ports) in `<code>` and leaves counts, words and phrases as text.
-
-Numbers are never chips: a figure stands in a band of facts, a numeric column or a
-sentence. One that carries a
-state says it in ink, as `.figure` with its tone class
-(`<span class="figure tone-attention">`).
-
-A length of time
-is said in the one unit it holds whole (`moments.Span`),
-its count kept with that unit, and a time of day always with its minutes.
-
-A template prints a value bare (`{{ host }}`, `Runs on {{ host }}.`), and
-markup built in Python prints through HQ's `format_html`
-(`hq/platform/application/printable.py`). A list's commas are `{% listed %}`'s.
-
-**A link is underlined only among words.** WCAG 1.4.1 asks that a link set in a
-sentence, a definition, help text or a muted line differ from the words around
-it, so HQ gives it a quiet underline at rest. No link color reaches 3:1 against
-muted text while keeping 4.5:1 against the surface, so color alone cannot do
-it. A link that is the whole of its line, row, item or chip is never underlined
-at rest; it reads by its color and underlines on hover and focus, as every link
-does. One rule in `base.css` draws it. Words are a `p`, a `small`, a `.muted`
-line, or a value, item or notice marked `.prose` because it reads as a sentence (a name
-followed by a note, a summary with a link in it). A link with a class of its
-own is a control, `.external-link` aside. A table cell's `prose` stays on its
-part when the column leaves for the row's open line. The survey's `links at
-rest` check reads every link on every page from the rendered layout and names
-one underlined alone or among words without a cue of its own (an underline, or
-a weight, size or face as axe accepts).
-
-**A link's line runs under its name alone.** The mark a sentence puts after
-a name (`{% entity link mark="," %}`) is drawn after the link, clear of the
-underline. A separator between items (a dot list's dot, the meta line's) is
-drawn in front of an item that holds the link, never on the link itself, and
-a status tag sits beside a link, never inside it.
-
-An external link's arrow (`.external-link`) is joined to its last word by a
-no-break space. A chip in a table is a box, so its link lays the
-chip and the arrow out as one row, since a line may break after any box.
-
-**A dot is a swatch.** A dot for a state or a kind, and a key for a series
-or a category (`swatch-key`, square), is the `swatch` class, colored by its
-`series-N` slot, a state's `series-<tone>`, or what its part sets, one size
-wherever it stands: a legend's
-key is the mark it keys, and no part writes a dot's size or shape of its own.
-A mark drawn as generated content joins the swatch's rule in figures.css. A
-smaller one in a dense calendar day, or the dots figure's larger one, sets
-`--mark-size`.
-
-**A mark drawn by CSS is not read.** Generated content (`content:`) says what
-a reader hears after a slash: `"›" / ""` for a chevron, a separator or an
-arrow, the words themselves for text that means something. *Gate:* `lint:css`
-refuses a generated string with no alternative, or a space before a mark.
-
-A moment, a date and an age are each written one way, by
-`hq/platform/application/moments.py`: `when`, `when_at`, `when_day`, `when_exact`
-and `when_range`. A moment within a day of now (`moments.NEAR`) says how far
-it lies, "5 minutes ago" or "in 3 hours"; one further off says its day and
-time, "Oct 3, 9:29 AM". That rule is `when`'s alone, so no caller chooses
-between an age and a moment. The year is said only when it is not this one. The spaces inside a date and inside a time are no-break spaces, so
-neither wraps inside itself.
-
-A page shows them through the built-in `|when` filter, which wraps the words
-in `<time datetime title>`, the exact moment on hover. Its forms
-(`when:"at"`, `when:"day"`, and the rest) are `moments.WHEN_FORMS`, each with
-the words it writes and what it is for, where a new one is added;
-`{{ at|when_text }}` writes a form's words as plain text, for an attribute or
-a table cell's line, which sorts on the first `<time>` it holds. The
-`datetime` is what a table sorts on, so a date column needs nothing else.
-
-`when` is the only way a template writes a moment. HQ's engine
-(`hq/platform/core/template_engine.py`) withholds `date`, `time`, `timesince`,
-`timeuntil` and `{% now %}` (`WITHHELD`), so a template that asks for one
-fails as it compiles.
-
-A column's weekday heading is a label its projection writes, and a machine
-value (a `?month=` address) is built by the view. Extensions get the moment
-functions from `hq_sdk.ui`.
-
-A count's plural has one owner too: `counted`, which spells a single noun
-through `labels.plural` ("2 entries"). A phrase gives its plural too
-(`counted:"newer release,newer releases"`); one without fails as its template
-loads. An audit type's plural is
-`object_type_plural`: the model's `verbose_name_plural` where declared.
-
-A template never writes the word after the figure
-itself. It uses `{{ n|counted:"check" }}` for a count, and `{{
-miles|measured:"mi,2" }}` for a unit or a word the count leaves alone
-(`measured:"more"`), never `floatformat` before it: the count after the comma
-rounds the figure as `floatformat` would, and `ui.measured` writes the same
-in Python. A measured zero is 0; the missing mark is for no value. The value tags that say a figure in words (`bytes`,
-`seconds`, `when`) join theirs.
-
-A bare figure counting what a heading heads (`.count`) stands in that
-heading after its words (`{% section "Readings" counts=readings %}`), and the same
-in a summary, a group row and a tab. Never in parentheses, and never alone
-at the far end of a `.section-head`, cut off from the words it counts; what
-stands there is the section's aside, a line about it in the same quiet voice,
-a count with its unit ("3 events", "2 left") among them. The parts draw the
-class, so a page writes the words alone.
-
-**Color comes from tokens.** No color literal outside `@layer tokens`, so a
-theme is a set of token values and dark mode is not a second stylesheet.
-`color-scheme` picks the palette, no rule asks for `prefers-color-scheme`,
-and none but the tokens reads `data-theme`, so an operator's chosen theme
-and the system's paint one page, and the survey, which paints each palette
-the same way, reads both.
-
-A state's color is its tone's. A part drawn in one carries the tone's class
-(`tone-good`, through `tone_class` or `{% status %}`; a series that is a
-state, `series-good`, through its slot) and reads a role the tone map in
-tokens.css sets for it: `--tone-mark` for its marks and words, on a
-fill or alone, `--tone-bg`, `--tone-tint` and
-`--tone-wash` for fills, `--tone-line` for an edge. No other rule reads a
-tone's palette (`--ok`, `--tone-caution-bg`), so a state looks one way
-wherever it stands; the button's destructive look, which is no state, is the
-one exception.
-*Gate:* `lint:css`.
-
-**Text never fades.** An opacity under 1 is for an inactive control
-(disabled, `aria-disabled`, `aria-busy`) or a mark that is not text. Text a
-reader still uses takes an ink token that clears 4.5:1: `--ink-3` on a tinted
-fill, `--muted` on a surface, `--code-muted` beside code.
-*Gate:* the survey checks contrast, measuring faded text as it is drawn.
-
-**An action says its command's words.** What a button, link, remedy or toast
-says is declared on the command it runs ([Extensions](Plugins.md), "Capabilities")
-and read from there, so a page and the button it describes cannot disagree.
-
-- A press is one value, `action_links.Press`: the command, the record it is
-  about and what it is given. It takes a `variant` of the declared words, no
-  label and no reader. `action_links.offer(press, reader)` is the one place it
-  becomes a link: absent where that reader may not run it, refused with why,
-  marked `held` where it waits for an approval, or usable.
-- Whether a press would succeed is its command's to say, declared once on it
-  (`CapabilitySpec.needs`, what its record must hold). Every press is drawn through
-  `capabilities.refusal`, which asks it without effect of what the press
-  names, so one the command would refuse is drawn unusable with that sentence,
-  and the runner asks it again before the handler, so a call made anyway is
-  refused in the same words. A page passes no reason of its own.
-- A finding's press says its command's words too, or the `intent` of the
-  `Press` or `Runs` that names its command where the command's name would not
-  say what this press does ("Edit internal record")
-  (`hq/platform/application/findings/steps.py`). Whether it is offered is its
-  command's, as every press's is. An intent names no value: the row it stands
-  in names the thing, and a name would stretch the button past a phone's
-  width.
-- A template names a button with `{% words "name" "variant" %}`, in a control
-  and in a sentence that says which one to press.
-
-A press answers "Refresh requested." (`integration_specs.requested`).
-Asked-for work waiting its turn says `asks.WAITING`. A saved change says when
-it goes live with `asks.APPLIES_SHORTLY`, and the form it is saved from with
-`asks.APPLIES_ONCE_SAVED`, beside the save button, so a field's note says only what the change does.
-
-A link to a command (an `ActionLink`) is drawn by
-`partials/_action_links.html` through `_page_action.html`. One whose command
-would refuse now carries the refusal: it stands as an `aria-disabled` control,
-focusable, never a link or a form, drawn by the ask part: wherever it stands
-(a head, its menu, a step's line, a cell) its word ("Blocked") stands after it
-and opens the reason as a panel, never a title alone. The reason is said
-there once: no page draws it again as a line, a paragraph or a control.
-*Gates:* `hq/platform/application/tests/test_outbound_work.py`; the survey's
-`refused presses saying why`.
-
-**A frame is filled.** A frame across the page is filled by what it holds,
-or narrowed to it.
-
-A value goes under its label only where the box cannot hold both on one line.
-The same holds for a node key beside its machine and a piece of evidence beside
-its kind.
-
-A link to a part of a page lands below the sticky header, from one
-`scroll-padding-top`. A table's row, or a control in one, lands below its
-sticky heading too (`--heading-height`). The chrome a part sticks under is
-only what the page draws: a page without the header has no inset.
-A part that covers what scrolls beneath it (a sticky head or bar, a fade)
-paints `var(--ground)`, the surface it sits on: the page's, or a frame's
-inside one (`tools/lint/stylelint-ground-cover.mjs`, in `lint:css`, holds it).
-
-**The dashboard says how you reached it.** Beside the at-a-glance readings
-sits one for the request itself: the channel, the path, the encryption and
-whether the admission checks hold. It is the same reading the connection
-panel opens on and a link to that panel, so it adds no second account of a
-request and works without script. It is rendered with the page rather than
-fetched after it: a line that arrives late is a line that visibly changes.
-Beside it, whether the controller is still arriving: every reading on the
-page is the controller's, so one that has stopped leaves them all as they
-were. Nothing on the dashboard is fetched after it has rendered unless
-somebody opens it, or a reading its notifications are drawn from is due (below).
-
-**A read is a fragment.** A part of a page that is fetched after the page,
-refreshed in place or asked again is a *region*: an element that says where it
-comes from, and nothing else. `static/js/fragment.js` is the one script that
-fetches a part, parses it and puts it in place, and the one timer that asks
-again. Its opening comment says what each `data-fragment` attribute a region,
-a link or a form carries means.
-
-On the server a part is `{% partialdef name inline %}` in the page's own
-template, so the page and the part are one definition. Any `PageMixin` view
-answers a request that names a part with the part alone
-(`hq.platform.application.fragments`). A view that does not know the name
-answers the page and the region is found in it by its id, so a region never
-depends on its server having been taught about it. A region a shared part
-draws on many pages (a notification row, a list's results, a workflow's steps)
-names no part, and its id comes from what it draws (`Sequence.anchor`), so
-two on one page are each found alone. A region with no id is found as the
-answer whole, so its address answers it alone. A view may compose only
-what the part shows (the dashboard does for its calendar and links). A part
-whose inputs are known by revision answers an unchanged question with 304.
-
-A live region names the read set it is drawn from, one that
-`hq/platform/application/derived_inputs.py` declares, drawn by `{% live_region %}` or a part's
-`data_fragment_live` option, and never written by hand. The page holds one stream, `/live/`, while it is
-visible and shows a live region. Each event names the sets whose tables the
-keeper of derived answers found written since the change the page was drawn
-after, once it has stored what they change, and nothing else, so each live
-region of those sets is asked for again by its id. An address answers one such
-question at a time, for every region that waits on it, and what is heard
-meanwhile is asked once more as the answer lands (`hqFragment.reread`). A stream HQ refused or could not answer is opened again on the one
-loop, less often each time.
-
-A part's root carries `data-fragment` and its name as its placeholder did, so
-it is still the region once in place. A region draws no
-box: in a section's body, a table it holds reaches the frame's sides as one
-the body holds itself does. A fold's part is walked by the browser gate at its
-`data-fragment-fallback` address, the page drawn with it open
-(`estate.opened`).
-
-Pressing a control moves nothing else: its feedback is drawn in a line already
-reserved for it, in room nothing else holds (a head's gap beneath it), or in
-the control's own box (a table's row), never inserted beside the button or
-drawn over what the page says. What the server says of how a post went is
-the page's messages, which stand over the page in the window's corner and
-take no room in it. A row whose work moves keeps its shape in every state
-that work can stand in: its state is a mark on the row's own line.
-*Gate:* `PressedRefreshBrowserTests` (`tools/browser/refresh.py`), which
-answers a press on every page that offers one, draws every live region
-again, and reads every box of the content before and after.
-
-A radio group shows where the keyboard is through its chosen state. Safari
-reaches radios only with Option-Tab, and WebKit stops matching
-`:focus-visible` once an arrow key moves the choice, though `:focus` still
-matches; a ring drawn on `:focus` would also follow a click in Chromium.
-
-A swap keeps what the reader did: the keyboard stays on the control that was
-pressed, a disclosure with an id stays as it was, a field they changed and
-have not sent keeps what they typed, the page does not scroll, and the region
-is `aria-busy` while it waits. A newer question for a region ends the older
-one, and no answer lands over a part answered to a question asked after it.
-A read nobody pressed for (a live refresh, a placeholder) waits for the
-reader's own question on the same part, and one overtaken asks again, so it
-reads the part as the reader left it. A pressed link or question that fails
-falls back to the link or form it enhanced; a search asked as it is typed keeps
-the page and what was typed, and says "Couldn't load results." where they stood.
-A post is never sent twice, and says what went wrong beside the form; one no
-answer came back for is sent again with its key, and the page says
-"No connection. Still trying." until it lands.
-
-A session that ended opens the page again, through sign-in. While a field holds
-an edit the page stays and says "Signed out. Sign in to continue.": the sign-in
-opens beside it, the line goes once the reader is back, and the form is sent
-with the token the new session gave. A plain form sent to sign-in is told "You
-were signed out. Nothing was saved." Each is one line among the page's messages
-(over the dialog the reader is in), said once however often it is found again. A
-key a control declares (`data-hotkey`) is an arrow, Escape or `/`, never a letter,
-and an open menu has it first. A hidden tab
-holds no stream, and one brought back hears what changed while it was away.
-
-Script that needs a part calls `hqFragment.swap(region, {url})`; script that
-needs to ask again calls `hqEvery(work, {ms})`. After a swap the new content
-hears `hq:fragment`. Any part of a page can be swapped (the page's `main` is a
-region). So a behavior either listens on the document and asks where an event
-landed, or sets up its elements through `hqFragment.each(selector, setup)`.
-That runs once for each element on the page as drawn and in every part placed
-since. *Gates:* `lint:js` (no other script fetches, reads a response as text,
-parses markup or keeps an interval, and the primitive, fragment.js and the
-requests.js it builds on, does each once; no script asks the page for an
-element at load outside `hqFragment.each`);
-`FragmentPrimitiveTests` (every named part is defined); `FragmentBrowserTests`
-(browser).
-
-**Moving between pages is not a flash.** The browser holds the page left
-until the next one draws, so no fade is laid over it: Chromium drops every
-press while a view transition plays. For a reader who has asked for less
-motion, one rule in `base.css` stops every transition and animation, so no
-part writes its own (`lint:css`).
-
-Every page names one set of speculation rules by header: a link to a page of
-HQ's is prefetched when the pointer or finger goes down on it, so the document
-is arriving while the click completes. Prefetch only, never prerender, and
-only on press, so a page is never held fetched and unread while the operator
-changes what it would show.
-
-A speculative request has no effect. `hq.platform.core.speculation` refuses
-one at every route that answers without a session, at the audit writer and at
-the outbound boundary. The rules leave out those routes and any link that is a
-download, a dialog or a region answered in place.
-*Gate:* `hq/platform/core/tests/test_speculation.py`, which prefetches every
-page and fails on one that writes.
-
-A GET to a route that answers only POST is refused and writes nothing, from
-an operator, from somebody signed out, and from an agent's token where the
-route takes one.
-*Gate:* `GetHasNoEffectTests` in
-`hq/platform/application/tests/test_rendered.py`, which sends that GET to
-every route, an installed extension's included.
-
-**A control is big enough to hit.** A target is hit through at least 24 by 24
-CSS px (`--target-min`, WCAG 2.5.8 Target Size Minimum). That counts the area
-its `::before` or `::after` hangs over the space beside it. A control drawn
-smaller asks for that area in its own partial with `data-hit` (`hit=True` on
-`{% button %}`), or with `data-hit="coarse"` where it is packed too close
-to its neighbors for one under a mouse; page.css hangs it, and the quiet link
-(`look="quiet"`) and a pill that is a control (its link, or a `tip` it
-opens) always have one. A run of names that links
-them (a `codes` list) wraps onto lines a target tall, as a value holding a
-pill's link does. A smaller target passes only through one of the criterion's
-exceptions:
-
-- Spacing: "if a 24 CSS pixel diameter circle is centered on the bounding box
-  of each, the circles do not intersect another target or the circle for
-  another undersized target". An area a target hangs over another target's is
-  shared, and counts for neither.
-- Equivalent: "The function can be achieved through a different control on
-  the same page that meets this criterion". The control a target names in
-  `data-target-equivalent` (by its id) is at least 24 by 24 and in the same
-  cell or region.
-- Inline: "The target is in a sentence or its size is otherwise constrained
-  by the line-height of non-target text": set inline among words that are no
-  target's.
-- User agent control: "The size of the target is determined by the user agent
-  and is not modified by the author": a control the browser draws, the size of
-  a copy no author style reaches. One HQ draws or sizes, a styled tick box
-  included, is held to the size.
-
-A target another element is drawn over at its center (an open menu lying on
-the page) is not reachable there, so it is not measured, and neither is a
-disabled one or one an open modal makes inert. One that another target of
-its own layer covers (a full-size file input over the link a dropzone holds)
-fails, since a press on it reaches the other. A box pinned in the window on
-the page itself (`position: fixed`, as a saved demo's corner chip is) covers
-nothing a scroll moves clear: a target under it is measured as it is once
-scrolled clear, and fails only where the page has no room past it to scroll
-it clear, or where the scroller's scroll-padding on that side is short of
-the pinned box's reach, so focus would leave it covered (WCAG 2.4.11). A panel shown over the page (a
-menu's, a popover, a dialog) is a layer of its own. A target in it is never
-measured against the page's beneath, as the criterion leaves out a target
-"while obscured by content displayed as a result of a user interaction". A
-tick box is hit through its labels too. The stylesheet's `--target-min` is
-held to the same size.
-*Gate:* the survey's `small targets` (`SMALL_TARGETS` in
-`tools/browser/probes/boxes.py`), on every page and width the
-layout checks read.
-
-A printed page's provenance is its view's `printed`;
-the page frame owns its visibility and typography.
+A retired label's one name is a swap in `tools/lint/vale/styles/Plain`, which
+`lint:files` holds.
+
+**A sentence says what is true, in a few plain words.**
+
+- A detail is one short sentence the reader needs in order to act, or nothing. Delete a
+  line before rewording it. Past about twenty words it carries a second thought.
+- It never argues with itself, hedges, praises, explains HQ's machinery, narrates the
+  page ("Open one to see") or denies what nobody said.
+- It names a thing once, by what owns it ("the playbooks you adopted"), and never chains
+  "of" phrases.
+- The reader is "you" when the reader acts. Anyone else is named, or named by role ("an
+  admin", "the agent"), never "a person" or "someone".
+- What an agent or a client's author reads (an API or MCP description, an error) is held
+  to the same.
+- A comment says what the code does now. How it came to be is the commit message's.
+
+**Say what HQ knows, once.** A sentence is derived from the record that holds its
+answer, never a placeholder or a hardcoded string. Each fact appears once, where it
+belongs: a card does not repeat the strip beside it.
+
+**A check's title states the fact it checks:** "Keys are kept in a vault". It makes no
+sweeping claim, and never says "knows", "ensures" or "limited".
+
+### Values
+
+**A missing value says why, or is left out.** A value HQ does not have, with no reason
+to give, is left out with its row. One HQ knows the reason for is an `absence.Absent`:
+never read, cannot be read, none exist, or does not apply. A value slot is typed
+`T | Absent`, and the value tags draw it, so no page words an absence itself.
+
+**A zero is information.** It says the thing was checked and there is none, so it stays.
+A total over values some of which are absent says how many it counts (`absence.summed`).
+
+**Values read as what they are.** `|readout` puts identifiers (keys, hosts, paths,
+ports) in `<code>` and leaves counts, words and phrases as text. A figure is never a
+chip: it stands in a band of facts, a numeric column or a sentence, and says a state in
+ink (`<span class="figure tone-attention">`).
+
+A template prints a value bare (`Runs on {{ host }}.`). Markup built in Python goes
+through `format_html` from `hq/platform/application/printable.py`.
+
+| To say | In a template | Notes |
+| --- | --- | --- |
+| a moment | `{{ at\|when }}` | how far it lies within a day of now, else its day and time. Its other forms (`when:"day"`) are `moments.WHEN_FORMS` |
+| a moment as plain text | `{{ at\|when_text }}` | for an attribute |
+| a count | `{{ n\|counted:"check" }}` | a phrase gives its plural too: `counted:"newer release,newer releases"` |
+| words that agree with a count said elsewhere | Python's `ui.agreed`, handed over whole | "fix them" |
+| a figure with its unit | `{{ miles\|measured:"mi,2" }}` | the number after the comma is the decimal places |
+| an amount | `{{ total\|money }}` | |
+| a length of time | a `moments.Span` | in the one unit it holds whole |
+
+HQ's template engine withholds Django's `date`, `time`, `timesince`, `timeuntil`,
+`pluralize`, `filesizeformat` and `{% now %}` (`hq/platform/core/template_engine.py`). A
+time of day always has its minutes. A date column sorts on the `datetime` its `<time>`
+holds. Python says these as [AGENTS.md](../AGENTS.md#structural-checks) lists.
+
+**A bare count stands in its heading,** after its words
+(`{% section "Readings" counts=readings %}`), and the same in a summary, a group row and
+a tab. It is never in parentheses. What stands at the far end of a head is the section's
+aside, a count with its unit ("3 events") among them.
+
+### Layout
+
+**One frame per thing.** A box that holds content is a *surface*: one border, radius,
+background and shadow, from the one list in `static/css/app/surfaces.css`. A new one
+adds its selector there and declares only its layout. A surface inside a surface draws
+no frame and no inset. A popover's frame comes from that sheet's panel list.
+
+**The box spaces its blocks.** The page, a region, a card, a section's body and a dialog
+stack their blocks with one gap, `--stack-gap`. A part carries no margin for what may
+stand beside it, and a page adds none. A box that lays its members out (`{% layout %}`,
+a flex row) spaces them by its own `gap`.
+
+**Size to content, fit the window.**
+
+- A run of sibling sections or cards is `{% layout %}`. Rows wrap.
+- What must change shape asks its own container (`@container`), so it reads the same in
+  a narrow card as on a phone. A viewport breakpoint is for what the viewport decides
+  (the header, a full-screen modal), and says why in a comment.
+- Prose fills the card or section it sits in.
+- Never make an element that holds buttons a size container. Chrome restyles its
+  contents once it is measured, so every button fades in on load.
+
+**Text wraps, or is cut in one sheet.** `static/css/app/cuts.css` holds every cut: one
+line with an ellipsis, or a clamp at the last line. A name breaks at its hyphens, and a
+word only where it alone is longer than its line. HQ writes no break or hidden character
+into a name, so what a person copies is the value. `white-space: nowrap` is for a
+control's label or a line that is cut.
+
+**One band.** A row of readings or choices is one surface, its cells divided by
+hairlines. A part that draws one says its count on its box
+(`data-band="{{ items|band }}"`), and `static/css/app/figures.css` picks its rows by
+that count, so none is left with three over one.
+
+**Dense, never empty.** What is too big or too loud is made compact, never set bare on
+the page's background. A verdict sits where it belongs (on the link between two ends),
+evidence beside its value, detail on demand. A card that is mostly empty is a layout to
+redesign, and a frame across the page is filled or narrowed to what it holds. A value
+goes under its label only where the two do not fit on one line.
+
+**A page that is one document extends `document_page.html`,** as the API reference does.
+It has no page head or footer, fills the view, and brings its own gutters.
+
+**What covers what scrolls beneath it** (a sticky head, a fade) paints `var(--ground)`,
+the surface it sits on. A link to part of a page lands below the sticky header, from one
+`scroll-padding-top`.
+
+**One menu.** Every menu is a `[data-menu]` holding a button and the `popover` it names
+with `popovertarget`. The browser opens, places and closes it, and hands focus back,
+with no script. It opens on a press. Every control in it is a plain row, a destructive
+one told apart by its color alone. A group in the site header is one of a set of
+`<details name>`, so opening one closes the others.
+
+**One disclosure.** Every `details` shows the same mark. A section that folds is
+`{% section fold=True %}`, its heading the toggle.
+
+### Type and color
+
+The stylesheet is every sheet in `static/css/app`, linked in the order
+`hq/platform/core/stylesheets.py` gives. Within a cascade layer a later sheet wins a
+tie, so a new sheet is named there where its rules belong. `lint:css` refuses these, and
+its message names what to write:
+
+- a color literal, or a palette chosen by `prefers-color-scheme` or `data-theme`;
+- a border, a shadow or a corner of a sheet's own;
+- an auto-fit grid, a reading measure, or text cut outside `cuts.css`;
+- capitals outside `.eyebrow`, the one kicker over a group;
+- a generated mark with no spoken alternative (`"›" / ""`);
+- a stop of its own for reduced motion.
+
+**A state's color is its tone's.** A part in a state carries the tone's class
+(`tone_class`, `{% status %}`, or `series-good` for a series) and reads the role it
+sets: `--tone-mark` for marks and words, `--tone-bg`, `--tone-tint` and `--tone-wash`
+for fills, `--tone-line` for an edge.
+
+**Text never fades.** An opacity under 1 is for an inactive control or a mark that is
+not text. Quiet text takes an ink token that clears 4.5:1: `--ink-3` on a tinted fill,
+`--muted` on a surface, `--code-muted` beside code.
+
+**What names a value is sentence case in the muted voice** (`.fact-label`, a `<dt>`).
+Words in that voice anywhere else are `{% muted %}`.
+
+**A link is underlined only among words.** Words are a `p`, a `small`, a `.muted` line,
+or anything marked `.prose` because it reads as a sentence. There a link needs more than
+its color (WCAG 1.4.1), so one rule in `base.css` gives it a quiet underline. A link
+that is the whole of its line, row or item has none until hover or focus. A mark after a
+name (`{% entity link mark="," %}`), a separator and a status stand outside the link.
+
+**A dot is a swatch.** A dot for a state or a kind, and a square key for a series
+(`swatch-key`), is the `swatch` class, colored by its `series-N` slot or its tone. No
+part writes a dot's size or shape. A smaller or larger one sets `--mark-size`.
+
+A key to press is said in `.keyboard-only`, which a touch screen hides.
+`.visually-hidden` is read only by a screen reader. A radio group shows where the
+keyboard is through its chosen state, since Safari stops matching `:focus-visible` once
+an arrow key moves the choice.
+
+### Styles and scripts
+
+**No page writes a style.** The content security policy refuses a `<style>` element, and
+HQ writes no `style` attribute. A value drawn to scale is an element that carries it:
+`<meter>`, `<progress>`, or an SVG mark placed in percent. A script that places a part
+writes through `style.setProperty`. `RenderedPageTests` holds every page to this.
+
+**No script builds markup.** It clones a `<template>` the server drew, in the partial
+that owns the region, and fills it through `textContent`. A script that clones a frame
+from anywhere on the page loads only through `templates/scripts/<name>.html`, which
+draws the frame beside its tag (`ScriptFrameTests`).
+
+### Actions
+
+**An action says its command's words.** What a button, a link, a remedy or a toast says
+is declared on the command it runs ([Extensions](Plugins.md#capabilities)).
+
+- A press is an `action_links.Press`: the command, its record and what it is given. It
+  takes a `variant` of the declared words, and no label.
+- `action_links.offer(press, reader)` alone makes it a link: absent where the reader may
+  not run it, refused with why, `held` where it waits for an approval, or usable.
+- Whether it would succeed is its command's to say (`CapabilitySpec.needs`). The same
+  answer draws the press refused and refuses the call, so a page gives no reason of its
+  own.
+- A finding's press may say an `intent` where the command's name would not say what this
+  press does ("Edit internal record"). An intent names no value, since the row names the
+  thing.
+- A template names a button with `{% words "name" "variant" %}`.
+
+A refused press stands as an `aria-disabled` control. Its word ("Blocked") stands after
+it and opens the reason, which is said nowhere else on the page.
+
+A press answers `integration_specs.requested` ("Refresh requested."). Work waiting its
+turn says `asks.WAITING`. A saved change says when it goes live with
+`asks.APPLIES_SHORTLY`, and the form it is saved from with `asks.APPLIES_ONCE_SAVED`
+beside the save button.
+
+### A read is a fragment
+
+A part of a page that is fetched after it, refreshed in place or asked again is a
+*region*: an element with an id and the `data-fragment` address that answers it. The
+opening comment of `static/js/fragment.js`, the one script that fetches, places and asks
+again, says what each `data-fragment` attribute means.
+
+- **On the server** the part is `{% partialdef name inline %}` in the page's own
+  template. Any `PageMixin` view answers a request that names a part with that part
+  alone (`hq/platform/application/fragments.py`), and a view that does not know the name
+  answers the page, where the region is found by its id.
+- **A part drawn many times** (a row, a list's results) names no part, and takes its id
+  from what it draws, so two on one page are told apart.
+- **A live region** is drawn by `{% live_region %}` or a part's `data_fragment_live`
+  option. It names a read set `hq/platform/application/derived_inputs.py` declares, and
+  is asked for again when that set changes.
+- **A script** that needs a part calls `hqFragment.swap(region, {url})`, and one that
+  asks again calls `hqEvery(work, {ms})`. Any part of a page can be swapped, so a
+  behavior listens on the document, or sets its elements up through
+  `hqFragment.each(selector, setup)`. New content hears `hq:fragment`.
+- **A swap keeps what the reader did:** the focus, the disclosures opened, what was
+  typed and the scroll. The region is `aria-busy` while it waits.
+- **A press that fails** falls back to the link or form it enhanced, and a post is never
+  acted on twice.
+
+**Pressing a control moves nothing else.** Its feedback is drawn in room already held
+for it or in the control's own box. What the server says of a post is the page's
+messages, in the window's corner. A row whose work moves keeps its shape in every state
+(`PressedRefreshBrowserTests`).
+
+Nothing on the dashboard is fetched after it is drawn, unless somebody opens it or a
+reading its notifications rest on is due.
+
+A shortcut key (`data-hotkey`) is an arrow, Escape or `/`, never a letter.
+
+### Moving between pages
+
+The browser holds the page left until the next one draws. HQ lays no transition over it,
+since Chromium drops every press while a view transition plays.
+
+A link to a page of HQ's is prefetched when the pointer or finger goes down on it, so a
+GET has no effect. `hq/platform/core/speculation.py` refuses a speculative request at
+every route that answers without a session, at the audit writer and at the outbound
+boundary. `SpeculativeRequestTests` and `GetHasNoEffectTests` request every page and
+route, an installed extension's included.
+
+### A control is big enough to hit
+
+A target is hit through at least 24 by 24 CSS px (`--target-min`, WCAG 2.5.8), counting
+the area it hangs over the space beside it. A control drawn smaller asks for that area
+with `hit=True` on `{% button %}`, or `data-hit` in its own partial. `data-hit="coarse"`
+hangs it only for a finger, where the control is packed too close for one under a mouse.
+The survey's `small targets` (`tools/browser/probes/boxes.py`) passes a smaller one only
+by one of the criterion's exceptions:
+
+- **Spacing:** a 24 px circle centered on it crosses no other target, nor another small
+  one's circle.
+- **Equivalent:** it names in `data-target-equivalent` the id of a control that does the
+  same job, is big enough, and stands in the same cell or region.
+- **Inline:** it is set among words that are no target's.
+- **The browser's own control,** at the size the browser draws it. One HQ styles is held
+  to the size.
 
 ## Held by eye
 
-What these say is design, judged by looking at the page at every width
-`dev:look` draws. A number for any of them is a guess at taste, and it fails a
-page that reads well as readily as one that does not.
+These are judged by looking at the page at every width `dev:look` draws. A number for
+any of them would fail a page that reads well as readily as one that does not.
 
 Movement:
 
-- What the server draws is where things stay: a script or a fetched part fills
-  room the page already holds and pushes nothing aside. The gate holds only
-  the far end of this, the browser's Cumulative Layout Shift, on the Chromium
-  legs, since WebKit keeps no record of shifts.
-- A note HQ shows beside something (an ask's answer, a page's readings, a
-  job's note) stands in room the page already holds for it, so nothing beside
-  it moves and nothing is covered; in a table's row its button says it.
-- Opening a disclosure moves nothing before it: the summary stays under the
-  pointer that pressed it.
+- What the server draws is where things stay: a script or a fetched part fills room the
+  page already holds.
+- Opening a disclosure moves nothing before it.
 
 Tables and names:
 
-- A table row stays a few lines tall; a cell that would make it a column of
-  text gives the rest to the open row.
-- An identifier standing alone in a row is a chip of one line, cut with an
-  ellipsis where its column is narrow; the open row and the record's page show
-  it whole. A version is said in words beside its chip.
-- Nothing is cut or held back while its table has room to show it, and a cut
-  value's box ends where its words end.
+- A table row stays a few lines tall. A cell that would make it a column of text gives
+  the rest to the open row.
+- An identifier alone in a row is a chip of one line. Its version is said in words
+  beside it.
+- Nothing is cut while its table has room to show it, and a cut value's box ends where
+  its words end.
+- No column is drawn that no row has anything in.
 
-Headers and asides:
+Heads and asides:
 
 - On a phone a page's lead control stays beside its title.
-- A title breaks at its spaces; it is never squeezed into a column beside its
-  controls.
-- A heading's aside wraps under the heading, never beside it, and leaves no
-  word alone on its last line.
+- A title breaks at its spaces, and is never squeezed into a column beside its controls.
+- A heading's aside wraps under the heading, and leaves no word alone on its last line.
 
 Alignment:
 
-- Every run of words on a line stands on its baseline: a chip, a pill, a
-  change's two values, a band's facts, and a target among words, which is a
-  target tall by its padding, since a box of a line's own set by its top drops
-  its words below their neighbors'.
-- A link sits on the line of the words it continues, and an external link's
-  arrow stays with its last word.
-- A route is one row or one column, its hops spaced evenly, its line running
-  from the first stop's mark to the last's, each mark holding its glyph in its
-  middle.
-- Sections and cards that share a row start their frames together, whatever
-  their heads hold, and in a flow they end together too, the dashboard's
-  included. Each holds its contents at its top and its foot at its bottom.
-- A box set in a line that cuts what it holds is set by its top.
-- A band of insights or choices lays out as whole even rows, and each of its
-  cells keeps its padding; so does any filled box. A band of facts sizes its
-  cells by what they hold.
-- A form fills its rows, controls in a row share one height, a wrapped bar of
-  controls fills its rows, and a section of notification cards ends its buttons at
-  one edge.
-- A value sits beside its label wherever both fit on a line, a figure reads
-  under its label, and an identifier takes the alignment of the box it sits
-  in.
-- A row reads from its first line, and a table's names share one edge whether
-  or not a row opens.
-- A frame across the page is filled by what it holds.
-- What reads as one unit (a state, a time, a part of a value, a control's
-  label) does not wrap.
-- A band's values are one size, and a drawing beside one never sets its
-  cell's width.
+- Every run of words on a line stands on its baseline: a chip, a pill, a change's two
+  values, a band's facts, a link among words.
+- A box in a line that cuts what it holds is set by its top.
+- An external link's arrow stays with its last word.
+- A route is one row or one column, its hops evenly spaced, its line running from the
+  first stop's mark to the last's.
+- Sections and cards that share a row start and end together. Each holds its contents at
+  its top and its foot at its bottom.
+- A card much shorter than its peers shares a row with short ones.
+- A filled box and a band's cells keep their padding. A band's values are one size, and
+  a drawing beside one never sets its cell's width.
+- A form fills its rows, and controls in a row share one height. A section of
+  notification cards ends its buttons at one edge.
+- A row reads from its first line, and a table's names share one edge whether or not a
+  row opens.
+- What reads as one unit (a state, a time, a control's label) does not wrap.
 
 Decoration:
 
-- No frame inside a frame; one disclosure to a row and one mark to a summary.
-- A dividing line shows against the surface it is drawn on.
-- No column is drawn that no row has anything in.
-- A card ends where its content does. Controls in a row are even. A tooltip
-  is on something that takes focus. A column seam holds its place from band
-  to band. A sentence is never set in a row of chips.
-- A block of code stands apart from every surface it lands on, in both
-  palettes.
-- A current or chosen item is drawn from the ARIA state that names it
-  (`aria-current`, `aria-selected`), never from a class beside it, and looks
-  unlike the items around it. The browser gate holds that the state is there.
-
-## Adding UI
-
-1. Find the primitive. Most pages are a head, a band or card of facts, and a
-   table or list. Its rules are on its `Part` declaration and its row in
-   [Shared UI](Shared-UI.md#each-parts-rules).
-2. If one almost fits, extend it in its sheet and its partial, with a comment
-   saying what it covers and why, and its rules on its `Part`. A template of no part writes only the
-   layout classes (`template_classes.CLASSES`). Every other class is one part's
-   own, read from the partial that writes it, and reaches a page only through
-   that part; a part drawn with no tag is a `Part` in
-   `hq/platform/core/included_parts.py`, a widget drawn once included.
-3. A new container of content is a surface: add its selector to the surface
-   list, write only its layout.
-4. A new state of a page (empty, failing, waiting, crowded) gets a fixture in
-   the browser gate, so the layout rules run over it.
-5. A new state of a shared part (a long heading, a short trail step, a value
-   that wraps), filled the way an extension's page fills it, is one of its
-   `Part`'s `states`, an `Example` the component catalog
-   (`hq/platform/core/tests/browser/catalog/`) draws as an entry of its own,
-   `part/` and the part's name and the state's. An example given records sits
-   in `hq/platform/core/part_examples/`, which the `Part` names. An entry that
-   draws several parts together goes in the module of its family under
-   `families/`, the prefix of its name (`table/`, `form/`); a new family is a
-   new module there, imported by the catalog's `__init__.py`.
-   The entry is drawn through the part's own partial or tag, and held by the
-   whole survey. An entry whose state is not on the page by itself says so as
-   its premise, a finding of the survey wherever the entry is read. An
-   entry's page loads HQ's scripts, and the gate holds it
-   as the server drew it and once they have run, with every row a reader
-   can open opened and its tables read at every width. Without script a
-   table entry is held by every check but those declared `scripted`, and
-   may scroll in its region.
-6. Meet the [definition of done](../AGENTS.md#definition-of-done), and look at the page at a phone,
-   a tablet and a desktop width (`mise run dev:look`), against the rules held
-   by eye. The gates catch classes of mistakes; they do
-   not tell you it reads well. Review by walking a real workflow end to end, not
-   page by page: every entity named is a link, every relationship is visible
-   from both ends, and nothing shows a raw kind name, an empty table or a nag.
+- One disclosure to a row, and one mark to a summary.
+- A dividing line shows against the surface it is drawn on, and a block of code stands
+  apart from every surface, in both palettes.
+- A card ends where its content does.
+- A tooltip is on something that takes focus.
+- A sentence is never set in a row of chips.
+- A current or chosen item is drawn from the ARIA state that names it (`aria-current`,
+  `aria-selected`), never from a class beside it, and looks unlike the items around it.

@@ -308,8 +308,8 @@ class ReferencedByTests(TestCase):
             listed(references.referenced_by("machine", "lab-1", principal=principal)),
             {
                 "Assets": [("A server", asset.get_absolute_url(), "Bought Jan\xa05,\xa02025")],
-                "On the calendar": [("Replace the fan", mock.ANY, "Mar\xa01")],
-                "Expenses": [(expense.label, expense.get_absolute_url(), "Mar\xa01\xa0· $12.00")],
+                "On the calendar": [("Replace the fan", mock.ANY, "Mar\xa01,\xa02026")],
+                "Expenses": [(expense.label, expense.get_absolute_url(), "Mar\xa01,\xa02026\xa0· $12.00")],
             },
         )
         self.assertEqual(
