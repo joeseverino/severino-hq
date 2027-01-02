@@ -102,7 +102,7 @@ shellcheck = "0.12.0"
 "aqua:gotestyourself/gotestsum" = "1.13.0"
 arbitre = "3.2.0"
 # The workflows' security audit (lint:workflows), offline.
-zizmor = "1.33.1"
+zizmor = "1.34.0"
 # The prose linter: HQ's wording rules, in tools/lint/vale/.vale.ini (lint:files).
 vale = "3.33.2"
 # The spelling check, American English, in _typos.toml (lint:files).
