@@ -540,14 +540,15 @@ def _held(cell: Cell, room: int, shows: Literal["more", "narrow-more"]) -> Cell:
 DAY_AND_TIME = len("Sep 30, 10:00 PM")
 
 
-def _cuts(value: Cell) -> bool:
+def _cuts(value: Cell, *, beneath: bool = False) -> bool:
     """Whether a value can be longer than its lines: any that says more than a
-    day and its time, an amount, a pill or a drawing, each whole on its line."""
+    moment, an amount, a pill or a drawing, each whole in the lines it has. A
+    line ``beneath`` a value has one, which a moment that says its year may outrun."""
 
     return any(
         not (
             part.says_nothing
-            or (part.moment and _length(part) <= DAY_AND_TIME)
+            or (part.moment and not (beneath and _length(part) > DAY_AND_TIME))
             or part.amount is not None
             or (part.status and part.status.pill)
             or _draws(part)
@@ -592,7 +593,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         ),
         boxes=(
             *((_cuts(replace(cell, lines=())),) if _leads(cell) or not cell.lines else ()),
-            *(each.shows != "more" and _cuts(each) for each in cell.lines if not (each.says_nothing or each.fit)),
+            *(each.shows != "more" and _cuts(each, beneath=True) for each in cell.lines if not (each.says_nothing or each.fit)),
         ),
         controls=bool(cell.url or (cell.link and cell.link.url) or cell.fold or fields),
         fields=fields,
