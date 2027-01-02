@@ -50,24 +50,24 @@ span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) va
   position: relative;
   container: chart / inline-size;
 }
-/* A crowded axis in a narrow card: the chart says how wide its labels want the frame (`Chart.half_at`, `Chart.ends_at`), only the container query knows how wide the card is. Every other label stands first, then only the first and last, which say the range; every period is still named in the table under the chart. A hidden label keeps its column, so the rest stay over their bars, and has no width there, so a shown one may widen into it. */
+/* A crowded axis in a narrow card: the chart says how wide its labels want the frame (`Chart.half_at`, `Chart.ends_at`), only the container query knows how wide the card is. Every other label stands first, then only the first and last, which say the range and stand throughout; every period is still named in the table under the chart. A hidden label keeps its column, so the rest stay over their bars, and has no width there, so a shown one may widen into it. */
 @container chart (width <= 300px) {
-  .chart-half-300 .chart-cats .chart-category:nth-child(even),
+  .chart-half-300 .chart-cats .chart-category:is(:nth-child(even), :nth-last-child(2)):not(:first-child, :last-child),
   .chart-ends-300 .chart-cats .chart-category:not(:first-child, :last-child) { visibility: hidden; inline-size: 0; min-inline-size: 0; }
 }
 @container chart (width <= 460px) {
-  .chart-half-460 .chart-cats .chart-category:nth-child(even),
+  .chart-half-460 .chart-cats .chart-category:is(:nth-child(even), :nth-last-child(2)):not(:first-child, :last-child),
   .chart-ends-460 .chart-cats .chart-category:not(:first-child, :last-child) { visibility: hidden; inline-size: 0; min-inline-size: 0; }
 }
 @container chart (width <= 640px) {
-  .chart-half-640 .chart-cats .chart-category:nth-child(even),
+  .chart-half-640 .chart-cats .chart-category:is(:nth-child(even), :nth-last-child(2)):not(:first-child, :last-child),
   .chart-ends-640 .chart-cats .chart-category:not(:first-child, :last-child) { visibility: hidden; inline-size: 0; min-inline-size: 0; }
 }
 @container chart (width <= 960px) {
-  .chart-half-960 .chart-cats .chart-category:nth-child(even),
+  .chart-half-960 .chart-cats .chart-category:is(:nth-child(even), :nth-last-child(2)):not(:first-child, :last-child),
   .chart-ends-960 .chart-cats .chart-category:not(:first-child, :last-child) { visibility: hidden; inline-size: 0; min-inline-size: 0; }
 }
-.chart-half-always .chart-cats .chart-category:nth-child(even),
+.chart-half-always .chart-cats .chart-category:is(:nth-child(even), :nth-last-child(2)):not(:first-child, :last-child),
 .chart-ends-always .chart-cats .chart-category:not(:first-child, :last-child) { visibility: hidden; inline-size: 0; min-inline-size: 0; }
 /* Where a label goes is computed from the data and arrives as its x and y; everything about how it looks is here. */
 .chart-frame .chart-axis {

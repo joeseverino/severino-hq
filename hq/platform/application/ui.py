@@ -879,7 +879,10 @@ def stacked_bar_chart(
         series=series,
         bars=bars,
         ticks=ticks,
-        categories=tuple(ChartCategory(x + bar_width / 2, label) for x, label in zip(lefts, labels, strict=True)),
+        # A day's year may stand beneath it, so the label fits its bar's column.
+        categories=tuple(
+            ChartCategory(x + bar_width / 2, label.replace(",\xa0", ", ")) for x, label in zip(lefts, labels, strict=True)
+        ),
         rows=rows,
         empty=not any(totals),
         width=STANDARD_SVG,

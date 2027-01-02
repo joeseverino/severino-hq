@@ -535,14 +535,19 @@ def _held(cell: Cell, room: int, shows: Literal["more", "narrow-more"]) -> Cell:
     return replace(cell, lines=tuple(lines))
 
 
+# The characters of a day and its time. One of another year says its year too,
+# and is longer than a phone's line may be.
+DAY_AND_TIME = len("Sep 30, 10:00 PM")
+
+
 def _cuts(value: Cell) -> bool:
     """Whether a value can be longer than its lines: any that says more than a
-    moment, an amount, a pill or a drawing, each whole on its line."""
+    day and its time, an amount, a pill or a drawing, each whole on its line."""
 
     return any(
         not (
             part.says_nothing
-            or part.moment
+            or (part.moment and _length(part) <= DAY_AND_TIME)
             or part.amount is not None
             or (part.status and part.status.pill)
             or _draws(part)
