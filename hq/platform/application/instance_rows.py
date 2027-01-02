@@ -42,12 +42,11 @@ from .quoted import Quoted
 from .sequence_steps import PERSON, Flow, Sequence, Step
 from .sequences import SequenceSpec, declared, named
 from .tone import Phrase, words_and_tone
-lazy from .acts import asked_by
 lazy from .agent_access import client_names
 lazy from .automation_manifest import REVISION_INPUT
 lazy from .automation_verdict import told as would_change
 lazy from .derivations import as_of
-lazy from .doors import Attribution
+lazy from .doors import Attribution, asked_by
 lazy from .finding_flow import said_of
 lazy from .held_answer import held_in, reads_every_hold, unread_since
 lazy from .host_recap import InSync

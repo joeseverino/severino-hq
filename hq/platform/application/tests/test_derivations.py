@@ -20,10 +20,10 @@ from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application import answer_clock, derivations, derived_store, moments, plugins
-from hq.platform.application.acts import asked_by
 from hq.platform.application.code_identity import code_identity
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import DERIVATIONS, derivation
+from hq.platform.application.doors import asked_by
 from hq.platform.application.expiry import days_until
 from hq.platform.application.projection import projected, projection_scope, shared_until_written
 from hq.platform.application.tests.test_code_identity import FIRST, PACKAGE, SECOND, importable

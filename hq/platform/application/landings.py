@@ -12,7 +12,7 @@ from typing import NamedTuple
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.providers import PROVIDERS
 
-from .acts import asked_by
+from .doors import asked_by
 from .instance_rows import Move
 from .section_declarations import load
 from .sequences import named

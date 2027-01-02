@@ -47,13 +47,13 @@ from .tone import Phrase, Tone, Toned
 from .ui import counted
 lazy from . import automation_adoption, held_answer, pages
 lazy from .action_links import Press
-lazy from .acts import Acts, asked_by, asking, who_did_each
 lazy from .answer_clock import holding_nothing
 lazy from .automation_runs import run_authority, run_profile
 lazy from .cadence import AUTOMATION_WORK, automation_standing, controller_standing, swept
 lazy from .capabilities import capability_spec
 lazy from .controller import held
 lazy from .derivations import as_of
+lazy from .doors import Acts, asked_by, asking, who_did_each
 lazy from .effects import Effect
 lazy from .entity_links import entity_link, kind_label, page_url, record_name
 lazy from .instance_rows import does, filed_after, past, refusal, taken_on, waits

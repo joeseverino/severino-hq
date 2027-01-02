@@ -56,12 +56,11 @@ from .run_outcome import HEARD_LATE, OUTCOME, REPORT_AWAITED, Ending, ended_as
 from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
-lazy from .acts import Acts, asked_by, asking, who_did_each
 lazy from .approvals import baseline_of
 lazy from .automation_runs import playing, read_moved
 lazy from .automation_sources import scan_ended
 lazy from .capabilities import Consent, Consented, capability_words, consent
-lazy from .doors import is_hq
+lazy from .doors import Acts, asked_by, asking, is_hq, who_did_each
 lazy from .effects import Effect
 lazy from .entity_links import record_name
 lazy from .host_recap import recapped

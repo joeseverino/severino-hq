@@ -30,7 +30,6 @@ from hq.platform.core.models import Pin
 from hq.platform.core.testing import connection, declare, thrown_away
 
 from ..action_links import Press
-from ..acts import asked_by
 from ..approval_review import change_said
 from ..automation_heads import HEAD
 from ..cadence import ControllerSweepCommand, request_controller_sweep
@@ -38,6 +37,7 @@ from ..capabilities import execute_capability
 from ..change_flow import UNDO
 from ..checks import require
 from ..dashboard import readable_notifications
+from ..doors import asked_by
 from ..facts import records_of
 from ..instance_rows import ref
 from ..instances import instances

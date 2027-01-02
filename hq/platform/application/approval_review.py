@@ -31,7 +31,6 @@ from .security import Principal, is_interactive
 from .tables import Cell, Fact, Piece
 from .tone import Phrase, Tone
 lazy from . import capabilities
-lazy from .acts import asked_by
 lazy from .asks import DONE, Standing, decided, decider
 lazy from .automation_heads import brings
 lazy from .automation_runs import PREVIEWED, manifest_of
@@ -39,6 +38,7 @@ lazy from .automation_verdict import preview_of
 lazy from .command_fields import named_records
 lazy from .command_forms import switch_field, switched
 lazy from .command_targets import item_name
+lazy from .doors import asked_by
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .facts import records_of
 lazy from .infrastructure import managed

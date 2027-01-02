@@ -33,7 +33,7 @@ from .security import Capability, Principal
 from .site import site_url
 from .ui import ended
 from .work_runs import CallWork, call_work
-lazy from .acts import asked_by
+lazy from .doors import asked_by
 lazy from .instance_rows import rows, way
 lazy from .instances import filed_in, workflow_of
 lazy from .sequence_steps import PERSON
