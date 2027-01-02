@@ -24,7 +24,7 @@ from hq.platform.application.page_body import Body, Change, Confirm, Form, Notic
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.record_errors import HostRefusal, RecordNotFound
 from hq.platform.application.records.commands import EDIT
-from hq.platform.application.tables import Cell
+from hq.platform.application.tables import Cell, Said
 from hq.platform.application.ui import ended
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
@@ -116,7 +116,8 @@ class AskedPress(PageMixin, QueuedPress):
 
     http_method_names: Sequence[str] = ("get", "post")
     asks = ""
-    note = ""
+    # What is said under a change of what stood before, from what its page reads.
+    note: Callable[[Mapping[str, Any]], Said] | None = None
     # The value its question names, and the pages its page is under.
     of = "hostname"
     page_trail = (("Services", reverse_lazy("control_plane:services")),)
@@ -150,8 +151,8 @@ class AskedPress(PageMixin, QueuedPress):
             pressed = Press(self.submits, dict(self.kwargs), filed, variant=mode, sends=named, confirms=True)
             press = PageAction.of(pressed, primary=True)
             # With nothing before it there is no earlier state to go back to.
-            note = self.note if any((change.before or {}).values()) else ""
-            said = (*_compared(change), *((Cell(note),) if note else ()))
+            note = self.note if any((change.before or {}).values()) else None
+            said = (*_compared(change), *((Cell.saying(note(read)),) if note else ()))
         except HostRefusal as refused:
             said = (Notice("Not possible", str(refused)),)
         of = read.get(self.of, "")

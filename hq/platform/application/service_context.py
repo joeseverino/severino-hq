@@ -48,7 +48,7 @@ lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
 lazy from .held_answer import all_waiting, reads_every_hold
 lazy from .infrastructure import ResourceState
-lazy from .instance_rows import asker, carried, ended_at, pull_request, steps_said
+lazy from .instance_rows import asker, carried, ended_at, moves_said, pull_request, steps_said
 lazy from .pages import PageBadge, page_reader, reads_page
 lazy from .path_model import ANSWERS, CONTAINERS, Hop, Route
 lazy from .reach import network_of
@@ -89,27 +89,20 @@ def _repository_label(url: str) -> str:
     return path or url
 
 
-def _activity(service, _project) -> Section | None:
-    """What has recently happened to the things behind this name.
-
-    Audit entries name the object they changed, and the objects behind a service
-    are its resources and the workflows of its name, so the tie is the key each
-    already carries. Kept to those rather than the whole log: this answers
-    "what changed here", not "what changed".
-    """
+def service_changes(service: Any, commits: Linked | None = None) -> Section | None:
+    """What changed the name: the workflows filed under it or that moved its page, and the records it claims."""
 
     keys = (claim.resource_key for claim in (*service.claims, *(claim for _alias, claim in service.alias_claims)))
-    return recent_changes(record_timeline(service.hostname, *keys), limit=6, hide_who=True)
+    of = record_timeline(service.hostname, *keys)
+    return recent_changes(of, service.hostname, service.url, limit=6, commits=commits)
 
 
-def recent_changes(
-    of: QuerySet[AuditLog], *, limit: int, hide_who: bool = False, label: str = "Recent changes"
-) -> Section | None:
-    """The latest audit entries ``of`` a record's story (``records.timeline``),
-    as a section drawn as the audit log draws its rows; None when there are
-    none. Every page that shows what changed on its thing asks it: a
+def recent_changes(of: QuerySet[AuditLog], *at: str, limit: int, commits: Linked | None = None) -> Section | None:
+    """The latest audit entries ``of`` a record's story (``records.timeline``), and
+    the finished workflows that changed what ``at`` names, each in place of its own
+    work's entries; None when there are none. Every page that shows what changed on its thing ends with it: a
     service's, a machine's of its declarations, and a record's
-    (``RecordPageMixin.closing``), its ``label`` saying what ``of`` covers. What a
+    (``RecordPageMixin.closing``). What a
     held request asked is its own page's to say, so its entries are told to whoever reads that.
     What still waits or runs has changed nothing yet, and the page's own row says it."""
 
@@ -120,15 +113,23 @@ def recent_changes(
     reader = page_reader()
     if reader is None or not reads_every_hold(reader):
         of = of.exclude(object_type=asked)
-    lines = history.recent(of, limit=limit)
-    if not lines:
+    return _changes(history.recent(of, _ended(*at, limit=limit), limit=limit), commits)
+
+
+def _changes(lines: Iterable[history.HistoryLine], commits: Linked | None) -> Section | None:
+    """A page's one list of its past, headed by where its host lists the ``commits`` of it."""
+
+    lines = tuple(lines)
+    if not lines and commits is None:
         return None
-    return Section(label, History(tuple(lines), hide_who=hide_who))
+    return Section("Recent changes", History(lines) if lines else Cell("No changes yet.", muted=True), aside=commits)
 
 
-def _ended(*at: str, reader: Principal, limit: int) -> Iterator[history.Moment]:
+def _ended(*at: str, limit: int) -> Iterator[history.Moment]:
     """Each finished workflow that changed what ``at`` names, as its line of a page's history."""
 
+    if not at or (reader := page_reader()) is None:
+        return
     for row in ended_at(*at, reader=reader, limit=limit):
         if (spec := named(row.workflow)) is None or row.ended_at is None or row.ended_as is None:
             continue
@@ -138,11 +139,11 @@ def _ended(*at: str, reader: Principal, limit: int) -> Iterator[history.Moment]:
             row.ended_at,
             "HQ",
             Quoted(row.title),
-            str(dotted(*(move.said for move in carried(row).moves))),
+            dotted(*(words for _move, words in moves_said(carried(row).moves))),
             spec.url(row),
             asker(row, reader),
             ended=next(rejected, WorkflowEnd(row.ended_as)),
-            under=f"#{pull}" if pull else "",
+            under=f"Pull request #{pull}" if pull else "",
         )
 
 
@@ -152,13 +153,12 @@ def record_changes(row: Model) -> Section | None:
     return recent_changes(row_timeline(row), limit=8)
 
 
-def work_changes(runs: Iterable[WorkRun], *at: str, limit: int = 12) -> Section | None:
+def work_changes(runs: Iterable[WorkRun], *at: str, limit: int = 12, commits: Linked | None = None) -> Section | None:
     """What changed a thing: the ``runs`` of its record that ended, and the finished
-    workflows that changed what ``at`` names, each standing for its own runs; None when
+    workflows that changed what ``at`` names, each in place of its own runs; None when
     nothing did. What runs yet is the page's own row."""
 
-    reader = page_reader()
-    found = [*_ended(*at, reader=reader, limit=limit)] if reader is not None else []
+    found = [*_ended(*at, limit=limit)]
     told = {each.url for each in found}
     found += (
         history.Moment(
@@ -167,8 +167,7 @@ def work_changes(runs: Iterable[WorkRun], *at: str, limit: int = 12) -> Section 
         for run in runs
         if not run.live and run.url not in told
     )
-    lines = history.entries((), found)[:limit]
-    return Section("Recent changes", History(tuple(lines))) if lines else None
+    return _changes(history.entries((), found)[:limit], commits)
 
 
 # The id of the section of a page's latest runs (``recent_work``).
@@ -642,7 +641,6 @@ def _deployments(service, project) -> Section | None:
 
 SECTIONS: tuple[Callable[[object, object], Section | None], ...] = (
     _deployments,
-    _activity,
     _worker,
 )
 

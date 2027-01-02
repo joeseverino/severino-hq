@@ -41,7 +41,8 @@ from .answer_clock import reached
 from .checks import Need, Reading
 from .findings.model import opens
 from .findings.steps import ByHand, Why
-from .labels import capfirst
+from .labels import Listed, capfirst
+from .linked import Linked
 from .projection import projected
 from .record_errors import Sentence, worded
 from .resource_operations import ACTION_CAPABILITY
@@ -138,16 +139,18 @@ def text_of(site: CaddySite | None) -> str:
 @dataclass(frozen=True, slots=True)
 class GitHost:
     """A git host servers' folders are read from: the provider a step there is
-    by, the reading they come in, and what its page of a branch's file has
-    between the repository's address and the branch."""
+    by, the reading they come in, its name, and what its page of a branch's file, and of
+    that file's commits, has between the repository's address and the branch."""
 
     provider: str
     reading: str
+    name: str
     shows: str
+    lists: str
 
 
-GITHUB = GitHost(GITHUB_APP, GITHUB_KIND, "blob")
-FORGEJO = GitHost("forgejo", FORGEJO_KIND, "src/branch")
+GITHUB = GitHost(GITHUB_APP, GITHUB_KIND, "GitHub", "blob", "commits")
+FORGEJO = GitHost("forgejo", FORGEJO_KIND, "Forgejo", "src/branch", "commits/branch")
 GIT_HOSTS = (GITHUB, FORGEJO)
 
 
@@ -201,6 +204,22 @@ def line_url(repository: str, server: str, fault: CaddyFault) -> str:
     host, held = _kept()[repository]
     at = f"#L{fault['line']}" if fault["line"] else ""
     return web_url(f"{held.url}/{host.shows}/{held.default_branch}/{file_of(server, fault['file'])}{at}")
+
+
+def commits_link(repository: str, path: str) -> Linked | None:
+    """Where its host lists the commits of a file or a folder; None for a repository HQ reads no more."""
+
+    read = repositories().get(repository)
+    ours = (each for each in records_of(ForgejoRepositoryRecord) if each.repository == repository)
+    host, held = (GITHUB, read.record) if read else (FORGEJO, next(ours, None))
+    url = web_url(f"{held.url}/{host.lists}/{held.default_branch}/{path}") if held else ""
+    return Linked(f"Commits on {host.name}", url) if url else None
+
+
+def rejecting(repository: str) -> Listed:
+    """How a change to its Caddy files is turned down, and where its commits are, each leading to its pull request."""
+
+    return Listed("To reject it, revert the commit.", commits_link(repository, "reverse-proxy"), join="spaced")
 
 
 def _commit(server: SiteServer, fault: CaddyFault | None) -> ActionLink | None:

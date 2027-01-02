@@ -201,7 +201,7 @@ def _happened(first: date, last: date, source: str, key: Callable[[Moment], str]
             id=key(moment),
             title=moment.title,
             starts=moment.at,
-            detail=moment.detail,
+            detail=str(moment.detail),
             url=moment.url,
             state="done",
         )

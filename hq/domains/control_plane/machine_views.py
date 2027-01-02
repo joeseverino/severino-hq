@@ -19,6 +19,7 @@ from hq.platform.application.labels import Listed, lower_first, say
 from hq.platform.application.linked import Linked
 from hq.platform.application.machine_context import (
     latest_runs,
+    machine_changes,
     problem_parts,
     recorded_as,
     sections_for as machine_sections,
@@ -553,6 +554,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             recorded_as(found, principal=self.principal),
             *related(*referenced_by("machine", record["name"], principal=self.principal)),
             *relations(relationships),
+            machine_changes(found),
         )
 
     def _containers(self, held: Mapping[str, Any], docker: Listed[Said] | None) -> Section | None:

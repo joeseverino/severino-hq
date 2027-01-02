@@ -39,6 +39,7 @@ from hq.platform.application.service_context import (
     routes_for,
     sections_for,
     service_badges,
+    service_changes,
     walked,
 )
 from hq.platform.application.service_facets import RUNTIME_FACET
@@ -46,7 +47,7 @@ from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_target, fault_rows
 from hq.platform.application.site_flow import site_presses
 from hq.platform.application.site_publish import PUBLISH
-from hq.platform.application.site_servers import server_of
+from hq.platform.application.site_servers import commits_link, server_of
 from hq.platform.application.tables import Cell, DataTable, Fact
 from hq.platform.application.ui import counted
 from hq.platform.core.writes import CommandPress
@@ -284,6 +285,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
             *self.sections,
             *related(*named),
             *relations(self.relationships, mapped=True),
+            service_changes(self.service, commits_link(server.repository, server.file) if server else None),
             records_section(tuple(self.held.values()), record["hostname"], self.relationships, self.request),
         )
 

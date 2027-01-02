@@ -613,12 +613,12 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             self._saved_to(),
             *relations(related_here),
             *related(*referenced_by(record["kind"], record["key"], principal=web_principal(self.request.user))),
+            work_changes(self.runs, self.request.path, commits=self.container.commits if self.container else None),
             raw_data(
                 config,
                 reading,
                 *(Section(label, Readout(said), folded=True) for label, said in found.readouts),
             ),
-            work_changes(self.runs, self.request.path),
         )
 
     def _says(self) -> tuple[Body, ...]:

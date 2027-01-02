@@ -38,6 +38,9 @@
 .section-flow:has(> .section > .section-body > .check-ladder.is-route),
 .section-flow:has(> .section table:not(.month-grid) > thead > tr > :last-child:nth-child(n + 2):nth-child(-n + 3)) { --flow-basis: 29rem; }
 .section-flow > * { flex: 1 1 var(--flow-basis); min-width: 0; }
+/* A region with nothing to say yet keeps its place in the page and takes no
+   row, so no gap, and a flow of nothing else takes none either. */
+.section-flow > :empty, .section-flow:not(:has(> :not(:empty))) { display: none; }
 /* A section holding a table of four columns or more (a month is seven days,
    not columns) takes the whole row, and everything else shares one. The flow
    paints in the markup's order, so what is read and where the keyboard goes is

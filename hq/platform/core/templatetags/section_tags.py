@@ -145,7 +145,7 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
         case DataTable():
             return placed(DATA_TABLE, context, body)
         case History():
-            return placed(HISTORY_TABLE, context, heading, body.groups, hide_who=body.hide_who)
+            return placed(HISTORY_TABLE, context, heading, body.groups)
         case Steps():
             return placed(STEPS, context, of=body.of, listed=body.offered)
         case Readout():

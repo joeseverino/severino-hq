@@ -46,7 +46,7 @@ from .doors import Attribution
 from .entity_links import container_link, kind_label
 from .facts import records_of
 from .figured import Figure
-from .labels import Listed, lower_first, short_commit
+from .labels import Listed, dotted, lower_first, short_commit
 from .moments import Span, epoch, moment
 from .quoted import Quoted
 from .references import Reference, pages_of
@@ -144,7 +144,7 @@ class Moment:
     # Where it was recorded: "HQ", "Reading", "Deploy", "Container".
     source: str
     title: str
-    detail: str = ""
+    detail: str | Listed[str] = ""
     url: str = ""
     # Who dated it, when it is not HQ's own log.
     actor: str = ""
@@ -438,7 +438,7 @@ class HistoryGroup:
 
 
 def columns(*, hide_who: bool = False) -> tuple[Field[Any], ...]:
-    """The headings of a table of history, without who did each where ``hide_who``."""
+    """The headings of a table of history, without who did each where its reader may not read that (``hide_who``)."""
 
     return tuple(Field(heading, css=css) for heading, css in COLUMNS if not (hide_who and heading == WHO))
 
@@ -524,7 +524,8 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
         )
         outcome = Cell.state(moment.ended) if moment.ended else Cell.toned(moment.source, "neutral")
         person = Cell(moment.actor)
-        said = Cell(moment.detail, muted=True, role="data")
+        parts = (replace(Cell.saying(each), muted=True) for each in dotted(moment.detail))
+        said = Cell(parts=Listed(*parts), role="data")
     else:
         name, after = line.named
         title = Cell(
@@ -827,12 +828,15 @@ def routine() -> Q:
     return kinds & Q(user__isnull=True)
 
 
-def recent(of: QuerySet[AuditLog], *, limit: int) -> list[HistoryLine]:
-    """The newest ``limit`` events of ``of``, read requests and routine work left out."""
+def recent(of: QuerySet[AuditLog], ended: Iterable[Moment] = (), *, limit: int) -> list[HistoryLine]:
+    """The newest ``limit`` of the events of ``of``, read requests and routine work left out,
+    and of the workflows that ``ended``, each in place of the events of its own work."""
 
     rows = of.select_related("user").exclude(read_requests()).exclude(routine())
-    page = list(heads(rows).order_by("-created_at", "-pk")[:limit])
-    return entries(page, within=rows)
+    told = {each.url: each for each in ended}
+    page = list(heads(rows).order_by("-created_at", "-pk")[: limit + len(told)])
+    lines = entries(page, told.values(), within=rows)
+    return [line for line in lines if told.keys().isdisjoint(each.opens for each in line.steps or (line,))][:limit]
 
 
 def changes(since: datetime, until: datetime):

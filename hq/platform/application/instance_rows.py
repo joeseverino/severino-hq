@@ -54,6 +54,7 @@ lazy from .host_recap import InSync
 lazy from .moments import as_yesterday_began
 lazy from .resource_operations import REPLACES
 lazy from .run_evidence import CHECK
+lazy from .security import WEB_INTERFACE
 lazy from .tables import Cell
 lazy from .work_runs import ACTION_NEEDED, seen_state
 
@@ -168,6 +169,13 @@ class Move(_Stored):
         if self.settings:
             return ""
         return say(t"{Code(self.before)} to {Code(self.after)}") if self.before and self.after else Code(self.after)
+
+
+def moves_said(moves: tuple[Move, ...]) -> tuple[tuple[Move, str], ...]:
+    """Each of ``moves`` in the words every page says it in: named where there
+    are several, as a title names one, or where it is a field of that."""
+
+    return tuple((each, f"{each.what} {each.said}" if len(moves) > 1 or each.field else each.said) for each in moves)
 
 
 class Place(_Stored):
@@ -533,7 +541,9 @@ def asker(row: WorkflowInstance, reader: Principal) -> str:
 
     first = None if reads_every_hold(reader) else next(reversed(row.requests), None)
     hidden = first is not None and first.state != first.State.APPROVED and not reads(str(first.pk), reader)
-    return "" if hidden else client_names().get(row.asked_by, row.asked_by)
+    # A person reading what they asked is named as they sign in, never an agent's client.
+    own = reader.interface == WEB_INTERFACE and row.asked_by == reader.actor
+    return "" if hidden else row.asked_by if own else client_names().get(row.asked_by, row.asked_by)
 
 
 def way(spec: SequenceSpec[Any], row: WorkflowInstance, reader: Principal | None = None) -> Sequence | None:

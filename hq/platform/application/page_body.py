@@ -80,10 +80,9 @@ class Switch:
 @dataclass(frozen=True, slots=True)
 class History:
     """Audit events, drawn as the audit log draws them, who did each left out
-    where ``hide_who``, or where its reader may not read the audit log."""
+    where its reader may not read the audit log."""
 
     lines: tuple[HistoryLine, ...] = ()
-    hide_who: bool = False
     # The audit log narrowed to all of them, linked beneath.
     whole: str = ""
     # Its lines under a heading each, where they are given so.
