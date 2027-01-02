@@ -5,6 +5,7 @@ run ends, a request is decided or a report is stored. An open instance's
 steps are read live (``SequenceSpec.live``); an ended one's are the row's, and
 what a reader may see of either is decided as they read (``way``)."""
 
+import re
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
@@ -235,6 +236,8 @@ class Carried(_Stored):
 
 
 _STEPS = TypeAdapter(tuple[Said, ...])
+# How GitHub and Forgejo address a pull request.
+_PULL = re.compile(r"/pulls?/\d+$")
 
 
 def carried(row: WorkflowInstance) -> Carried:
@@ -341,6 +344,12 @@ def waits(work: OperationRequest) -> str:
 
 def steps_said(row: WorkflowInstance) -> tuple[Said, ...]:
     return _STEPS.validate_python(row.steps)
+
+
+def pull_request(row: WorkflowInstance) -> str:
+    """The page of the pull request its work landed by, as its steps say; "" for none."""
+
+    return next((each.url for each in steps_said(row) if _PULL.search(each.url)), "")
 
 
 def rows() -> QuerySet[WorkflowInstance]:
@@ -474,6 +483,21 @@ def _gone_back_to(spec: SequenceSpec[Any], key: str) -> WorkflowInstance | None:
     return open_row(spec.name, key)
 
 
+def ended_at(*at: str, reader: Principal, limit: int) -> tuple[WorkflowInstance, ...]:
+    """The newest instances that ended and moved something of what ``at`` names, each by the
+    key they are filed under or by the page of what they act on, of those ``reader`` may be
+    told of. A load of what git holds already moves nothing, and is none."""
+
+    here = (Q(carries__on__icontains=f'"{each}"') for each in at)
+    moved = Q(carries__moves__0__has_any_keys=("before", "after", "settings"))
+    found = WorkflowInstance.objects.filter(Q(*here, key__in=at, _connector=Q.OR), moved, told(reader)).exclude(
+        ended_at=None
+    )
+    found = found.exclude(ended_as=WorkflowEnd.SUPERSEDED).order_by("-ended_at")
+    # Whoever reads every held request is told who asked without them (``asker``).
+    return tuple((found if reads_every_hold(reader) else found.prefetch_related("approvals"))[:limit])
+
+
 def may_read(row: WorkflowInstance, reader: Principal | None) -> bool:
     """Whether ``reader`` may be told of ``row`` at all: a run in it is every
     reader's, one that holds only requests is told to those who may read one
@@ -507,7 +531,7 @@ def asker(row: WorkflowInstance, reader: Principal) -> str:
     """Who asked for ``row``, by name, as ``reader`` may be told: never who
     asked a request they may not read, which nobody approved."""
 
-    first = next(reversed(row.requests), None)
+    first = None if reads_every_hold(reader) else next(reversed(row.requests), None)
     hidden = first is not None and first.state != first.State.APPROVED and not reads(str(first.pk), reader)
     return "" if hidden else client_names().get(row.asked_by, row.asked_by)
 

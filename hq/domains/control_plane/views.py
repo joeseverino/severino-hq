@@ -59,7 +59,7 @@ from hq.platform.application.resource_operations import (
 from hq.platform.application.resource_refusals import RECORDS
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import opened_from, web_principal
-from hq.platform.application.service_context import change_table, operation_history
+from hq.platform.application.service_context import change_table, work_changes
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, codes, links, quiet
 from hq.platform.application.tone import Tone
 from hq.platform.application.topology_model import RELATIONS
@@ -78,7 +78,7 @@ lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.references import referenced_by
 lazy from hq.platform.application.related import related
 
-from .models import UNENDED, ManagedResource, OperationRequest
+from .models import ManagedResource, OperationRequest
 from .names import LEADS_TO
 from .observations.portainer import CONTAINER_KIND
 from .provider_adapters.tls import PublishedFact
@@ -226,16 +226,7 @@ def records_section(
             menu=(*(() if settled else filter(None, record_verbs(row))), *record_copies(row.key)),
         )
 
-    # What is under way is the page's own row.
-    ended = OperationRequest.objects.filter(resource__in=[row for row, _alias in held]).exclude(state__in=UNENDED)
-    done = changes(ended, 12)
-    history = operation_history(tuple(run_rows(done)), principal=web_principal(request.user))
-    return Section(
-        "Records",
-        (*(drawn(*each) for each in held), *((history,) if history else ())),
-        folded=True,
-        counted=held,
-    )
+    return Section("Records", tuple(drawn(*each) for each in held), folded=True, counted=held)
 
 
 def _titled(row: ReadoutRow, title: str) -> bool:
@@ -595,13 +586,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
     def _upgrade(self) -> Section | None:
         return self.container.upgrade(working=self.working) if self.container else None
 
-    def _history(self) -> Section | None:
-        """Each operation that changed something: a check that ran and found
-        what the row above it found is not a row."""
-
-        return operation_history(self.runs, principal=web_principal(self.request.user))
-
-    regions = frozendict({"upgrade": _upgrade, "history": _history})
+    regions = frozendict({"upgrade": _upgrade})
 
     @override
     def body(self):
@@ -633,7 +618,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
                 reading,
                 *(Section(label, Readout(said), folded=True) for label, said in found.readouts),
             ),
-            self.region("history"),
+            work_changes(self.runs, self.request.path),
         )
 
     def _says(self) -> tuple[Body, ...]:

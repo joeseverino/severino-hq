@@ -52,6 +52,7 @@ from .quoted import Quoted
 from .references import Reference, pages_of
 from .routes import reverse
 from .tables import Cell, DataTable, Field, Group, Row
+from .tone import Toned
 from .ui import counted
 from .url_query import with_query
 from .web_addresses import web_url
@@ -151,6 +152,9 @@ class Moment:
     # ("container", "containers", "started on docker-host-01"). Moments that share it, from
     # one source, within ``RUN``, read as one event. Empty: always its own.
     like: tuple[str, str, str] | tuple[()] = ()
+    # How it ended, where it is work of HQ's own, and what stands under its title.
+    ended: Toned | None = None
+    under: str = ""
 
     @property
     def external(self) -> bool:
@@ -490,6 +494,13 @@ def _record_kind(row: Any) -> str:
     return next((each.kind for each in declared_resources() if each.key == about.identity), "")
 
 
+def _beneath(said: str, came_out: str) -> Cell:
+    """What stands under a title, and on a phone how it came out, which its own column says wider."""
+
+    action = Cell(came_out, muted=True, shows="narrow")
+    return Cell(said, muted=True, parts=Listed(action)) if said else action
+
+
 def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> Row:
     """One line as its row: what it was, when, who, how it came out and what it
     said; on a phone only What and When stay, so What's second line says how it
@@ -502,12 +513,19 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
         title = (
             Cell(line.title, line.url, role="data", fold=True)
             if line.burst
-            else Cell(moment.title, line.url, external=moment.external, role="data")
+            else Cell(
+                moment.title,
+                line.url,
+                external=moment.external,
+                role="data",
+                name=moment.ended is not None,
+                lines=(_beneath(moment.under, moment.ended.label),) if moment.ended else (),
+            )
         )
-        person, outcome = Cell(moment.actor), Cell.toned(moment.source, "neutral")
+        outcome = Cell.state(moment.ended) if moment.ended else Cell.toned(moment.source, "neutral")
+        person = Cell(moment.actor)
         said = Cell(moment.detail, muted=True, role="data")
     else:
-        action = Cell(line.action_label, muted=True, shows="narrow")
         name, after = line.named
         title = Cell(
             Quoted(name),
@@ -516,7 +534,7 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
             name=True,
             fold=line.grouped,
             count=line.total if line.grouped and line.head is not None else None,
-            lines=(Cell(line.type_label, muted=True, parts=Listed(action)) if line.type_label else action,),
+            lines=(_beneath(line.type_label, line.action_label),),
         )
         person = line.who.cell
         state = line.state

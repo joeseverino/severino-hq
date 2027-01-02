@@ -19,7 +19,7 @@ from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
-from .action_links import Press
+from .action_links import ActionLink, Press
 from .answer_clock import reached
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
 from .conditions import DEGRADED, holding
@@ -431,7 +431,7 @@ class SequenceSpec[Subject]:
     # finding speaks for them, and its health reads under way while that is.
     explains: frozenset[str] = frozenset()
     # The press an instance's page offers once it ended: what takes it back, or asks for it again; None for none.
-    once_ended: Callable[[WorkflowInstance], Press | None] | None = None
+    once_ended: Callable[[WorkflowInstance], Press | ActionLink | None] | None = None
     # What an open one did that nothing began to apply, which that press takes back then too; None once something did.
     takes_back: Callable[[WorkflowInstance], HeldBack | None] | None = None
     # The workflow the runs of its later steps are filed in, so it ends as one of those does; "" for none.

@@ -19,6 +19,7 @@ from hq.platform.application.inventory_testing import store
 from hq.platform.application.markup_testing import hrefs, select, text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.report_testing import certificate_served
+from hq.platform.application.resource_operations import history_runs
 from hq.platform.application.resource_refusals import RECORDS
 from hq.platform.application.resources import get_resource
 from hq.platform.core.testing import READER, claimed, connection, declare, managing_everything, operator
@@ -78,7 +79,7 @@ class CertificatePageTests(TestCase):
         read = get_resource(RECORDS, self.resource.key, principal=READER)
         self.assertEqual(set(read["checked"]), {"a-shared-host"})
 
-    def test_history_names_each_consumer_that_serves_another_certificate_and_none_that_gave_no_answer(self):
+    def test_a_run_names_each_consumer_that_serves_another_certificate_and_none_that_gave_no_answer(self):
         served = {"consumer": "caddy", "domain": "hq.example.test", "fingerprint_sha256": "observed"}
         for state, consumer, affected in (
             (OperationRequest.State.SUCCEEDED, served, []),
@@ -89,12 +90,8 @@ class CertificatePageTests(TestCase):
                 result = {"message": "Checked.", "status": {"consumers": [consumer]}}
                 self.operation(state=state, completed_at=timezone.now(), result=result)
 
-                sections = self.page().context["sections"]
-
-                (history,) = (each for each in sections if getattr(each, "id", "") == "history")
-                (evidence,) = (row.evidence for table in history.bodies for row in table.rows)
-                shown = evidence.affected if evidence else ()
-                self.assertEqual([(item["consumer"], item["domain"]) for item in shown], affected)
+                ((run, _operation),) = history_runs(self.resource)
+                self.assertEqual([(item["consumer"], item["domain"]) for item in run.evidence.affected], affected)
 
     def test_a_failed_report_keeps_the_last_verified_status(self):
         verified = {"not_after": "2026-10-23T00:00:00+00:00", "certificate_pem": "public"}
