@@ -1,12 +1,11 @@
 """Contact submission review screens.
 
 They read the copy the controller last read (``inbox``) and never reach D1. A
-review or a deletion waits for the controller to apply it, the message showing
-it as waiting until then, and every change is recorded in the audit log.
+review or a deletion shows at once, before the controller applies it, and the
+Messages page says why where it could not. Every change is recorded in the audit log.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, override
 from urllib.parse import quote
@@ -21,7 +20,6 @@ from django.views.generic import FormView, TemplateView
 from hq.domains.contacts.services import DELETE, REVIEW, find_submission
 from hq.domains.control_plane.provider_adapters.cloudflare import SubmissionStatus
 from hq.platform.application.action_links import Press
-from hq.platform.application.asks import WAITING
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.countries import country_name
@@ -37,7 +35,7 @@ from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, opened_from
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row
-from hq.platform.application.ui import counted, ended
+from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
@@ -75,12 +73,8 @@ def reply_mailto(address: str, subject: str = "Re: your message") -> str:
     return f"mailto:{quote(address, safe='@')}?subject={quote(subject, safe='')}"
 
 
-def _waiting_note(current: inbox.Inbox) -> str:
-    if current.refused:
-        return f"HQ could not apply the last change: {current.refused}"
-    if current.waiting:
-        return f"{counted(current.waiting, 'change')}: {WAITING}"
-    return ""
+def _refused_note(current: inbox.Inbox) -> str:
+    return f"HQ could not apply the last change: {current.refused}" if current.refused else ""
 
 
 def _row_actions(submission: Mapping[str, Any]) -> tuple[PageAction, ...]:
@@ -122,15 +116,6 @@ def _sender(submission: Mapping[str, Any]) -> Cell:
     return Cell(submission.get("name") or "", submission["url"], lines=lines)
 
 
-def _status(submission: Mapping[str, Any]) -> Cell:
-    """Its review state, and that a change to it waits for the controller."""
-
-    waiting = Listed(Cell.toned(WAITING, "attention"))
-    return replace(
-        Cell.toned(submission_state(submission), ""), parts=waiting if submission.get("pending") else Listed()
-    )
-
-
 COUNTRY = Field("Country", lambda each: Quoted(country_name(each.get("country") or "")), drop=2, quiet=True)
 _MESSAGE_COLUMNS = (
     Field("From", value=_sender),
@@ -138,7 +123,7 @@ _MESSAGE_COLUMNS = (
         "Received", kind="status", drop=5, value=lambda each: Cell(moment=moment(each.get("created_at")), muted=True)
     ),
     Field("Message", drop=4, value=lambda each: Cell(each.get("message_preview") or "", each["url"])),
-    Field("Status", kind="status", value=_status),
+    Field("Status", kind="status", value=lambda each: Cell.toned(submission_state(each), "")),
     COUNTRY,
     Field("#", kind="identifier", drop=1, value=lambda each: Cell(str(each["id"]))),
 )
@@ -167,10 +152,10 @@ class ContactListView(RecordListMixin, TemplateView):
         if current.state == inbox.NOT_READ:
             return (Empty(never_read(self.page_reads[0])),)
         aged = ended(f"Showing messages as of {when_at(current.observed_at)}") if current.observed_at else None
-        waiting = _waiting_note(current)
+        refused = _refused_note(current)
         return (
             Notice("", Listed(ended(current.problem), aged, join="spaced")) if current.problem else None,
-            Notice("", waiting, tone="info") if waiting else None,
+            Notice("", refused, tone="info") if refused else None,
             *(self.listed(current) if current.counts.total() else (Empty("No messages yet."),)),
         )
 
@@ -285,7 +270,7 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
                     (Fact("Email", Quoted(submission.get("email") or ""), url=self.reply),),
                     Words(Quoted(submission.get("message") or "")),
                 ),
-                aside=_status(submission),
+                aside=Cell.toned(submission_state(submission), ""),
             ),
             Section(
                 "Delivery",
