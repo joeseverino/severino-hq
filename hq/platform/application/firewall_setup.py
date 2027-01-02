@@ -188,7 +188,7 @@ def applied_alone(preview: OperationRequest) -> dict[str, Any]:
         if saved is None or not holds(_revision(preview), saved.commit) or saved.runs[1:] != (None, None):
             continue
         if in_sync:
-            why = "Reverted" if saved.undone else ""
+            why = "Undone" if saved.undone else ""
         elif not (why := waits_because(preview, saved)):
             try:
                 with transaction.atomic():
